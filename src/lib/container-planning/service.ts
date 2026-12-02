@@ -15,6 +15,7 @@ import { logContainerAudit } from "@/lib/container-audit";
 import { invalidatePlanningDashboardCache } from "@/lib/planning/dashboard-cache";
 import { isPOApproverRole } from "@/components/layout/navigation-config";
 import { NotFoundError, ValidationError, ConflictError, ForbiddenError } from "@/lib/errors";
+import { normalizeContainerProductTypes } from "@/lib/planning/container-product-types";
 import {
   ContainerPlanningRepository,
   withTransaction,
@@ -64,9 +65,16 @@ export const ContainerPlanningService = {
     if (createStatus === "packing-list-received") {
       throw new ValidationError("A Packing List file is required before changing the status to Shipped.");
     }
+    // A new container says which product types it is for. Without that it
+    // would show on every product type's page until someone set it, which is
+    // the clutter this setting exists to remove (planning team, 2026-12-01).
+    const requestedTypes = normalizeContainerProductTypes(input.productTypes);
+    if (requestedTypes.length === 0) {
+      throw new ValidationError("Select at least one product type for the container.");
+    }
     const distinctSkus = [...new Set(input.items.map((item) => item.sku.trim().toUpperCase()))];
 
-    const containerId = await withTransaction(async (client) => {
+    const { containerId, productTypes } = await withTransaction(async (client) => {
       const missingSkus = await ContainerPlanningRepository.findMissingSkus(distinctSkus, client);
       if (missingSkus.length > 0) {
         throw new ValidationError(`SKU does not exist in fc_products: ${missingSkus.join(", ")}`);
@@ -74,7 +82,8 @@ export const ContainerPlanningService = {
 
       const id = await ContainerPlanningRepository.insertContainer(input, toDbStatus(createStatus), client);
       await ContainerPlanningRepository.insertContainerItems(id, input.items, client);
-      return id;
+      const saved = await ContainerPlanningRepository.saveProductTypes(id, requestedTypes, client);
+      return { containerId: id, productTypes: saved };
     }).catch((error: unknown) => {
       if ((error as { constraint?: string })?.constraint === "fc_containers_number_uk") {
         throw new ConflictError("Container number already exists.");
@@ -96,6 +105,7 @@ export const ContainerPlanningService = {
         eta: input.eta,
         factory: input.factory ?? null,
         destWarehouse: input.destination ?? null,
+        productTypes,
         skuCount: input.items.length,
         totalQty: input.items.reduce((s, i) => s + i.qty, 0),
       },
@@ -274,6 +284,13 @@ export const ContainerPlanningService = {
     const updated = await ContainerPlanningRepository.updateDetails(id, details);
     if (!updated) throw new NotFoundError("Container not found");
 
+    // A caller that does not send product types (the Timeline's date editor)
+    // leaves them as they are. What comes back can be more than was asked
+    // for: the type of a SKU the container holds is always kept.
+    const productTypes = details.productTypes === undefined
+      ? existing.productTypes
+      : await ContainerPlanningRepository.saveProductTypes(id, normalizeContainerProductTypes(details.productTypes));
+
     await invalidatePlanningDashboardCache();
 
     const beforeSnap = {
@@ -281,12 +298,14 @@ export const ContainerPlanningService = {
       factory: existing.factoryName, destWarehouse: existing.destWarehouse,
       cbmCapacity: existing.cbmCapacity, note: existing.note,
       estLoading: existing.estLoading, etdNgb: existing.etdNgb, etaLaxLgb: existing.etaLaxLgb,
+      productTypes: existing.productTypes.join(", "),
     };
     const afterSnap = {
       status: fromDbStatus(existing.status), eta: details.eta,
       factory: details.factory ?? null, destWarehouse: details.destination ?? null,
       cbmCapacity: details.cbmCapacity, note: details.note ?? null,
       estLoading: details.estLoading ?? null, etdNgb: details.etdNgb ?? null, etaLaxLgb: details.etaLaxLgb ?? null,
+      productTypes: productTypes.join(", "),
     };
 
     const statusChanged = beforeSnap.status !== afterSnap.status;
@@ -309,7 +328,7 @@ export const ContainerPlanningService = {
         ip: who.ip,
       });
     }
-    const otherFields = ["factory", "destWarehouse", "cbmCapacity", "note", "estLoading", "etdNgb", "etaLaxLgb"] as const;
+    const otherFields = ["factory", "destWarehouse", "cbmCapacity", "note", "estLoading", "etdNgb", "etaLaxLgb", "productTypes"] as const;
     const otherChanged = otherFields.some((k) => String(beforeSnap[k] ?? "") !== String(afterSnap[k] ?? ""));
     if (otherChanged) {
       void logContainerAudit({
@@ -378,6 +397,12 @@ export const ContainerPlanningService = {
       }
 
       await ContainerPlanningRepository.replaceContainerFull(id, validated, client);
+      // After the items, so the types of the SKUs just written are included.
+      await ContainerPlanningRepository.saveProductTypes(
+        id,
+        validated.productTypes === undefined ? null : normalizeContainerProductTypes(validated.productTypes),
+        client,
+      );
       return before;
     });
 
@@ -527,6 +552,8 @@ export const ContainerPlanningService = {
       }
 
       const row = await ContainerPlanningRepository.upsertItem(containerId, normalizedSku, qty, cbmUnit, skuMemo, client);
+      // A SKU of a product type the container was not set to adds that type.
+      await ContainerPlanningRepository.saveProductTypes(containerId, null, client);
       const allocatedQty = await ContainerPlanningRepository.syncRemainingAllocationForContainerItem(client, {
         containerId,
         masterSku: normalizedSku,
@@ -613,6 +640,7 @@ export const ContainerPlanningService = {
         out.push({ sku, item_id: row.id, qty: item.qty, cbm_unit: row.cbmUnit, total_cbm: row.totalCbm, allocated_qty: allocatedQty });
       }
 
+      if (out.length > 0) await ContainerPlanningRepository.saveProductTypes(containerId, null, client);
       return out;
     });
 
@@ -658,6 +686,7 @@ export const ContainerPlanningService = {
       const itemQtys = itemSkus.map((sku) => itemQtyBySku.get(sku)?.qty ?? 0);
       const itemCbms = itemSkus.map((sku) => itemQtyBySku.get(sku)?.cbm ?? 0);
       await ContainerPlanningRepository.bulkIncrementItems(containerId, itemSkus, itemQtys, itemCbms, client);
+      await ContainerPlanningRepository.saveProductTypes(containerId, null, client);
     });
 
     await invalidatePlanningDashboardCache();

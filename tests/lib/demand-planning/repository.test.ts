@@ -20,16 +20,26 @@ describe("DemandPlanningRepository.getContainerHeaders", () => {
     primaryQueryMock.mockResolvedValue({ rows: [] });
     await DemandPlanningRepository.getContainerHeaders(null);
     const [sql, params] = primaryQueryMock.mock.calls[0];
-    expect(sql).not.toContain("p.category_code = ANY($1::text[])");
+    expect(sql).not.toContain("product_types");
     expect(params).toEqual([]);
   });
 
-  it("adds the category existence filter when categoryCode is set", async () => {
+  it("filters on the container's own product types, not on the SKUs it holds", async () => {
     primaryQueryMock.mockResolvedValue({ rows: [] });
     await DemandPlanningRepository.getContainerHeaders(["FM"]);
     const [sql, params] = primaryQueryMock.mock.calls[0];
-    expect(sql).toContain("p.category_code = ANY($1::text[])");
+    expect(sql).toContain("product_types && $1::text[]");
+    // An empty container used to pass for every category through a NOT EXISTS
+    // on its items; nothing about the items may decide this any more.
+    expect(sql).not.toContain("fc_container_items");
     expect(params).toEqual([["FM"]]);
+  });
+
+  it("still shows a container with no product type set, on every category", async () => {
+    primaryQueryMock.mockResolvedValue({ rows: [] });
+    await DemandPlanningRepository.getContainerHeaders(["FM"]);
+    const [sql] = primaryQueryMock.mock.calls[0];
+    expect(sql).toContain("product_types = '{}'");
   });
 
   it("passes a whole category group through as one parameter", async () => {

@@ -22,6 +22,12 @@ import { ContainerColorPicker } from "@/components/planning/container-color-pick
 import { offsetContainerDate } from "@/lib/planning/container-schedule-dates";
 import { ScenarioApi, type ScenarioSummary } from "@/features/planning/scenarios";
 import {
+  CONTAINER_PRODUCT_TYPES,
+  CONTAINER_PRODUCT_TYPE_LABELS,
+  normalizeContainerProductTypes,
+  type ContainerProductType,
+} from "@/lib/planning/container-product-types";
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -57,9 +63,11 @@ type ContainerFormState = {
   factory: string;
   destination: string;
   note: string;
+  productTypes: ContainerProductType[];
 };
 
 const defaultFormState: ContainerFormState = {
+  productTypes: [],
   number: "",
   eta: "",
   estLoading: "",
@@ -161,6 +169,8 @@ type ApiContainer = {
   origin: string | null;
   destWarehouse: string | null;
   note: string | null;
+  productTypes?: string[];
+  heldProductTypes?: string[];
   items?: Array<{ id?: string; sku: string; qty: number; cbm: number; skuMemo?: string | null; remainingStockQty?: number; allocations?: StockAllocation[] }>;
 };
 
@@ -203,9 +213,12 @@ const productShortLabels: Record<ContainerProductKey, string> = {
   swc: "SWC",
 };
 
-// SWC is intentionally left out of the quick-filter chip order, same as Accessories — both are
-// available via the badge/labels above but aren't part of this page's top-level filter chips.
-const productFilterOrder: ContainerProductKey[] = ["fm", "cc", "sc"];
+// One chip per product type a container can be set to. SWC and Accessories
+// were left out while the filter guessed a container's products from its SKUs
+// (and guessed Seat Cover for an accessory). Now that it reads the container's
+// own setting, a container set to one of those two would otherwise match no
+// chip at all.
+const productFilterOrder: ContainerProductKey[] = ["fm", "cc", "sc", "swc", "ac"];
 
 const productFilterColors: Record<ContainerProductKey, string> = {
   cc: "#1a4db0",
@@ -265,6 +278,15 @@ function getContainerProducts(container: MockContainer): Set<ContainerProductKey
   return products;
 }
 
+/** Whether a container belongs under a product chip. Its own product type
+ *  setting decides; one that has none yet (an empty container from before the
+ *  setting existed) falls back to the old guess from its SKUs and number. */
+function containerMatchesProduct(container: MockContainer, product: ContainerProductKey): boolean {
+  const productTypes = normalizeContainerProductTypes(container.productTypes);
+  if (productTypes.length > 0) return productTypes.includes(product.toUpperCase() as ContainerProductType);
+  return getContainerProducts(container).has(product);
+}
+
 function formatNumber(value: number) {
   return new Intl.NumberFormat("en-US").format(value);
 }
@@ -308,6 +330,8 @@ function mapApiContainer(container: ApiContainer): MockContainer {
     origin: container.origin ?? "",
     destination: container.destWarehouse ?? "",
     note: container.note ?? "",
+    productTypes: normalizeContainerProductTypes(container.productTypes),
+    heldProductTypes: normalizeContainerProductTypes(container.heldProductTypes),
     items: (container.items ?? []).map((item) => ({
       id: item.id,
       sku: item.sku,
@@ -412,7 +436,7 @@ export function ContainerPlanningPage() {
     if (targetContainerId) return null;
     const p = searchParams.get("product");
     if (p === "all") return null;
-    if (p === "sc" || p === "cc" || p === "fm" || p === "empty") return p;
+    if (p === "sc" || p === "cc" || p === "fm" || p === "swc" || p === "ac" || p === "empty") return p;
     return "fm";
   });
   const [containerListTab, setContainerListTab] = useState<ContainerListTab>(() => {
@@ -511,7 +535,7 @@ export function ContainerPlanningPage() {
       if (containerListTab === "completed" && container.status !== "complete") return false;
       if (statusFilter.size > 0 && !statusFilter.has(container.status)) return false;
       if (productFilter === "empty") return container.items.length === 0;
-      if (productFilter && !getContainerProducts(container).has(productFilter)) return false;
+      if (productFilter && !containerMatchesProduct(container, productFilter)) return false;
       return true;
     });
     return filtered.sort((left, right) => {
@@ -730,6 +754,10 @@ export function ContainerPlanningPage() {
     setForm({
       ...defaultFormState,
       destination: getDefaultWarehouseCode(warehouses),
+      // Opened from a product's chip, the new container starts on that product.
+      productTypes: productFilter && productFilter !== "empty"
+        ? normalizeContainerProductTypes([productFilter])
+        : [],
     });
     setDraftItems([]);
     setSkuInput("");
@@ -760,6 +788,7 @@ export function ContainerPlanningPage() {
       factory: container.factory,
       destination: container.destination,
       note: container.note ?? "",
+      productTypes: normalizeContainerProductTypes(container.productTypes),
     });
     setDraftItems(container.items.map((item) => ({ ...item })));
     setSkuInput("");
@@ -1037,6 +1066,14 @@ export function ContainerPlanningPage() {
       return;
     }
 
+    // Required on a new container only. One made before the setting existed
+    // can still be edited without it, and keeps showing on every product
+    // until someone sets it.
+    if (!editingContainerId && form.productTypes.length === 0) {
+      setFormError(pick("제품군을 하나 이상 선택하세요.", "Please select at least one product type."));
+      return;
+    }
+
     setSavingContainer(true);
     try {
       const missingSkus = await validateContainerSkus(draftItems);
@@ -1079,6 +1116,7 @@ export function ContainerPlanningPage() {
             factory: newContainer.factory,
             destination: newContainer.destination,
             note: newContainer.note,
+            productTypes: form.productTypes,
             items: newContainer.items,
           }),
         });
@@ -1112,6 +1150,7 @@ export function ContainerPlanningPage() {
           factory: newContainer.factory,
           destination: newContainer.destination,
           note: newContainer.note,
+          productTypes: form.productTypes,
           items: newContainer.items,
         }),
       });
@@ -1174,6 +1213,7 @@ export function ContainerPlanningPage() {
             factory: form.factory.trim(),
             destination: form.destination,
             note: form.note.trim(),
+            productTypes: form.productTypes,
           }),
         }
       );
@@ -2561,6 +2601,20 @@ export function ContainerPlanningPage() {
                       <span className="mt-1 block truncate text-xs text-muted-foreground">
                         {destinationLabel}
                       </span>
+                      <span className="mt-1 flex flex-wrap items-center gap-1">
+                        {(container.productTypes ?? []).length > 0 ? (
+                          normalizeContainerProductTypes(container.productTypes).map((type) => (
+                            <ProductBadge key={type} product={type.toLowerCase() as ContainerProductKey} />
+                          ))
+                        ) : (
+                          <span
+                            className="rounded bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                            title={pick("제품군이 지정되지 않아 모든 제품군 페이지에 표시됩니다.", "No product type is set, so this container shows on every product type's page.")}
+                          >
+                            {pick("제품군 미지정", "No product type")}
+                          </span>
+                        )}
+                      </span>
                       <span className="mt-1 block text-[10px] text-muted-foreground">
                         Whse {container.eta || "—"} / {container.items.length} SKUs / {formatNumber(totalQtyForContainer)} units / {usedCbmForContainer.toFixed(1)} CBM
                       </span>
@@ -2609,6 +2663,9 @@ export function ContainerPlanningPage() {
                 warehouses={warehouses}
                 loadingWarehouses={loadingWarehouses}
                 factories={factories}
+                heldProductTypes={normalizeContainerProductTypes(
+                  containers.find((container) => container.id === editingContainerId)?.heldProductTypes,
+                )}
                 onFactoryBlur={() => void upsertFactoryIfNew(form.factory)}
                 onClose={closeForm}
                 onSave={saveContainer}
@@ -2768,6 +2825,7 @@ function ContainerCreateForm({
   warehouses,
   loadingWarehouses,
   factories,
+  heldProductTypes,
   onFactoryBlur,
   onClose,
   onSave,
@@ -2801,6 +2859,9 @@ function ContainerCreateForm({
   warehouses: WarehouseOption[];
   loadingWarehouses: boolean;
   factories: FactoryOption[];
+  /** The product types of the SKUs the container already holds. They stay
+   *  ticked: the server keeps them whatever is sent. */
+  heldProductTypes: ContainerProductType[];
   onFactoryBlur: () => void;
   onClose: () => void;
   onSave: () => void | Promise<void>;
@@ -2974,6 +3035,48 @@ function ContainerCreateForm({
             </select>
           </Field>
           <div />
+        </div>
+
+        {/* Product types: which product pages this container shows on */}
+        <div className="mt-3">
+          <Field label={pick("제품군 (하나 이상)", "Product types (one or more)")}>
+            <div className="flex flex-wrap gap-2" role="group" aria-label={pick("제품군", "Product types")}>
+              {CONTAINER_PRODUCT_TYPES.map((type) => {
+                const held = heldProductTypes.includes(type);
+                const checked = held || form.productTypes.includes(type);
+                return (
+                  <label
+                    key={type}
+                    title={held ? pick("이 제품군의 SKU가 담겨 있어 해제할 수 없습니다.", "This container holds SKUs of this product type, so it cannot be unticked.") : undefined}
+                    className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs transition-colors ${
+                      checked
+                        ? "border-[#9db7f5] bg-[#ebf0fd] font-semibold text-[#1a4db0] dark:border-blue-700 dark:bg-blue-950/40 dark:text-blue-200"
+                        : "border-[#cccac4] bg-white text-foreground dark:border-slate-700 dark:bg-slate-900"
+                    } ${held ? "cursor-not-allowed opacity-80" : "cursor-pointer"}`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      disabled={held}
+                      onChange={(event) => onUpdateForm(
+                        "productTypes",
+                        event.target.checked
+                          ? normalizeContainerProductTypes([...form.productTypes, type])
+                          : form.productTypes.filter((value) => value !== type),
+                      )}
+                    />
+                    {CONTAINER_PRODUCT_TYPE_LABELS[type]}
+                  </label>
+                );
+              })}
+            </div>
+            <p className="mt-1.5 text-[11px] text-muted-foreground">
+              {pick(
+                "컨테이너는 선택한 제품군 페이지에만 표시됩니다. SKU를 추가하면 그 SKU의 제품군이 자동으로 선택됩니다.",
+                "The container shows only on the pages of the product types selected. Adding a SKU selects that SKU's product type automatically.",
+              )}
+            </p>
+          </Field>
         </div>
 
         {/* Date section */}

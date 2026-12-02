@@ -7,6 +7,7 @@ const repositoryMock = {
   insertContainer: vi.fn(),
   insertContainerItems: vi.fn(),
   getContainer: vi.fn(),
+  saveProductTypes: vi.fn(),
   lockContainer: vi.fn(),
   updateStatus: vi.fn(),
   upsertPackingListFile: vi.fn(),
@@ -60,13 +61,14 @@ const WHO = { userId: "u1", userName: "Alice", userEmail: "a@x.com", ip: null };
 
 beforeEach(() => {
   vi.clearAllMocks();
+  repositoryMock.saveProductTypes.mockResolvedValue([]);
 });
 
 describe("ContainerPlanningService.createContainer", () => {
   it("throws ValidationError listing missing skus without inserting", async () => {
     repositoryMock.findMissingSkus.mockResolvedValue(["SKU-2"]);
     await expect(
-      ContainerPlanningService.createContainer({ number: "C-1", eta: "2026-01-01", cbmCapacity: 80, items: [{ sku: "sku-2", qty: 1, cbm: 1 }] }, WHO),
+      ContainerPlanningService.createContainer({ number: "C-1", eta: "2026-01-01", cbmCapacity: 80, productTypes: ["SC"], items: [{ sku: "sku-2", qty: 1, cbm: 1 }] }, WHO),
     ).rejects.toThrow("SKU does not exist in fc_products: SKU-2");
     expect(repositoryMock.insertContainer).not.toHaveBeenCalled();
   });
@@ -75,22 +77,98 @@ describe("ContainerPlanningService.createContainer", () => {
     repositoryMock.findMissingSkus.mockResolvedValue([]);
     repositoryMock.insertContainer.mockRejectedValue({ constraint: "fc_containers_number_uk" });
     await expect(
-      ContainerPlanningService.createContainer({ number: "C-1", eta: "2026-01-01", cbmCapacity: 80, items: [] }, WHO),
+      ContainerPlanningService.createContainer({ number: "C-1", eta: "2026-01-01", cbmCapacity: 80, productTypes: ["SC"], items: [] }, WHO),
     ).rejects.toThrow(ConflictError);
   });
 
   it("creates, invalidates cache, and audit-logs on success", async () => {
     repositoryMock.findMissingSkus.mockResolvedValue([]);
     repositoryMock.insertContainer.mockResolvedValue("42");
+    repositoryMock.saveProductTypes.mockResolvedValue(["CC", "SWC"]);
 
     const result = await ContainerPlanningService.createContainer(
-      { number: "C-1", eta: "2026-01-01", cbmCapacity: 80, items: [{ sku: "sku-1", qty: 2, cbm: 1 }] },
+      { number: "C-1", eta: "2026-01-01", cbmCapacity: 80, productTypes: ["SWC", "CC"], items: [{ sku: "sku-1", qty: 2, cbm: 1 }] },
       WHO,
     );
 
     expect(result).toEqual({ id: "42" });
     expect(invalidateCacheMock).toHaveBeenCalled();
     expect(logContainerAuditMock).toHaveBeenCalledWith(expect.objectContaining({ action: "create", containerId: "42" }));
+  });
+
+  it("refuses a new container with no product type, before touching the database", async () => {
+    for (const productTypes of [undefined, []]) {
+      await expect(
+        ContainerPlanningService.createContainer({ number: "C-1", eta: "2026-01-01", cbmCapacity: 80, productTypes, items: [] }, WHO),
+      ).rejects.toThrow("Select at least one product type for the container.");
+    }
+    expect(withTransactionMock).not.toHaveBeenCalled();
+    expect(repositoryMock.insertContainer).not.toHaveBeenCalled();
+  });
+
+  it("saves the product types after the items, so the types of its SKUs are included", async () => {
+    repositoryMock.findMissingSkus.mockResolvedValue([]);
+    repositoryMock.insertContainer.mockResolvedValue("42");
+    repositoryMock.saveProductTypes.mockResolvedValue(["CC", "FM"]);
+
+    await ContainerPlanningService.createContainer(
+      { number: "C-1", eta: "2026-01-01", cbmCapacity: 80, productTypes: ["CC"], items: [{ sku: "fm-1", qty: 2, cbm: 1 }] },
+      WHO,
+    );
+
+    expect(repositoryMock.saveProductTypes).toHaveBeenCalledWith("42", ["CC"], expect.anything());
+    expect(repositoryMock.insertContainerItems.mock.invocationCallOrder[0])
+      .toBeLessThan(repositoryMock.saveProductTypes.mock.invocationCallOrder[0]);
+    // The audit entry records what was stored, which can be more than was asked for.
+    expect(logContainerAuditMock).toHaveBeenCalledWith(
+      expect.objectContaining({ after: expect.objectContaining({ productTypes: ["CC", "FM"] }) }),
+    );
+  });
+});
+
+describe("ContainerPlanningService product types on later writes", () => {
+  const existing = {
+    status: "draft", containerNumber: "C-1", eta: "2026-01-01", cbmCapacity: 80,
+    factoryName: null, destWarehouse: null, note: null, estLoading: null, etdNgb: null, etaLaxLgb: null,
+    confirmedDate: null, confirmedTime: null, calendarColor: null, packingListFileId: null,
+    productTypes: ["SC" as const],
+  };
+  const details = { number: "C-1", eta: "2026-01-01", cbmCapacity: 80 };
+
+  it("updateDetails leaves the product types alone when the caller sends none", async () => {
+    repositoryMock.updateDetails.mockResolvedValue(true);
+    await ContainerPlanningService.updateDetails("1", existing, details, WHO);
+    expect(repositoryMock.saveProductTypes).not.toHaveBeenCalled();
+    expect(logContainerAuditMock).not.toHaveBeenCalled();
+  });
+
+  it("updateDetails saves and audits a changed selection", async () => {
+    repositoryMock.updateDetails.mockResolvedValue(true);
+    repositoryMock.saveProductTypes.mockResolvedValue(["CC", "SC"]);
+    await ContainerPlanningService.updateDetails("1", existing, { ...details, productTypes: ["CC", "SC"] }, WHO);
+    expect(repositoryMock.saveProductTypes).toHaveBeenCalledWith("1", ["CC", "SC"]);
+    expect(logContainerAuditMock).toHaveBeenCalledWith(expect.objectContaining({
+      action: "details_update",
+      before: expect.objectContaining({ productTypes: "SC" }),
+      after: expect.objectContaining({ productTypes: "CC, SC" }),
+    }));
+  });
+
+  it("replaceContainer keeps the current selection when none is sent, and still adds held types", async () => {
+    repositoryMock.lockContainer.mockResolvedValue(true);
+    repositoryMock.getItemSummary.mockResolvedValue({ skuCount: 0, totalQty: 0 });
+    repositoryMock.findMissingSkus.mockResolvedValue([]);
+    await ContainerPlanningService.replaceContainer("1", existing, { ...details, items: [] }, WHO);
+    expect(repositoryMock.saveProductTypes).toHaveBeenCalledWith("1", null, expect.anything());
+    expect(repositoryMock.replaceContainerFull.mock.invocationCallOrder[0])
+      .toBeLessThan(repositoryMock.saveProductTypes.mock.invocationCallOrder[0]);
+  });
+
+  it("adding a SKU adds its product type to the container", async () => {
+    repositoryMock.upsertItem.mockResolvedValue({ id: 5, cbmUnit: 1, totalCbm: 2, skuMemo: null });
+    repositoryMock.syncRemainingAllocationForContainerItem.mockResolvedValue(0);
+    await ContainerPlanningService.upsertItem(7, "fm-1", 2, 1, null);
+    expect(repositoryMock.saveProductTypes).toHaveBeenCalledWith(7, null, expect.anything());
   });
 });
 
@@ -99,6 +177,7 @@ describe("ContainerPlanningService PATCH branches", () => {
     status: "draft", containerNumber: "C-1", eta: "2026-01-01", cbmCapacity: 80,
     factoryName: null, destWarehouse: null, note: null, estLoading: null, etdNgb: null, etaLaxLgb: null,
     confirmedDate: null, confirmedTime: null, calendarColor: null, packingListFileId: null,
+    productTypes: [],
   };
 
   it("getExistingOrThrow throws NotFoundError when missing", async () => {

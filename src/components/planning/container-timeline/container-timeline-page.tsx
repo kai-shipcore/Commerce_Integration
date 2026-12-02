@@ -71,6 +71,9 @@ interface Container {
   origin: string | null;
   destWarehouse: string | null;
   note: string | null;
+  /** fc_containers.product_types (category codes). Optional because a list
+   *  cached in session storage before the setting existed has none. */
+  productTypes?: string[];
   itemCount: number;
   totalQty: number;
   totalCbm: number;
@@ -102,6 +105,7 @@ interface ContainerApiRow {
   origin?: unknown;
   destWarehouse?: unknown;
   note?: unknown;
+  productTypes?: unknown;
   itemCount?: unknown;
   totalQty?: unknown;
   totalCbm?: unknown;
@@ -139,6 +143,7 @@ function mapTimelineContainers(rows: ContainerApiRow[]): Container[] {
     origin: row.origin ? String(row.origin) : null,
     destWarehouse: row.destWarehouse ? String(row.destWarehouse) : null,
     note: row.note ? String(row.note) : null,
+    productTypes: Array.isArray(row.productTypes) ? row.productTypes.map((type) => String(type).toUpperCase()) : [],
     itemCount: Number(row.itemCount ?? 0),
     totalQty: Number(row.totalQty ?? 0),
     totalCbm: Number(row.totalCbm ?? 0),
@@ -688,7 +693,13 @@ export function ContainerTimelinePage() {
   const productMatchedContainers = useMemo(() => {
     if (productFilter === "all") return containers;
     if (productFilter === "empty") return containers.filter((c) => c.items.length === 0);
-    return containers.filter((container) => productKeysByContainer.get(container.id)?.includes(productFilter));
+    // The container's own product type setting decides. One with no setting
+    // yet is matched by the SKUs it holds, as every container used to be.
+    return containers.filter((container) => {
+      const productTypes = container.productTypes ?? [];
+      if (productTypes.length > 0) return productTypes.includes(productFilter.toUpperCase());
+      return productKeysByContainer.get(container.id)?.includes(productFilter);
+    });
   }, [containers, productFilter, productKeysByContainer]);
 
   const searchMatchedContainers = useMemo(() => {

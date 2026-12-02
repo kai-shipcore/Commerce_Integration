@@ -55,9 +55,25 @@ describe("ContainerPlanningRepository.listContainers", () => {
       warehouseCode: "", warehouseName: "", city: "", includeReceived: true, includeDetails: false, timelineView: false, categoryCode: "FM",
     });
     const [sql, params] = poolQueryMock.mock.calls[0];
-    expect(sql).toContain("p_filter.category_code = $1");
+    expect(sql).toContain("$1 = ANY(c.product_types)");
+    // Not set yet: still listed for every product.
+    expect(sql).toContain("c.product_types = '{}'");
     expect(sql).toContain("p_item.category_code = $1");
     expect(params).toEqual(["FM"]);
+  });
+
+  it("returns the product types in a fixed order, and the held ones separately", async () => {
+    poolQueryMock.mockResolvedValue({
+      rows: [{
+        id: "1", container_number: "C-1", status: "draft", cbm_capacity: "80",
+        product_types: ["SWC", "CC"], held_product_types: ["cc", "XX"], items: [],
+      }],
+    });
+    const [row] = await ContainerPlanningRepository.listContainers({
+      warehouseCode: "", warehouseName: "", city: "", includeReceived: true, includeDetails: false, timelineView: false, categoryCode: null,
+    });
+    expect(row.productTypes).toEqual(["CC", "SWC"]);
+    expect(row.heldProductTypes).toEqual(["CC"]);
   });
 
   it("selects categoryCode instead of allocations when timelineView is true", async () => {
@@ -94,6 +110,24 @@ describe("ContainerPlanningRepository.listContainers", () => {
     expect(withDetails[0].items).toEqual([
       { id: "1", sku: "SKU-1", qty: 10, cbm: 0.5, skuMemo: null, remainingStockQty: 2, allocations: [] },
     ]);
+  });
+});
+
+describe("ContainerPlanningRepository.saveProductTypes", () => {
+  it("stores the requested types together with the types of the SKUs held", async () => {
+    poolQueryMock.mockResolvedValue({ rows: [{ product_types: ["FM", "CC"] }] });
+    const saved = await ContainerPlanningRepository.saveProductTypes("9", ["CC"]);
+    const [sql, params] = poolQueryMock.mock.calls[0];
+    expect(sql).toContain("COALESCE($2::text[], c.product_types)");
+    expect(sql).toContain("FROM shipcore.fc_container_items ci");
+    expect(params).toEqual(["9", ["CC"], ["CC", "SC", "SWC", "FM", "AC"]]);
+    expect(saved).toEqual(["CC", "FM"]);
+  });
+
+  it("keeps the current selection when none is requested", async () => {
+    poolQueryMock.mockResolvedValue({ rows: [{ product_types: ["SC"] }] });
+    await ContainerPlanningRepository.saveProductTypes(9, null);
+    expect(poolQueryMock.mock.calls[0][1][1]).toBeNull();
   });
 });
 

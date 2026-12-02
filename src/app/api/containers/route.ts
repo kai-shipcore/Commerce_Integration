@@ -13,8 +13,14 @@ import { canDo, guardPermission } from "@/lib/permissions";
 import { apiSuccess, apiError, handleApiError } from "@/lib/api-response";
 import { z } from "zod";
 import { ContainerPlanningService } from "@/lib/container-planning/service";
+import { CONTAINER_PRODUCT_TYPES } from "@/lib/planning/container-product-types";
 
 const ContainerStatusSchema = z.enum(["draft", "final-list-sent", "packing-list-received", "complete"]);
+
+// The product types a container applies to. Required on create (checked in
+// the service, which owns the rule); optional on an edit, where leaving it
+// out keeps what the container has.
+const ContainerProductTypesSchema = z.array(z.enum(CONTAINER_PRODUCT_TYPES));
 
 const ContainerSaveSchema = z.object({
   number: z.string().trim().min(1),
@@ -28,6 +34,7 @@ const ContainerSaveSchema = z.object({
   estLoading: z.string().trim().optional(),
   etdNgb: z.string().trim().optional(),
   etaLaxLgb: z.string().trim().optional(),
+  productTypes: ContainerProductTypesSchema.optional(),
   items: z.array(z.object({
     sku: z.string().trim().min(1),
     qty: z.number().int().positive(),
@@ -47,6 +54,7 @@ const ContainerDetailsSchema = z.object({
   estLoading: z.string().trim().optional(),
   etdNgb: z.string().trim().optional(),
   etaLaxLgb: z.string().trim().optional(),
+  productTypes: ContainerProductTypesSchema.optional(),
 }).strict();
 
 const ContainerConfirmedSchema = z.object({

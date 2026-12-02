@@ -41,6 +41,11 @@ export interface MockContainer {
   origin?: string;
   destination: string;
   note?: string;
+  /** fc_containers.product_types: the product types it applies to (category
+   *  codes); empty or absent when not set yet. */
+  productTypes?: string[];
+  /** The product types of the SKUs it holds, which cannot be unticked. */
+  heldProductTypes?: string[];
   items: Array<{
     id?: string;
     sku: string;

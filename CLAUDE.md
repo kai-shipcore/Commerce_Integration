@@ -201,6 +201,31 @@ too. From then on the tab follows Live for neither; both stay editable in the ta
     minutes after every apply for a change already in `fc_container_items`. Consequence:
     Workbench gets the applied containers on the next Sync, not at once.
 
+### A container shows on the product types set on it, not on what it holds
+
+`fc_containers.product_types` (category codes: CC, SC, SWC, FM, AC) says which product
+types a container applies to (planning team, 2026-12-01;
+`src/lib/planning/container-product-types.ts`). The Demand Planning columns
+(`getContainerHeaders`), the Container Planning chips and the Timeline filter read it.
+
+- **It used to be "holds a SKU of this category, or holds nothing".** So every empty
+  container was a column on every category: the same 12 empty Seat Cover and Car Cover
+  containers on the Floor Mat, Car Cover and Accessories pages.
+- **Required on a new container** (`createContainer`), optional on an edit.
+- **Not set (`'{}'`) means shown everywhere.** That is only the empty containers from
+  before the setting: the migration filled in every container that held SKUs, and the
+  planning team sets the rest by hand. They are marked `No product type` in the
+  Container Planning list.
+- **Adding a SKU adds its product type** (`saveProductTypes`, called after every write to
+  `fc_container_items` in `ContainerPlanningService`). A new write path has to call it too.
+- **The type of a held SKU cannot be unticked.** The server keeps it whatever is sent, and
+  the form shows it locked. This is what keeps "a container's quantities always count":
+  the grid's chain (`computeContainerChain`) runs over the container columns, so a
+  quantity in a container that is not a column would drop out of S.O.D. and inventory
+  life. To hide such a container, take the SKU out first.
+- A type stays after its last SKU is removed. It is a setting from then on, and can be
+  unticked.
+
 ### CSP and CS are separate products
 
 `CC-CSP-03-M-GR-1TO` used to be folded onto `CC-CS-03-M-GR-1TO` by `MASTER_SKU_REMAP`

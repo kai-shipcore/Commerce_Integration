@@ -18,6 +18,11 @@
 
 import type { Pool, PoolClient } from "pg";
 import { getPrimaryPool } from "@/lib/db/primary-db";
+import {
+  CONTAINER_PRODUCT_TYPES,
+  normalizeContainerProductTypes,
+  type ContainerProductType,
+} from "@/lib/planning/container-product-types";
 
 export type SqlExecutor = Pick<Pool, "query">;
 
@@ -91,6 +96,10 @@ export interface ContainerListRow {
   calendarColor: string | null;
   packingListFileId: string | null;
   packingListFileName: string | null;
+  /** The product types the container applies to; empty when not set yet. */
+  productTypes: ContainerProductType[];
+  /** The product types of the SKUs it holds. These cannot be unticked. */
+  heldProductTypes: ContainerProductType[];
   itemCount: number;
   totalQty: number;
   totalCbm: number;
@@ -109,6 +118,7 @@ export interface ContainerSaveInput {
   estLoading?: string;
   etdNgb?: string;
   etaLaxLgb?: string;
+  productTypes?: ContainerProductType[];
   items: Array<{ sku: string; qty: number; cbm: number; skuMemo?: string }>;
 }
 
@@ -122,6 +132,7 @@ export interface ContainerDetailsInput {
   estLoading?: string;
   etdNgb?: string;
   etaLaxLgb?: string;
+  productTypes?: ContainerProductType[];
 }
 
 export interface ExistingContainerRow {
@@ -139,6 +150,7 @@ export interface ExistingContainerRow {
   etaLaxLgb: string | null;
   confirmedDate: string | null;
   confirmedTime: string | null;
+  productTypes: ContainerProductType[];
 }
 
 export interface ContainerForDeleteRow {
@@ -250,19 +262,12 @@ export const ContainerPlanningRepository = {
     }
 
     if (categoryParamIndex) {
+      // The container's own setting decides, not what it holds. One with no
+      // product type yet (an empty container from before the setting existed)
+      // still shows for every product.
       dbFilters.push(`(
-        NOT EXISTS (
-          SELECT 1
-          FROM shipcore.fc_container_items ci_any
-          WHERE ci_any.container_id = c.id
-        )
-        OR EXISTS (
-          SELECT 1
-          FROM shipcore.fc_container_items ci_filter
-          JOIN shipcore.fc_products p_filter ON p_filter.master_sku = ci_filter.master_sku
-          WHERE ci_filter.container_id = c.id
-            AND p_filter.category_code = $${categoryParamIndex}
-        )
+        c.product_types = '{}'
+        OR $${categoryParamIndex} = ANY(c.product_types)
       )`);
     }
 
@@ -285,6 +290,8 @@ export const ContainerPlanningRepository = {
          c.dest_warehouse,
          c.note,
          c.calendar_color,
+         c.product_types,
+         COALESCE(item_summary.held_product_types, '{}') AS held_product_types,
          packing_list_file.id::text AS packing_list_file_id,
          packing_list_file.original_name AS packing_list_file_name,
          c.est_loading_date,
@@ -305,6 +312,8 @@ export const ContainerPlanningRepository = {
            COUNT(*)::int AS item_count,
            COALESCE(SUM(fc_container_items.qty), 0)::int AS total_qty,
            COALESCE(SUM(fc_container_items.total_cbm), 0)::numeric AS total_cbm,
+           array_agg(DISTINCT UPPER(p_item.category_code))
+             FILTER (WHERE p_item.category_code IS NOT NULL) AS held_product_types,
            json_agg(
              json_build_object(
                'id', fc_container_items.id::text,
@@ -370,6 +379,8 @@ export const ContainerPlanningRepository = {
       calendarColor: row.calendar_color as string | null,
       packingListFileId: row.packing_list_file_id as string | null,
       packingListFileName: row.packing_list_file_name as string | null,
+      productTypes: normalizeContainerProductTypes(row.product_types as unknown[] | null),
+      heldProductTypes: normalizeContainerProductTypes(row.held_product_types as unknown[] | null),
       itemCount: Number(row.item_count ?? 0),
       totalQty: Number(row.total_qty ?? 0),
       totalCbm: Number(row.total_cbm ?? 0),
@@ -473,6 +484,7 @@ export const ContainerPlanningRepository = {
               dest_warehouse,
               note,
               calendar_color,
+              product_types,
               packing_list_file.id::text AS packing_list_file_id,
               est_loading_date::text AS est_loading,
               etd_ngb_date::text AS etd_ngb,
@@ -502,7 +514,43 @@ export const ContainerPlanningRepository = {
       etaLaxLgb: row.eta_lax_lgb,
       confirmedDate: row.confirmed_date,
       confirmedTime: row.confirmed_time,
+      productTypes: normalizeContainerProductTypes(row.product_types as unknown[] | null),
     };
+  },
+
+  /**
+   * Stores the container's product types: the ones asked for (or, with
+   * `requested` null, the ones it already has) plus the type of every SKU it
+   * holds. A held SKU's type is always included, so a container is never
+   * missing from the page of a SKU whose quantities it carries. Call it after
+   * the items are written.
+   */
+  async saveProductTypes(
+    id: string | number,
+    requested: ContainerProductType[] | null,
+    executor: SqlExecutor = pool(),
+  ): Promise<ContainerProductType[]> {
+    const result = await executor.query<{ product_types: string[] }>(
+      `UPDATE shipcore.fc_containers c
+       SET product_types = ARRAY(
+         SELECT DISTINCT t
+         FROM unnest(
+           COALESCE($2::text[], c.product_types)
+           || COALESCE((
+                SELECT array_agg(DISTINCT UPPER(p.category_code))
+                FROM shipcore.fc_container_items ci
+                JOIN shipcore.fc_products p ON p.master_sku = ci.master_sku
+                WHERE ci.container_id = c.id
+                  AND UPPER(p.category_code) = ANY($3::text[])
+              ), '{}'::text[])
+         ) AS t
+         ORDER BY t
+       )
+       WHERE c.id = $1::bigint
+       RETURNING c.product_types`,
+      [id, requested, [...CONTAINER_PRODUCT_TYPES]],
+    );
+    return normalizeContainerProductTypes(result.rows[0]?.product_types);
   },
 
   async lockContainer(id: string, executor: SqlExecutor): Promise<boolean> {

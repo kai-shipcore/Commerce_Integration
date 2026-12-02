@@ -175,6 +175,14 @@ function statsSourceSql(mode: "link" | "custom", categoryCodes: DashboardFilters
 export const DemandPlanningRepository = {
   // ─── Dashboard reads ──────────────────────────────────────────────
 
+  // Which containers are columns is the container's own product type setting
+  // (fc_containers.product_types), not what it holds. It used to be "holds a
+  // SKU of this category, or holds nothing", which put every empty container
+  // on every category (planning team, 2026-12-01). A container with no
+  // setting yet still shows everywhere, so nothing disappears before it is
+  // set. The setting always includes the type of every SKU the container
+  // holds (ContainerPlanningRepository.saveProductTypes), so a quantity is
+  // never left without its column: the chain is computed over the columns.
   async getContainerHeaders(categoryCodes: DashboardFilters["categoryCodes"]): Promise<ContainerHeaderRow[]> {
     const categoryParams = categoryParamsFor(categoryCodes);
     const result = await primary().query<{ id: number; name: string; eta: string; cbm_cap: number; status: string }>(`
@@ -187,19 +195,8 @@ export const DemandPlanningRepository = {
       FROM shipcore.fc_containers
       WHERE status != 'complete'
         ${categoryCodes?.length ? `AND (
-          NOT EXISTS (
-            SELECT 1
-            FROM shipcore.fc_container_items ci_any
-            WHERE ci_any.container_id = fc_containers.id
-          )
-          OR EXISTS (
-            SELECT 1
-            FROM shipcore.fc_container_items ci
-            JOIN shipcore.fc_products p ON p.master_sku = ci.master_sku
-            WHERE ci.container_id = fc_containers.id
-              AND ci.qty > 0
-              AND p.category_code = ANY($1::text[])
-          )
+          product_types = '{}'
+          OR product_types && $1::text[]
         )` : ""}
       ORDER BY
         eta_date NULLS LAST,

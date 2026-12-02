@@ -242,8 +242,8 @@ function HistoryEntry({
   })();
 
   const subLabel = (() => {
-    const fieldKo: Record<string, string> = { factory: "공장", destWarehouse: "창고", eta: "ETA", estLoading: "예상 선적일", etdNgb: "ETD NGB", etaLaxLgb: "ETA LAX/LGB", cbmCapacity: "CBM", note: "메모", status: "상태" };
-    const fieldEn: Record<string, string> = { factory: "Factory", destWarehouse: "Warehouse", eta: "ETA", estLoading: "Est. Loading", etdNgb: "ETD NGB", etaLaxLgb: "ETA LAX/LGB", cbmCapacity: "CBM", note: "Note", status: "Status" };
+    const fieldKo: Record<string, string> = { factory: "공장", destWarehouse: "창고", eta: "ETA", estLoading: "예상 선적일", etdNgb: "ETD NGB", etaLaxLgb: "ETA LAX/LGB", cbmCapacity: "CBM", note: "메모", status: "상태", productTypes: "제품군" };
+    const fieldEn: Record<string, string> = { factory: "Factory", destWarehouse: "Warehouse", eta: "ETA", estLoading: "Est. Loading", etdNgb: "ETD NGB", etaLaxLgb: "ETA LAX/LGB", cbmCapacity: "CBM", note: "Note", status: "Status", productTypes: "Product types" };
     switch (entry.action) {
       case "status_change": {
         const b = STATUS_LABEL[String(entry.before?.status)] ?? String(entry.before?.status ?? "");
