@@ -150,10 +150,11 @@ describe("ContainerPlanningRepository.replaceContainerFull", () => {
     );
     const calls = clientQueryMock.mock.calls.map((c) => c[0]);
     expect(calls.some((sql: string) => sql.includes("DELETE FROM shipcore.fc_container_items"))).toBe(false);
+    expect(calls.some((sql: string) => sql.includes("fc_container_item_allocations"))).toBe(false);
     expect(calls.some((sql: string) => sql.includes("DELETE FROM shipcore.fc_container_po_links"))).toBe(true);
   });
 
-  it("deletes then reinserts items when items are provided", async () => {
+  it("reconciles existing allocations against the newly inserted item list", async () => {
     clientQueryMock.mockResolvedValue({ rows: [] });
     await ContainerPlanningRepository.replaceContainerFull(
       "1",
@@ -162,7 +163,11 @@ describe("ContainerPlanningRepository.replaceContainerFull", () => {
     );
     const calls = clientQueryMock.mock.calls.map((c) => c[0]);
     expect(calls.some((sql: string) => sql.includes("DELETE FROM shipcore.fc_container_items"))).toBe(true);
-    expect(calls.some((sql: string) => sql.includes("INSERT INTO shipcore.fc_container_items"))).toBe(true);
+    const insert = calls.findIndex((sql: string) => sql.includes("INSERT INTO shipcore.fc_container_items"));
+    expect(insert).toBeGreaterThan(-1);
+    const reconcile = calls.findIndex((sql: string) => sql.includes("DELETE FROM shipcore.fc_container_item_allocations"));
+    expect(reconcile).toBeGreaterThan(insert);
+    expect(clientQueryMock.mock.calls[reconcile][1]).toEqual(["1"]);
   });
 });
 
@@ -220,6 +225,15 @@ describe("ContainerPlanningRepository.syncRemainingAllocationForContainerItem", 
 });
 
 describe("ContainerPlanningRepository allocate/deallocate helpers", () => {
+  it("deletes fully released items before decrementing partially released items", async () => {
+    await ContainerPlanningRepository.decrementOrDeleteItemsBySku("1", ["SKU-1"], [4], { query: clientQueryMock } as never);
+    const [remove, decrement] = clientQueryMock.mock.calls;
+    expect(remove[0]).toContain("DELETE FROM shipcore.fc_container_items");
+    expect(remove[0]).toContain("ci.qty = removed.remove_qty");
+    expect(decrement[0]).toContain("SET qty = ci.qty - removed.remove_qty");
+    expect(decrement[0]).toContain("ci.qty > removed.remove_qty");
+  });
+
   it("lockContainerStatus returns null when the container doesn't exist", async () => {
     clientQueryMock.mockResolvedValue({ rows: [] });
     expect(await ContainerPlanningRepository.lockContainerStatus("1", { query: clientQueryMock } as never)).toBeNull();
