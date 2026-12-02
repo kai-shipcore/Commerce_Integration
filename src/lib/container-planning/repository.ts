@@ -757,9 +757,39 @@ export const ContainerPlanningRepository = {
     if (validated.items.length > 0) {
       await executor.query(`DELETE FROM shipcore.fc_container_items WHERE container_id = $1::bigint`, [id]);
       await this.insertContainerItems(id, validated.items, executor);
+      await this.trimAllocationsToItemQuantities(id, executor);
     }
 
     await executor.query(`DELETE FROM shipcore.fc_container_po_links WHERE container_id = $1::bigint`, [id]);
+  },
+
+  async trimAllocationsToItemQuantities(containerId: string, executor: SqlExecutor): Promise<void> {
+    // A full save replaces item rows. Keep existing stock references in allocation
+    // order, up to the saved item quantity. A removed SKU has zero units to keep.
+    await executor.query(
+      `WITH allocations AS (
+         SELECT a.id, a.qty, COALESCE(ci.qty, 0) AS item_qty,
+                SUM(a.qty) OVER (PARTITION BY s.master_sku ORDER BY a.id) AS running_qty
+         FROM shipcore.fc_container_item_allocations a
+         JOIN shipcore.fc_available_stock s ON s.id = a.source_stock_id
+         LEFT JOIN shipcore.fc_container_items ci
+           ON ci.container_id = a.container_id AND ci.master_sku = s.master_sku
+         WHERE a.container_id = $1::bigint
+       ), excess AS (
+         SELECT id, GREATEST(0, qty - (running_qty - item_qty))::int AS keep_qty
+         FROM allocations
+         WHERE running_qty > item_qty
+       ), trimmed AS (
+         UPDATE shipcore.fc_container_item_allocations a
+         SET qty = e.keep_qty, updated_at = NOW()
+         FROM excess e
+         WHERE a.id = e.id AND e.keep_qty > 0
+       )
+       DELETE FROM shipcore.fc_container_item_allocations a
+       USING excess e
+       WHERE a.id = e.id AND e.keep_qty = 0`,
+      [containerId],
+    );
   },
 
   async getContainerForDelete(id: string, executor: SqlExecutor): Promise<ContainerForDeleteRow | null> {
@@ -1173,6 +1203,20 @@ export const ContainerPlanningRepository = {
   },
 
   async decrementOrDeleteItemsBySku(containerId: string, skus: string[], removeQtys: number[], executor: SqlExecutor): Promise<void> {
+    // Compare against the original item quantity before decrementing partial rows.
+    // Otherwise removing 4 of 8 first updates the row to 4, then deletes it too.
+    await executor.query(
+      `DELETE FROM shipcore.fc_container_items ci
+       USING (
+         SELECT unnest($2::text[]) AS master_sku,
+                unnest($3::int[]) AS remove_qty
+       ) removed
+       WHERE ci.container_id = $1::bigint
+         AND ci.master_sku = removed.master_sku
+         AND ci.qty = removed.remove_qty`,
+      [containerId, skus, removeQtys],
+    );
+
     await executor.query(
       `UPDATE shipcore.fc_container_items ci
        SET qty = ci.qty - removed.remove_qty,
@@ -1184,18 +1228,6 @@ export const ContainerPlanningRepository = {
        WHERE ci.container_id = $1::bigint
          AND ci.master_sku = removed.master_sku
          AND ci.qty > removed.remove_qty`,
-      [containerId, skus, removeQtys],
-    );
-
-    await executor.query(
-      `DELETE FROM shipcore.fc_container_items ci
-       USING (
-         SELECT unnest($2::text[]) AS master_sku,
-                unnest($3::int[]) AS remove_qty
-       ) removed
-       WHERE ci.container_id = $1::bigint
-         AND ci.master_sku = removed.master_sku
-         AND ci.qty = removed.remove_qty`,
       [containerId, skus, removeQtys],
     );
   },
