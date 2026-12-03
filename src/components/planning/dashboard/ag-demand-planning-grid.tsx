@@ -6135,6 +6135,28 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
     return true;
   }, [canCreatePlanning, containers, preserveEditedRowUnderFilter, pushSheetHistory, seasonalFactors]);
 
+  /**
+   * The stored item behind a Con. Qty cell, for code that writes an override
+   * over it (the automatic order calculations).
+   *
+   * `loadedItemId` is what the page loaded, and it is only right while nothing
+   * has touched the cell since. Once the cell has an override, the override
+   * says whether an item is still there: clearing the cell deletes the item
+   * and leaves the override without an id. Falling back to the loaded id then
+   * put the deleted item's id back, and every later edit of that cell was
+   * sent to an item that no longer existed and rolled back.
+   */
+  const storedItemIdFor = useCallback((
+    key: string,
+    current: ReadonlyMap<string, QtyOverride>,
+    loadedItemId: number | null | undefined,
+  ): number | undefined => {
+    const tracked = qtyServerItemIdsRef.current.get(key);
+    if (tracked) return tracked;
+    if (current.has(key)) return current.get(key)?.item_id ?? undefined;
+    return loadedItemId ?? undefined;
+  }, []);
+
   const saveQty = useCallback(async (
     row: DemandRow,
     container: ContainerMeta,
@@ -6203,7 +6225,20 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
     const previousPersistence = qtyPersistenceQueueRef.current.get(persistenceKey) ?? Promise.resolve();
     const persistence = previousPersistence.catch(() => {}).then(async () => {
       try {
-        let json: { success: boolean; qty?: number; total_cbm?: number; item_id?: number; allocated_qty?: number };
+        type SavedItem = { success: boolean; qty?: number; total_cbm?: number; item_id?: number; allocated_qty?: number };
+        let json: SavedItem;
+        // Creates the item, or replaces its quantity if the container already
+        // holds the SKU.
+        const createItem = (): Promise<SavedItem> => fetch(apiPath("/api/planning/containers/items"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...DEMAND_PLANNING_MUTATION_HEADER },
+          body: JSON.stringify({
+            container_id: container.container_id,
+            master_sku: row.sku,
+            qty: nextQty,
+            cbm_unit: previous?.cbm_unit ?? raw.cbm_unit ?? row.cbm_per_unit ?? 0,
+          }),
+        }).then((response) => response.json());
         const serverItemId = serverItemIds.get(key) ?? itemId;
         if (targetScenario) {
           // A scenario tab writes only to its own overlay. The real container
@@ -6235,22 +6270,24 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
             headers: DEMAND_PLANNING_MUTATION_HEADER,
           }).then((response) => response.json());
         } else if (serverItemId) {
-          json = await fetch(apiPath(`/api/planning/containers/items/${serverItemId}`), {
+          const response = await fetch(apiPath(`/api/planning/containers/items/${serverItemId}`), {
             method: "PATCH",
             headers: { "Content-Type": "application/json", ...DEMAND_PLANNING_MUTATION_HEADER },
             body: JSON.stringify({ qty: nextQty }),
-          }).then((response) => response.json());
+          });
+          if (response.status === 404) {
+            // The item this id pointed at is gone: deleted on Container
+            // Planning, by someone else, or by a save this grid did not hear
+            // of. The quantity still belongs in the container, so write it by
+            // container and SKU. It used to roll the cell back, every time,
+            // until the page was reloaded.
+            serverItemIds.delete(key);
+            json = await createItem();
+          } else {
+            json = await response.json();
+          }
         } else if (nextQty > 0) {
-          json = await fetch(apiPath("/api/planning/containers/items"), {
-            method: "POST",
-            headers: { "Content-Type": "application/json", ...DEMAND_PLANNING_MUTATION_HEADER },
-            body: JSON.stringify({
-              container_id: container.container_id,
-              master_sku: row.sku,
-              qty: nextQty,
-              cbm_unit: previous?.cbm_unit ?? raw.cbm_unit ?? row.cbm_per_unit ?? 0,
-            }),
-          }).then((response) => response.json());
+          json = await createItem();
         } else {
           json = { success: true, qty: 0, allocated_qty: 0 };
         }
@@ -7269,7 +7306,7 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
             avail_qty: order.qty,
             cbm: order.qty * cbmUnit,
             cbm_unit: cbmUnit,
-            item_id: raw?.containers?.[container.name]?.item_id ?? undefined,
+            item_id: storedItemIdFor(key, cur, raw?.containers?.[container.name]?.item_id),
             allocated_remaining_qty: raw?.containers?.[container.name]?.allocated_remaining_qty ?? null,
           });
         }
@@ -7342,7 +7379,7 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
       }
       return next;
     });
-  }, [canEditPlanning, categoryFilter, containers, chainMap, visibleRows, gradient, gradientSC, qtyOverrides, scenario, seasonalFactors]);
+  }, [canEditPlanning, categoryFilter, containers, chainMap, visibleRows, gradient, gradientSC, qtyOverrides, scenario, seasonalFactors, storedItemIdFor]);
 
   const targetCandidateRows = useCallback((): DemandRow[] => {
     const checked = checkedBaseCategories(categoryFilter);
@@ -7461,12 +7498,13 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
     setQtyOverrides((current) => {
       const next = new Map(current);
       for (const { row, qty, cbmUnit } of preview.orders) {
-        next.set(`${row.sku}::${container.name}`, {
+        const key = `${row.sku}::${container.name}`;
+        next.set(key, {
           inbound_qty: qty,
           avail_qty: qty,
           cbm: qty * cbmUnit,
           cbm_unit: cbmUnit,
-          item_id: current.get(`${row.sku}::${container.name}`)?.item_id ?? row.containers?.[container.name]?.item_id ?? undefined,
+          item_id: storedItemIdFor(key, current, row.containers?.[container.name]?.item_id),
           allocated_remaining_qty: row.containers?.[container.name]?.allocated_remaining_qty ?? null,
         });
       }
@@ -7477,7 +7515,7 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
           avail_qty: null,
           cbm: null,
           cbm_unit: current.get(key)?.cbm_unit ?? row.containers?.[container.name]?.cbm_unit ?? row.cbm_per_unit ?? null,
-          item_id: current.get(key)?.item_id ?? qtyServerItemIdsRef.current.get(key) ?? row.containers?.[container.name]?.item_id ?? undefined,
+          item_id: storedItemIdFor(key, current, row.containers?.[container.name]?.item_id),
           allocated_remaining_qty: null,
           clear_on_save: true,
         });
@@ -7485,7 +7523,7 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
       return next;
     });
     setDirtyContainers((current) => new Set(current).add(container.name));
-  }, [canEditPlanning]);
+  }, [canEditPlanning, storedItemIdFor]);
 
   const autoFill2 = useCallback((
     container: ContainerMeta,
@@ -7667,8 +7705,17 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
             headers: { "Content-Type": "application/json", ...DEMAND_PLANNING_MUTATION_HEADER },
             body: JSON.stringify({ items }),
           });
-          const result = await response.json().catch(() => null) as { success?: boolean } | null;
+          const result = await response.json().catch(() => null) as {
+            success?: boolean;
+            items?: Array<{ sku: string; item_id: number }>;
+          } | null;
           saved = response.ok && result?.success === true;
+          // Keep the ids of the items this save created. Without them a cell
+          // emptied afterwards had no item to delete: it looked cleared and
+          // came back on the next load.
+          for (const item of saved ? result?.items ?? [] : []) {
+            qtyServerItemIdsRef.current.set(`${item.sku}::${container.name}`, item.item_id);
+          }
         }
         for (const clear of saved ? clears : []) {
           if (!clear.itemId) continue;
