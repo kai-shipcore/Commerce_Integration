@@ -43,6 +43,9 @@ type SkuMasterRow = {
   salesStatus: OverrideSalesStatus | null;
   floorMatType: FloorMatType | null;
   originalOrCustom: OriginalOrCustom;
+  // A product whose size does not change: Demand Planning holds its sales
+  // while it is sold out (see src/lib/planning/sales-hold.ts).
+  fixedSize: boolean;
   moq: number;
   orderMultiple: number;
   cbmPerUnit: number;
@@ -131,22 +134,24 @@ type ExcelSkuImportRow = FloorMatSetImportFields & {
   status?: SkuStatus;
   salesStatus?: OverrideSalesStatus;
   floorMatType?: FloorMatType;
+  /** O ticks Fixed Size, X unticks it; a blank cell leaves it. */
+  fixedSize?: boolean;
 };
 
 const SKU_IMPORT_TEMPLATE_HEADERS = [
-  "Master SKU", "CBM", "MOQ", "Order Multiple", "Status", "Sales Status", "Floor Mat Type",
+  "Master SKU", "CBM", "MOQ", "Order Multiple", "Status", "Sales Status", "Floor Mat Type", "Fixed Size",
   "1st Row SKU", "2nd Row SKU", "3rd Row SKU", "1~2 Pre-Order", "3 Pre-Order", "Old Set SKU",
 ] as const;
 
 const SKU_IMPORT_TEMPLATE_ROWS: ReadonlyArray<ReadonlyArray<string | number>> = [
-  ["CC-EXAMPLE-001", 0.012345, 12, 6, "active", "Discontinued", "", "", "", "", "", "", ""],
-  ["CC-EXAMPLE-002", 0.023456, 10, 5, "inactive", "Hold", "", "", "", "", "", "", ""],
+  ["CC-EXAMPLE-001", 0.012345, 12, 6, "active", "Discontinued", "", "O", "", "", "", "", "", ""],
+  ["CC-EXAMPLE-002", 0.023456, 10, 5, "inactive", "Hold", "", "", "", "", "", "", "", ""],
   [
-    "CA-FM-80-EXAMPLE", 0.0957, 5, 5, "active", "", "1+2 Set",
+    "CA-FM-80-EXAMPLE", 0.0957, 5, 5, "active", "", "1+2 Set", "",
     "CA-FM-TX-80-S1-EXAMPLE", "CA-FM-TX-80-S2-EXAMPLE",
     "CA-FM-TX-80-S3-EXAMPLE-A|CA-FM-TX-80-S3-EXAMPLE-B", "Yes", "Yes|No", "CA-FM-80-EXAMPLE-C",
   ],
-  ["CA-FM-TX-80-S3-EXAMPLE-A", "", "", "", "", "Hold", "3rd Row", "", "", "", "", "Yes", ""],
+  ["CA-FM-TX-80-S3-EXAMPLE-A", "", "", "", "", "Hold", "3rd Row", "", "", "", "", "", "Yes", ""],
 ];
 
 type ImportPreviewValue = {
@@ -156,6 +161,7 @@ type ImportPreviewValue = {
   status: SkuStatus;
   salesStatus: OverrideSalesStatus | null;
   floorMatType: FloorMatType | null;
+  fixedSize: boolean;
   // One-line summary of the floor mat set, built by the server.
   floorMatSet: string | null;
 };
@@ -196,6 +202,15 @@ function parseNumberCell(value: unknown): number | null {
 
   const parsed = Number(normalized);
   return Number.isFinite(parsed) ? parsed : null;
+}
+
+/** A Fixed Size cell: O ticks, X unticks, blank (undefined) leaves it; null is a value that is neither. */
+function parseFixedSizeCell(value: string): boolean | undefined | null {
+  const text = value.trim().toLowerCase();
+  if (text === "") return undefined;
+  if (["o", "\u25cb", "\u3147", "y", "yes", "true", "1"].includes(text)) return true;
+  if (["x", "n", "no", "false", "0"].includes(text)) return false;
+  return null;
 }
 
 function parseStatusCell(value: unknown): SkuStatus | undefined {
@@ -311,6 +326,7 @@ function extractExcelSkuRows(workbook: XLSX.WorkBook): ExcelSkuImportRow[] {
       );
       const salesStatusIndex = normalizedHeaders.findIndex((header) => header === "salesstatus");
       const floorMatTypeIndex = normalizedHeaders.findIndex((header) => header === "floormattype");
+      const fixedSizeIndex = normalizedHeaders.findIndex((header) => header === "fixedsize");
       // Backward compatibility for files exported before the two attributes
       // were split: Type may contain either a lifecycle status or an FM role.
       const legacyTypeIndex = normalizedHeaders.findIndex((header) => header === "type");
@@ -325,7 +341,7 @@ function extractExcelSkuRows(workbook: XLSX.WorkBook): ExcelSkuImportRow[] {
       };
       const hasFloorMatColumns = Object.values(floorMatIndex).some((index) => index >= 0);
 
-      if (cbmIndex < 0 && moqIndex < 0 && orderMultipleIndex < 0 && statusIndex < 0 && salesStatusIndex < 0 && floorMatTypeIndex < 0 && legacyTypeIndex < 0 && !hasFloorMatColumns) continue;
+      if (cbmIndex < 0 && moqIndex < 0 && orderMultipleIndex < 0 && statusIndex < 0 && salesStatusIndex < 0 && floorMatTypeIndex < 0 && fixedSizeIndex < 0 && legacyTypeIndex < 0 && !hasFloorMatColumns) continue;
 
       for (let dataRowIndex = rowIndex + 1; dataRowIndex < matrix.length; dataRowIndex += 1) {
         const dataRow = matrix[dataRowIndex];
@@ -352,6 +368,11 @@ function extractExcelSkuRows(workbook: XLSX.WorkBook): ExcelSkuImportRow[] {
           ? parseFloorMatType(rawFloorMatType)
           : parseFloorMatType(rawLegacyType);
         const rawStatus = statusIndex >= 0 ? String(dataRow[statusIndex] ?? "").trim() : "";
+        const rawFixedSize = fixedSizeIndex >= 0 ? String(dataRow[fixedSizeIndex] ?? "").trim() : "";
+        const fixedSize = parseFixedSizeCell(rawFixedSize);
+        if (fixedSize === null) {
+          throw new Error(`Invalid Fixed Size for ${masterSku || `row ${dataRowIndex + 1}`}: ${rawFixedSize} (use O or X)`);
+        }
 
         if (rawStatus && !status) {
           throw new Error(`Invalid Status for ${masterSku || `row ${dataRowIndex + 1}`}: ${rawStatus}`);
@@ -379,7 +400,7 @@ function extractExcelSkuRows(workbook: XLSX.WorkBook): ExcelSkuImportRow[] {
             })
           : {};
         if (
-          cbmPerUnit == null && moq == null && orderMultiple == null && status == null && salesStatus == null && floorMatType == null &&
+          cbmPerUnit == null && moq == null && orderMultiple == null && status == null && salesStatus == null && floorMatType == null && fixedSize === undefined &&
           Object.keys(floorMatFields).length === 0
         ) continue;
 
@@ -390,7 +411,7 @@ function extractExcelSkuRows(workbook: XLSX.WorkBook): ExcelSkuImportRow[] {
           sheetPriority < existing.sheetPriority ||
           (sheetPriority === existing.sheetPriority && precision > existing.precision)
         ) {
-          rowsBySku.set(masterSku, { masterSku, cbmPerUnit, moq, orderMultiple, status, salesStatus, floorMatType, ...floorMatFields, precision, sheetPriority });
+          rowsBySku.set(masterSku, { masterSku, cbmPerUnit, moq, orderMultiple, status, salesStatus, floorMatType, fixedSize, ...floorMatFields, precision, sheetPriority });
         }
       }
 
@@ -435,6 +456,7 @@ export function SkuMasterPage() {
   const [salesTypeFilter, setSalesTypeFilter] = useState<SalesTypeFilter>("all");
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
   const [floorMatTypeFilter, setFloorMatTypeFilter] = useState<FloorMatTypeFilter>("all");
+  const [fixedSizeFilter, setFixedSizeFilter] = useState<"all" | "yes" | "no">("all");
   const [isCategoryDropdownOpen, setIsCategoryDropdownOpen] = useState(false);
   const [categoryDropdownPos, setCategoryDropdownPos] = useState<{ top: number; left: number } | null>(null);
   const categoryFilterRef = useRef<HTMLDivElement>(null);
@@ -473,6 +495,7 @@ export function SkuMasterPage() {
       if (salesTypeFilter !== "all") params.set("salesType", salesTypeFilter);
       if (typeFilter !== "all") params.set("type", typeFilter);
       if (floorMatTypeFilter !== "all") params.set("floorMatType", floorMatTypeFilter);
+      if (fixedSizeFilter !== "all") params.set("fixedSize", fixedSizeFilter);
       params.set("page", String(page));
       params.set("limit", String(limit));
       const res = await fetch(apiPath(`/api/planning/sku-master?${params.toString()}`), { cache: "no-store" });
@@ -494,7 +517,7 @@ export function SkuMasterPage() {
     }, 200);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, product, statusFilter, salesTypeFilter, typeFilter, floorMatTypeFilter, page, limit]);
+  }, [query, product, statusFilter, salesTypeFilter, typeFilter, floorMatTypeFilter, fixedSizeFilter, page, limit]);
 
   useEffect(() => {
     if (!isCategoryDropdownOpen) return;
@@ -531,7 +554,7 @@ export function SkuMasterPage() {
 
   function updateRow(
     masterSku: string,
-    patch: Partial<Pick<SkuMasterRow, "cbmPerUnit" | "moq" | "orderMultiple" | "caseQty" | "weightKg" | "status" | "salesStatus" | "floorMatType" | "originalOrCustom" | "floorMatSet">>
+    patch: Partial<Pick<SkuMasterRow, "cbmPerUnit" | "moq" | "orderMultiple" | "caseQty" | "weightKg" | "status" | "salesStatus" | "floorMatType" | "originalOrCustom" | "fixedSize" | "floorMatSet">>
   ) {
     setRows((current) => current.map((sku) => (sku.masterSku === masterSku ? { ...sku, ...patch } : sku)));
   }
@@ -598,6 +621,7 @@ export function SkuMasterPage() {
           status: row.status,
           salesStatus: row.salesStatus,
           floorMatType: row.floorMatType,
+          fixedSize: row.fixedSize,
           // "Part" is derived from the SKU code on the server, never a stored override.
           // Sending it back tripped the Original/Custom validation and blocked every
           // edit (status, CBM, MOQ, ...) on part SKUs.
@@ -740,6 +764,7 @@ export function SkuMasterPage() {
         if (salesTypeFilter !== "all") params.set("salesType", salesTypeFilter);
         if (typeFilter !== "all") params.set("type", typeFilter);
         if (floorMatTypeFilter !== "all") params.set("floorMatType", floorMatTypeFilter);
+        if (fixedSizeFilter !== "all") params.set("fixedSize", fixedSizeFilter);
         params.set("page", String(exportPage));
         params.set("limit", String(exportLimit));
 
@@ -758,6 +783,7 @@ export function SkuMasterPage() {
         "status",
         "sales_status",
         "floor_mat_type",
+        "fixed_size",
         "cbm_per_unit",
         "moq",
         "order_multiple",
@@ -783,6 +809,7 @@ export function SkuMasterPage() {
             sku.status,
             sku.salesStatus ?? "",
             sku.floorMatType ?? "",
+            sku.fixedSize ? "O" : "",
             sku.cbmPerUnit,
             sku.moq,
             sku.orderMultiple,
@@ -944,6 +971,18 @@ export function SkuMasterPage() {
             {FLOOR_MAT_TYPES.map((floorMatType) => (
               <option key={floorMatType} value={floorMatType}>{floorMatType}</option>
             ))}
+          </select>
+          <select
+            value={fixedSizeFilter}
+            onChange={(event) => {
+              setFixedSizeFilter(event.target.value as "all" | "yes" | "no");
+              setPage(1);
+            }}
+            className="form-input h-9 w-36 bg-white text-xs"
+          >
+            <option value="all">{pick("전체 Fixed Size", "All Fixed Size")}</option>
+            <option value="yes">{pick("Fixed Size만 (O)", "Fixed Size only (O)")}</option>
+            <option value="no">{pick("Fixed Size 아님", "Not Fixed Size")}</option>
           </select>
           <select
             value={salesTypeFilter}
@@ -1235,6 +1274,7 @@ export function SkuMasterPage() {
                       <th className="px-4 py-3 font-semibold">Status</th>
                       <th className="px-4 py-3 font-semibold">Sales Status</th>
                       <th className="px-4 py-3 font-semibold">Floor Mat Type</th>
+                      <th className="px-4 py-3 font-semibold">Fixed Size</th>
                       <th className="px-4 py-3 font-semibold">{pick("세트 연결", "Set Links")}</th>
                     </tr>
                   </thead>
@@ -1287,6 +1327,11 @@ export function SkuMasterPage() {
                           current={row.current?.floorMatType ?? null}
                           next={row.next.floorMatType}
                           changed={row.changedFields.includes("floorMatType")}
+                        />
+                        <ImportValueChange
+                          current={row.current ? (row.current.fixedSize ? "O" : "") : null}
+                          next={row.next.fixedSize ? "O" : ""}
+                          changed={row.changedFields.includes("fixedSize")}
                         />
                         <ImportValueChange
                           current={row.current?.floorMatSet ?? null}
@@ -1427,13 +1472,22 @@ export function SkuMasterPage() {
       </div>
 
       <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto bg-white">
-        <div className="grid w-full grid-cols-[minmax(0,.9fr)_minmax(0,1.8fr)_minmax(0,.75fr)_minmax(0,.9fr)_minmax(0,.9fr)_minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,.6fr)_minmax(0,.7fr)_minmax(0,.6fr)_minmax(0,1.1fr)] border-b border-[#e2dfd8] bg-white text-[11px] font-semibold uppercase tracking-[0.04em] text-muted-foreground [&>*]:min-w-0 [&>*]:truncate">
+        <div className="grid w-full grid-cols-[minmax(0,.9fr)_minmax(0,1.8fr)_minmax(0,.75fr)_minmax(0,.9fr)_minmax(0,.9fr)_minmax(0,1fr)_minmax(0,.8fr)_minmax(0,1fr)_minmax(0,.6fr)_minmax(0,.7fr)_minmax(0,.6fr)_minmax(0,1.1fr)] border-b border-[#e2dfd8] bg-white text-[11px] font-semibold uppercase tracking-[0.04em] text-muted-foreground [&>*]:min-w-0 [&>*]:truncate">
           <div className="px-4 py-3">{pick("제품", "Product")}</div>
           <div className="px-4 py-3">{pick("마스터 SKU", "Master SKU")}</div>
           <div className="px-4 py-3">{pick("상태", "Status")}</div>
           <div className="px-4 py-3">{pick("판매 상태", "Sales Status")}</div>
           <div className="px-4 py-3">Floor Mat Type</div>
           <div className="px-4 py-3">{pick("오리지널/커스텀", "Original/Custom")}</div>
+          <div
+            className="px-4 py-3"
+            title={pick(
+              "사이즈 변동이 없어 Custom으로 바뀌지 않는 제품. O인 SKU는 품절로 세일즈가 떨어져도 Demand Planning이 품절 전 세일즈를 유지합니다.",
+              "A product whose size does not change, so it never sells as Custom. Demand Planning keeps the sales an O SKU had before it sold out.",
+            )}
+          >
+            Fixed Size
+          </div>
           <div className="px-4 py-3">{pick("CBM / 단위", "CBM / Unit")}</div>
           <div className="px-4 py-3">{pick("최소 주문량", "MOQ")}</div>
           <div className="px-4 py-3">{pick("주문 배수", "Order Mult")}</div>
@@ -1447,7 +1501,7 @@ export function SkuMasterPage() {
             onClick={() => {
               if (canEditSkuMaster) startEditing(sku);
             }}
-            className={`grid w-full grid-cols-[minmax(0,.9fr)_minmax(0,1.8fr)_minmax(0,.75fr)_minmax(0,.9fr)_minmax(0,.9fr)_minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,.6fr)_minmax(0,.7fr)_minmax(0,.6fr)_minmax(0,1.1fr)] items-center text-sm transition-colors [&>*]:min-w-0 ${editingSku === sku.masterSku ? "bg-[#f3f7ff] ring-1 ring-inset ring-[#1a5cdb]/25" : canEditSkuMaster ? "cursor-pointer hover:bg-[#faf8f2]" : ""}`}
+            className={`grid w-full grid-cols-[minmax(0,.9fr)_minmax(0,1.8fr)_minmax(0,.75fr)_minmax(0,.9fr)_minmax(0,.9fr)_minmax(0,1fr)_minmax(0,.8fr)_minmax(0,1fr)_minmax(0,.6fr)_minmax(0,.7fr)_minmax(0,.6fr)_minmax(0,1.1fr)] items-center text-sm transition-colors [&>*]:min-w-0 ${editingSku === sku.masterSku ? "bg-[#f3f7ff] ring-1 ring-inset ring-[#1a5cdb]/25" : canEditSkuMaster ? "cursor-pointer hover:bg-[#faf8f2]" : ""}`}
           >
             <div className="px-4 py-3">
               <ProductBadge product={sku.productKey} />
@@ -1473,6 +1527,11 @@ export function SkuMasterPage() {
               active={editingSku === sku.masterSku}
               value={sku.originalOrCustom}
               onChange={(value) => updateRow(sku.masterSku, { originalOrCustom: value })}
+            />
+            <EditableFixedSize
+              active={editingSku === sku.masterSku}
+              value={sku.fixedSize}
+              onChange={(value) => updateRow(sku.masterSku, { fixedSize: value })}
             />
             <EditableNumber
               active={editingSku === sku.masterSku}
@@ -1652,6 +1711,23 @@ function EditableStatus({
       <StatusBadge status={value} />
     </div>
   );
+}
+
+function EditableFixedSize({ active, value, onChange }: { active: boolean; value: boolean; onChange: (value: boolean) => void }) {
+  if (active) {
+    return (
+      <div className="px-4 py-3" onClick={(event) => event.stopPropagation()}>
+        <input
+          type="checkbox"
+          aria-label="Fixed Size"
+          checked={value}
+          onChange={(event) => onChange(event.target.checked)}
+          className="h-4 w-4 cursor-pointer accent-[#1a5cdb]"
+        />
+      </div>
+    );
+  }
+  return <div className="px-4 py-3 text-center font-semibold">{value ? "O" : ""}</div>;
 }
 
 const SALES_STATUS_OPTIONS: OverrideSalesStatus[] = ["Hold", "Discontinued", "TBD"];

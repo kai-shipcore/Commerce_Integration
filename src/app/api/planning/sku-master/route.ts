@@ -34,6 +34,7 @@ export async function GET(request: NextRequest) {
       salesType: searchParams.get("salesType")?.trim() ?? "all",
       type: searchParams.get("type")?.trim() ?? "all",
       floorMatType: searchParams.get("floorMatType")?.trim() ?? "all",
+      fixedSize: searchParams.get("fixedSize")?.trim() ?? "all",
     });
 
     return apiSuccess(result);

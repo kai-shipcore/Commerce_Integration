@@ -366,6 +366,36 @@ function WorkbenchSalesRateDetails({ push, pick }: { push: Result; pick: Pick })
   );
 }
 
+const SALES_HOLD_FIELDS = [
+  { key: "fixedSizeSkus", ko: "Fixed Size SKU", en: "Fixed Size SKUs", koHelp: "SKU Master에서 Fixed Size로 표시된, 대시보드에 있는 SKU 수입니다.", enHelp: "SKUs on the dashboard that are ticked Fixed Size on SKU Master." },
+  { key: "judged", ko: "오늘 판정", en: "Judged today", koHelp: "이번 Sync에서 판정한 SKU 수입니다. 판정은 하루 한 번이라, 오늘 이미 판정했으면 0입니다.", enHelp: "SKUs judged by this Sync. It happens once a day, so this is 0 when an earlier Sync today already did it." },
+  { key: "held", ko: "세일즈 고정 중", en: "Sales held", koHelp: "품절 전 T.Avg current로 고정되어 있는 SKU 수입니다.", enHelp: "SKUs whose T.Avg current is held at the value from before they sold out." },
+  { key: "started", ko: "새로 고정", en: "Newly held", koHelp: "이번 판정에서 재고 0이고 세일즈가 떨어져 고정이 시작된 SKU 수입니다.", enHelp: "SKUs that this judgement found out of stock with sales down, and started holding." },
+  { key: "released", ko: "고정 해제", en: "Released", koHelp: "세일즈가 고정값 이상으로 회복되어 실제 세일즈로 돌아간 SKU 수입니다.", enHelp: "SKUs whose sales recovered to the held value and went back to their own sales." },
+] as const;
+
+function SalesHoldDetails({ hold, pick }: { hold: Result; pick: Pick }) {
+  const error = typeof hold.error === "string" ? hold.error : null;
+  return (
+    <Section title={pick("Fixed Size 세일즈 고정", "Fixed Size sales hold")}>
+      {error ? (
+        <p className="break-words leading-5 text-red-800">
+          {pick(`판정하지 못했습니다. 고정 상태는 이전 그대로입니다: ${error}`, `The judgement could not run. Holds stay as they were: ${error}`)}
+        </p>
+      ) : (
+        <dl>
+          {SALES_HOLD_FIELDS.map((field) => {
+            const value = num(hold[field.key]);
+            return value === null ? null : (
+              <FieldRow key={field.key} label={pick(field.ko, field.en)} value={value.toLocaleString()} help={pick(field.koHelp, field.enHelp)} />
+            );
+          })}
+        </dl>
+      )}
+    </Section>
+  );
+}
+
 export function SyncResultDetails({ result, pick }: { result: Result; pick: Pick }) {
   const statsRows = STATS_FIELDS.flatMap((field) => {
     const value = num(result[field.key]);
@@ -376,6 +406,7 @@ export function SyncResultDetails({ result, pick }: { result: Result; pick: Pick
   const salesRatePush = result.workbenchSalesRates && typeof result.workbenchSalesRates === "object"
     ? (result.workbenchSalesRates as Result)
     : null;
+  const salesHold = result.salesHold && typeof result.salesHold === "object" ? (result.salesHold as Result) : null;
 
   return (
     <div className="grid gap-3">
@@ -398,6 +429,7 @@ export function SyncResultDetails({ result, pick }: { result: Result; pick: Pick
         </Section>
       ) : null}
 
+      {salesHold ? <SalesHoldDetails hold={salesHold} pick={pick} /> : null}
       {push ? <WorkbenchPushDetails push={push} pick={pick} /> : null}
       {salesRatePush ? <WorkbenchSalesRateDetails push={salesRatePush} pick={pick} /> : null}
 

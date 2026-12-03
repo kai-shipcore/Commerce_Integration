@@ -23,6 +23,10 @@ const workbenchPushMock = vi.fn();
 vi.mock("@/lib/workbench-container-push/service", () => ({
   WorkbenchContainerPushService: { push: workbenchPushMock },
 }));
+const salesHoldEvaluateMock = vi.fn();
+vi.mock("@/lib/sales-hold/service", () => ({
+  SalesHoldService: { evaluate: salesHoldEvaluateMock },
+}));
 const salesRatePushMock = vi.fn();
 vi.mock("@/lib/workbench-sales-rate-push/service", () => ({
   WorkbenchSalesRatePushService: { push: salesRatePushMock },
@@ -42,6 +46,8 @@ const workbenchOutcome = {
   errors: [],
   durationMs: 10,
 };
+
+const salesHoldOutcome = { date: "2026-12-02", fixedSizeSkus: 4, judged: 4, held: 1, started: 1, released: 0 };
 
 const salesRateOutcome = {
   status: "succeeded",
@@ -71,6 +77,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   workbenchPushMock.mockResolvedValue(workbenchOutcome);
   salesRatePushMock.mockResolvedValue(salesRateOutcome);
+  salesHoldEvaluateMock.mockResolvedValue(salesHoldOutcome);
 });
 
 describe("PlanningStatsRefreshService.queue", () => {
@@ -112,9 +119,13 @@ describe("PlanningStatsRefreshService.queue", () => {
       expect(markSucceededMock).toHaveBeenCalledWith(job.id, {
         ...result,
         workbench: workbenchOutcome,
+        salesHold: salesHoldOutcome,
         workbenchSalesRates: salesRateOutcome,
       }),
     );
+    // Judged before the rates go out, so Workbench gets the held values.
+    expect(salesHoldEvaluateMock).toHaveBeenCalledWith({ salesWindowWeights });
+    expect(salesHoldEvaluateMock.mock.invocationCallOrder[0]).toBeLessThan(salesRatePushMock.mock.invocationCallOrder[0]);
     expect(workbenchPushMock).toHaveBeenCalledWith({ requestId: requestContext.correlationId });
     expect(salesRatePushMock).toHaveBeenCalledWith({
       requestId: requestContext.correlationId,
@@ -134,6 +145,27 @@ describe("PlanningStatsRefreshService.queue", () => {
     );
     // The rates would come from stats the failed refresh did not write.
     expect(salesRatePushMock).not.toHaveBeenCalled();
+    expect(salesHoldEvaluateMock).not.toHaveBeenCalled();
+  });
+
+  it("does not let a crashed sales hold judgement fail the refresh or stop the rate push", async () => {
+    queueJobMock.mockResolvedValue({ job, created: true });
+    markRunningMock.mockResolvedValue({ ...job, status: "running", payload: {} });
+    const result = { inventoryUpserted: 1, linkSalesUpserted: 2, customSalesUpserted: 3, productsBackfilled: 4 };
+    refreshStatsMock.mockResolvedValue(result);
+    salesHoldEvaluateMock.mockRejectedValue(new Error("boom"));
+
+    await PlanningStatsRefreshService.queue({}, requestContext);
+
+    await vi.waitFor(() =>
+      expect(markSucceededMock).toHaveBeenCalledWith(job.id, {
+        ...result,
+        workbench: workbenchOutcome,
+        salesHold: { error: "boom" },
+        workbenchSalesRates: salesRateOutcome,
+      }),
+    );
+    expect(markFailedMock).not.toHaveBeenCalled();
   });
 
   it("does not let a crashed Workbench push fail the refresh", async () => {
@@ -149,6 +181,7 @@ describe("PlanningStatsRefreshService.queue", () => {
       expect(markSucceededMock).toHaveBeenCalledWith(job.id, {
         ...result,
         workbench: { status: "skipped", reason: "Workbench push crashed: boom" },
+        salesHold: salesHoldOutcome,
         workbenchSalesRates: salesRateOutcome,
       }),
     );
@@ -168,6 +201,7 @@ describe("PlanningStatsRefreshService.queue", () => {
       expect(markSucceededMock).toHaveBeenCalledWith(job.id, {
         ...result,
         workbench: workbenchOutcome,
+        salesHold: salesHoldOutcome,
         workbenchSalesRates: { status: "skipped", reason: "Workbench sales rate push crashed: boom" },
       }),
     );

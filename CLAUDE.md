@@ -238,6 +238,38 @@ Stock separates on the next Demand Planning Sync. Sales separate inside the Velo
 window (120 days); older CSP sales stay under CS until a full sync
 (`POST /api/velocity/sync?full=true`).
 
+### A sold-out Fixed Size SKU keeps the sales it had before
+
+`fc_products.fixed_size` (the `Fixed Size` column on SKU Master, O or blank; planning team,
+2026-12-02) marks a product whose size does not change, so it never sells as a Custom SKU.
+When one sells out, Demand Planning holds its T.Avg current at the value it had the day
+before and carries that forward until its own sales are back
+(`src/lib/planning/sales-hold.ts`, `src/lib/sales-hold/`). The team used to do this by hand
+with a floor on the Min Sales page.
+
+- **Judged once per planning day (LA), by that day's first Sync** (`SalesHoldService.evaluate`,
+  after `refreshStats()` and before the sales rate push, so Workbench gets the held values).
+  A second Sync the same day changes nothing: against a value from minutes ago nothing
+  ever falls. The state is one row per Fixed Size SKU in `fc_sales_hold`; a row with no
+  `stage` is yesterday's value kept for the next comparison, not a hold.
+- **The rules:** not held, stock 0 and the calculated value below yesterday's → held at
+  yesterday's value. Held and the calculated value at or above the held one → released.
+  Held, not recovered, stock 0 → red. Held, not recovered, in stock → one colour per week
+  since the restock: orange, yellow, green, blue, indigo, then violet for as long as it lasts.
+- **"Calculated" is T.Avg current before the hold, the Min Sales floor and a manual
+  override**, with roll-ups and reference sales in it, read through `getDashboardData` on
+  Custom sales like the rate push. **"Stock 0" is `total_stock - transit_stock <= 0`**:
+  transit cannot be sold.
+- **It ranks with the Min Sales floor**: the higher of the two shows, and a manual override
+  wins over both. `total_avg_curr_auto` carries the hold; `total_avg_curr_calculated` is the
+  value before it; `sales_hold` is on the row while the held value is the higher one.
+- **The colour is on the T.Avg current cell**, and only while the held value is what the
+  cell shows (`shownSalesHold`): not under a manual override or a higher Min Sales floor.
+- **A SKU back above its held value reads as calculated at once**; the stored hold is
+  cleared by the next day's judgement.
+- **Not applied to an As of view.** The hold is today's state and nothing records its past.
+- Unticking Fixed Size ends the hold at once and the next Sync deletes its row.
+
 ### Inventory Management page (`/planning/inventory-management`)
 
 Every SKU in SKU Master, active and inactive, with stock by warehouse

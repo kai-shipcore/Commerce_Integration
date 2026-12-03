@@ -4,6 +4,7 @@ import {
   type PlanningStatsRefreshPayload,
   type PlanningStatsRefreshRequestContext,
 } from "@/lib/planning-stats-refresh/repository";
+import { SalesHoldService, type SalesHoldEvaluationResult } from "@/lib/sales-hold/service";
 import {
   WorkbenchContainerPushService,
   type WorkbenchContainerPushResult,
@@ -37,6 +38,12 @@ async function execute(jobId: string): Promise<void> {
   try {
     const result = await DemandPlanningService.refreshStats(job.payload);
     if (!result) throw new Error("No database connection available");
+    // Daily judgement of the sales hold on Fixed Size SKUs, from the stats
+    // just written and before the rates go out, so Workbench gets the held
+    // values. A failure leaves yesterday's holds in place and does not fail
+    // the job.
+    const salesHold = await SalesHoldService.evaluate({ salesWindowWeights: job.payload.salesWindowWeights })
+      .catch((error: unknown): SalesHoldEvaluationResult | { error: string } => ({ error: errorMessage(error) }));
     // The sales rates are read from the stats this refresh just wrote, so that
     // push runs after it, and not at all when the refresh failed: the rates in
     // Workbench then stay as the last good Sync left them. It cannot fail the job.
@@ -50,6 +57,7 @@ async function execute(jobId: string): Promise<void> {
     await PlanningStatsRefreshRepository.markSucceeded(jobId, {
       ...result,
       workbench: await workbenchPush,
+      salesHold,
       workbenchSalesRates,
     });
   } catch (error: unknown) {

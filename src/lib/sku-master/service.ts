@@ -45,6 +45,7 @@ export interface ListSkuMasterQuery {
   salesType: string;
   type: string;
   floorMatType: string;
+  fixedSize?: string;
 }
 
 export interface UpdateSkuMasterInput {
@@ -58,6 +59,8 @@ export interface UpdateSkuMasterInput {
   salesStatus: unknown;
   floorMatType?: unknown;
   originalOrCustom: unknown;
+  /** Fixed Size tick. Omitted = leave it. */
+  fixedSize?: unknown;
   /** Floor mat set links. Omitted = leave the stored set untouched. */
   floorMatSet?: unknown;
 }
@@ -69,6 +72,19 @@ const VALID_SALES_TYPES = ["Original", "Custom"] as const;
 
 const floorMatOnlyTypeMessage = (masterSku: string, floorMatType: string) =>
   `${floorMatType} is a floor mat type and cannot be set on ${masterSku}`;
+
+/**
+ * A Fixed Size cell: O (or yes / true / 1) ticks it, X (or no / false / 0)
+ * unticks it, a blank leaves it. Undefined for anything else.
+ */
+export function parseFixedSizeCell(value: unknown): boolean | null | undefined {
+  if (typeof value === "boolean") return value;
+  const text = String(value ?? "").trim().toLowerCase();
+  if (text === "") return null;
+  if (["o", "\u25cb", "\u3147", "y", "yes", "true", "1"].includes(text)) return true;
+  if (["x", "n", "no", "false", "0"].includes(text)) return false;
+  return undefined;
+}
 
 /** Reads one import cell that may be a string, an array, or absent. */
 function importCell(value: unknown): string | unknown[] | null {
@@ -142,6 +158,7 @@ function shapeProduct(row: ProductRow, floorMatSet: FloorMatSet | null = null) {
     salesStatus: row.sales_status ?? null,
     floorMatType: row.floor_mat_type ?? null,
     originalOrCustom: row.original_or_custom ?? "Original",
+    fixedSize: row.fixed_size === true,
     moq: Number(row.moq ?? inferred.moq),
     // Intentional: falls back to inferred.moq (not a distinct "inferred order multiple"),
     // matching the pre-refactor route — inferProduct never returns an orderMultiple default.
@@ -188,6 +205,11 @@ export const SkuMasterService = {
       throw new ValidationError("Invalid floorMatType filter");
     }
 
+    const fixedSizeFilter = query.fixedSize || "all";
+    if (fixedSizeFilter !== "all" && fixedSizeFilter !== "yes" && fixedSizeFilter !== "no") {
+      throw new ValidationError("Invalid fixedSize filter");
+    }
+
     const page = Math.max(1, Number(query.page || 1));
     const limit = Math.min(200, Math.max(20, Number(query.limit || 50)));
     const productValues = query.product ? query.product.split(",").map((v) => v.trim()).filter(Boolean) : [];
@@ -202,6 +224,7 @@ export const SkuMasterService = {
       salesType: salesType as ResolvedSkuMasterListQuery["salesType"],
       typeFilter: typeFilter as ResolvedSkuMasterListQuery["typeFilter"],
       floorMatTypeFilter: floorMatTypeFilter as ResolvedSkuMasterListQuery["floorMatTypeFilter"],
+      fixedSizeFilter,
     };
 
     const [total, rows] = await Promise.all([
@@ -268,6 +291,10 @@ export const SkuMasterService = {
     if (statusValue !== null && statusValue !== "active" && statusValue !== "inactive") {
       throw new ValidationError("Invalid status");
     }
+    if (input.fixedSize != null && typeof input.fixedSize !== "boolean") {
+      throw new ValidationError("Invalid fixedSize");
+    }
+    const fixedSize = typeof input.fixedSize === "boolean" ? input.fixedSize : null;
 
     // Set links are validated before anything is written, so a bad link never
     // leaves the product half-saved.
@@ -300,6 +327,7 @@ export const SkuMasterService = {
       floorMatType: floorMatTypeValue as FloorMatType | null | undefined,
       floorMatTypeSpecified,
       salesTypeOverride: salesTypeOverride as "Original" | "Custom" | null | undefined,
+      fixedSize,
     });
 
     if (!found) throw new NotFoundError("SKU not found");
@@ -312,7 +340,7 @@ export const SkuMasterService = {
         session?.user?.name ?? session?.user?.email ?? session?.user?.id ?? null
       );
     }
-    // Status, MOQ, CBM, Floor Mat Type and set links all feed the planning grid.
+    // Status, MOQ, CBM, Floor Mat Type, Fixed Size and set links all feed the planning grid.
     await invalidatePlanningDashboardCache();
 
     void logAudit({
@@ -326,7 +354,7 @@ export const SkuMasterService = {
       after: Object.fromEntries(
         Object.entries({
           moq, orderMultiple, cbmPerUnit, caseQty, weightKg, status: statusValue, salesStatus: salesStatusValue,
-          floorMatType: floorMatTypeValue, originalOrCustom: salesTypeOverride,
+          floorMatType: floorMatTypeValue, originalOrCustom: salesTypeOverride, fixedSize,
           floorMatSet: floorMatSet ? describeFloorMatSet(floorMatSet) ?? "(cleared)" : undefined,
         })
           .filter(([, v]) => v != null)
@@ -367,12 +395,17 @@ export const SkuMasterService = {
       if (floorMatType && !isFloorMatSku(masterSku)) {
         throw new ValidationError(floorMatOnlyTypeMessage(masterSku || "SKU row", floorMatType));
       }
+      const parsedFixedSize = parseFixedSizeCell(row?.fixedSize);
+      if (parsedFixedSize === undefined) {
+        throw new ValidationError(`Invalid Fixed Size for ${masterSku || "SKU row"}: ${String(row?.fixedSize)} (use O or X)`);
+      }
+      const fixedSize = parsedFixedSize ?? undefined;
       const setFields = parseSetImportFields(masterSku, row);
       const hasSetFields = hasFloorMatSetImportFields(setFields);
 
       if (
         !masterSku ||
-        (cbmPerUnit == null && moq == null && orderMultiple == null && status == null && salesStatus == null && floorMatType == null && !hasSetFields)
+        (cbmPerUnit == null && moq == null && orderMultiple == null && status == null && salesStatus == null && floorMatType == null && fixedSize == null && !hasSetFields)
       ) {
         continue;
       }
@@ -380,7 +413,7 @@ export const SkuMasterService = {
         throw new ValidationError(`${masterSku} is not a floor mat SKU; set links and Pre-Order flags apply to CA-FM- SKUs only`);
       }
 
-      rowsBySku.set(masterSku, { masterSku, cbmPerUnit, moq, orderMultiple, status, salesStatus, floorMatType, ...setFields });
+      rowsBySku.set(masterSku, { masterSku, cbmPerUnit, moq, orderMultiple, status, salesStatus, floorMatType, fixedSize, ...setFields });
     }
 
     return [...rowsBySku.values()];
@@ -425,7 +458,7 @@ export const SkuMasterService = {
   async previewExcelImport(rawRows: unknown[]) {
     const rows = this.parseExcelRows(rawRows);
     if (rows.length === 0) {
-      throw new ValidationError("No valid Master SKU / CBM / MOQ / Order Multiple / Status / Floor Mat Type rows found");
+      throw new ValidationError("No valid Master SKU / CBM / MOQ / Order Multiple / Status / Floor Mat Type / Fixed Size rows found");
     }
 
     const [existingBySku, { resolved: setsBySku, warnings: floorMatSetWarnings }] = await Promise.all([
@@ -452,6 +485,7 @@ export const SkuMasterService = {
         status: existing ? row.status ?? existing.status : row.status ?? "active",
         salesStatus: existing ? row.salesStatus ?? existing.salesStatus : row.salesStatus ?? null,
         floorMatType: existing ? row.floorMatType ?? existing.floorMatType : row.floorMatType ?? null,
+        fixedSize: existing ? row.fixedSize ?? existing.fixedSize : row.fixedSize ?? false,
         floorMatSet: set ? describeFloorMatSet(set.next) : null,
       };
       const current = existing ? { ...existing, floorMatSet: set ? describeFloorMatSet(set.current) : null } : null;
@@ -463,9 +497,10 @@ export const SkuMasterService = {
             existing.status !== next.status ? "status" : null,
             existing.salesStatus !== next.salesStatus ? "salesStatus" : null,
             existing.floorMatType !== next.floorMatType ? "floorMatType" : null,
+            existing.fixedSize !== next.fixedSize ? "fixedSize" : null,
             set?.changed ? "floorMatSet" : null,
           ].filter((field): field is string => field !== null)
-        : ["cbmPerUnit", "moq", "orderMultiple", "status", "salesStatus", "floorMatType", ...(set ? ["floorMatSet"] : [])];
+        : ["cbmPerUnit", "moq", "orderMultiple", "status", "salesStatus", "floorMatType", ...(next.fixedSize ? ["fixedSize"] : []), ...(set ? ["floorMatSet"] : [])];
       const action: "insert" | "update" | "unchanged" = existing
         ? changedFields.length > 0
           ? "update"
@@ -486,7 +521,7 @@ export const SkuMasterService = {
   async applyExcelImport(rawRows: unknown[]) {
     const rows = this.parseExcelRows(rawRows);
     if (rows.length === 0) {
-      throw new ValidationError("No valid Master SKU / CBM / MOQ / Order Multiple / Status / Floor Mat Type rows found");
+      throw new ValidationError("No valid Master SKU / CBM / MOQ / Order Multiple / Status / Floor Mat Type / Fixed Size rows found");
     }
 
     const { resolved: setsBySku } = await this.resolveFloorMatSetImports(rows);

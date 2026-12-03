@@ -256,6 +256,9 @@ export const ALL_COLS: ColDef[] = [
   { id: "back",      grp: "fix", label: "Back",             w: 38,  align: "num",  tint: "",        gh: "gh-fix",    val: (r) => { const b = r.back || 0; return b < 0 ? { html: `<span class="bo-pos">${b}</span>` } : (b || ""); }, sortVal: (r) => r.back ?? 0 },
   { id: "status",    grp: "fix", label: "Sales\nStatus",    w: 72,  align: "ctr",  tint: "",        gh: "gh-fix",    val: (r) => ({ html: `<span class="sc ${r.sales_status === "Custom" ? "sc-cust" : r.sales_status === "Part" ? "sc-part" : r.sales_status === "Hold" ? "sc-hold" : r.sales_status === "Discontinued" ? "sc-disc" : r.sales_status === "TBD" ? "sc-tbd" : r.sales_status === "SWC" ? "sc-swc" : "sc-orig"}">${r.sales_status || ""}</span>` }), sortVal: (r) => r.sales_status ?? "" },
   { id: "floor_mat_type", grp: "fix", label: "Floor Mat\nType", w: 86, align: "ctr", tint: "", gh: "gh-fix", val: (r) => r.floor_mat_type ?? "", sortVal: (r) => r.floor_mat_type ?? "" },
+  // Ticked on SKU Master: a product that never sells as Custom. Its T.Avg
+  // current is held while it is sold out (see sales-hold.ts).
+  { id: "fixed_size", grp: "fix", label: "Fixed\nSize", w: 44, align: "ctr", tint: "", gh: "gh-fix", val: (r) => (r.fixed_size ? "O" : ""), sortVal: (r) => (r.fixed_size ? 1 : 0) },
   { id: "sku",       grp: "fix", label: "Master SKU",       w: 180, align: "left", tint: "",        gh: "gh-fix",    val: (r, _i, u) => ({ html: `<span class="dot ${u === "crit" ? "d-crit" : u === "warn" ? "d-warn" : "d-ok"}"></span>${r.sku}${rollupMark(r)}${salesReferenceMark(r)}${replacingSoonMark(r)}` }), sortVal: (r) => r.sku },
   { id: "fullerton", grp: "stock", label: "Fullerton\nStock", w: 64,  align: "num",  tint: "t-stock", gh: "gh-stock",  val: (r) => warehouseCell(r.fullerton_available_stock) },
   { id: "canary",    grp: "stock", label: "Canary\nStock",    w: 58,  align: "num",  tint: "t-stock", gh: "gh-stock",  val: (r) => warehouseCell(r.canary_available_stock) },
@@ -1069,6 +1072,10 @@ export function ensureAdditionalNotesInColumnOrder(order: ColumnOrder): ColumnOr
   // identity column beside Sales Status, not append it at the far right.
   if (next.includes("status") && !next.includes("floor_mat_type")) {
     next.splice(next.indexOf("status") + 1, 0, "floor_mat_type");
+  }
+  // Same for Fixed Size, which sits after Floor Mat Type.
+  if (next.includes("floor_mat_type") && !next.includes("fixed_size")) {
+    next.splice(next.indexOf("floor_mat_type") + 1, 0, "fixed_size");
   }
   if (next.includes("workflow_note")) {
     let insertAt = next.indexOf("workflow_note") + 1;

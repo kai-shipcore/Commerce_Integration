@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { getPrimaryPool } from "@/lib/db/primary-db";
+import type { SalesHoldEvaluationResult } from "@/lib/sales-hold/service";
 import type { WorkbenchContainerPushResult } from "@/lib/workbench-container-push/service";
 import type { WorkbenchSalesRatePushResult } from "@/lib/workbench-sales-rate-push/service";
 
@@ -29,6 +30,9 @@ export type PlanningStatsRefreshResult = {
   velocitySnapshotStale?: boolean;
   // The container push to Workbench that runs with every refresh (2026-11).
   workbench?: WorkbenchContainerPushResult;
+  // The daily sales hold judgement for Fixed Size SKUs (2026-12); `error`
+  // when it could not run, which leaves the holds as they were.
+  salesHold?: SalesHoldEvaluationResult | { error: string };
   // The sales rate push to Workbench that follows a successful refresh (2026-11).
   workbenchSalesRates?: WorkbenchSalesRatePushResult;
 };

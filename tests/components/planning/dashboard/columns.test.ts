@@ -163,8 +163,8 @@ describe("Floor Mat Type column", () => {
   });
 
   it("migrates saved column orders beside Sales Status", () => {
-    expect(ensureAdditionalNotesInColumnOrder(["back", "status", "sku"]).slice(0, 4))
-      .toEqual(["back", "status", "floor_mat_type", "sku"]);
+    expect(ensureAdditionalNotesInColumnOrder(["back", "status", "sku"]).slice(0, 5))
+      .toEqual(["back", "status", "floor_mat_type", "fixed_size", "sku"]);
   });
 });
 
@@ -728,8 +728,8 @@ describe("freezeColumnAfterHiding", () => {
   });
 
   it("uses the default column order when none is saved", () => {
-    // ALL_COLS order: ... status, floor_mat_type, sku, ...
-    expect(freezeColumnAfterHiding("sku", [], shown(["sku"]))).toBe("floor_mat_type");
+    // ALL_COLS order: ... status, floor_mat_type, fixed_size, sku, ...
+    expect(freezeColumnAfterHiding("sku", [], shown(["sku"]))).toBe("fixed_size");
   });
 
   it("ignores container and formula ids in a saved order", () => {

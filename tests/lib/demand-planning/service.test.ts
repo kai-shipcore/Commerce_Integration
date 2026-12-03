@@ -332,6 +332,50 @@ describe("DemandPlanningService.getDashboardData", () => {
       expect(data.rows[0]).toMatchObject({ total_avg_curr: 2, total_avg_curr_min_applied: false });
     });
 
+    describe("sales hold on a Fixed Size SKU", () => {
+      const held = { fixed_size: true, sales_hold_value: 5, sales_hold_stage: 2, sales_hold_since: "2026-11-20" };
+
+      it("shows the held value over a lower calculated one, and keeps the calculated one beside it", async () => {
+        repositoryMock.getStatsRows.mockResolvedValue([statsRow(held)]);
+        const { data } = await DemandPlanningService.getDashboardData(baseQuery);
+        expect(data.rows[0]).toMatchObject({
+          fixed_size: true, total_avg_curr: 5, total_avg_curr_auto: 5, total_avg_curr_calculated: 0.33,
+          sales_hold: { value: 5, stage: 2, since: "2026-11-20" },
+        });
+      });
+
+      it("ranks with the Min Sales floor: the higher of the two shows", async () => {
+        repositoryMock.getStatsRows.mockResolvedValue([statsRow({ ...held, total_avg_curr_min: 8 })]);
+        const { data: floorWins } = await DemandPlanningService.getDashboardData(baseQuery);
+        expect(floorWins.rows[0]).toMatchObject({ total_avg_curr: 8, total_avg_curr_min_applied: true });
+
+        repositoryMock.getStatsRows.mockResolvedValue([statsRow({ ...held, total_avg_curr_min: 3 })]);
+        const { data: holdWins } = await DemandPlanningService.getDashboardData(baseQuery);
+        expect(holdWins.rows[0]).toMatchObject({ total_avg_curr: 5, total_avg_curr_min_applied: false });
+      });
+
+      it("lets a manual override win over the hold", async () => {
+        repositoryMock.getStatsRows.mockResolvedValue([statsRow({ ...held, total_avg_curr_override: 2 })]);
+        const { data } = await DemandPlanningService.getDashboardData(baseQuery);
+        expect(data.rows[0]).toMatchObject({ total_avg_curr: 2, total_avg_curr_override: 2 });
+      });
+
+      it("reads as calculated once sales are back above the held value", async () => {
+        repositoryMock.getStatsRows.mockResolvedValue([statsRow({ ...held, sales_hold_value: 0.2 })]);
+        const { data } = await DemandPlanningService.getDashboardData(baseQuery);
+        expect(data.rows[0]).toMatchObject({ fixed_size: true, total_avg_curr: 0.33 });
+        expect(data.rows[0].sales_hold).toBeUndefined();
+      });
+
+      it("ignores a hold left on a SKU that is no longer Fixed Size", async () => {
+        repositoryMock.getStatsRows.mockResolvedValue([statsRow({ ...held, fixed_size: false })]);
+        const { data } = await DemandPlanningService.getDashboardData(baseQuery);
+        expect(data.rows[0]).toMatchObject({ total_avg_curr: 0.33 });
+        expect(data.rows[0].fixed_size).toBeUndefined();
+        expect(data.rows[0].sales_hold).toBeUndefined();
+      });
+    });
+
     it("plans the baseline inventory life on the floored rate", async () => {
       const query = { ...baseQuery, includeContainers: true };
       repositoryMock.getStatsRows.mockResolvedValue([statsRow({})]);

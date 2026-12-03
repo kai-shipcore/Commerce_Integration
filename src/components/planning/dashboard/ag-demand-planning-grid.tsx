@@ -116,6 +116,7 @@ import { FormulaBar, type FormulaBarHandle } from "./formula-bar";
 import { collectFormulaCellReferences, displayFormulaAddresses, resolveFormulaAddresses, shiftFormulaRows } from "@/lib/planning/formula-addresses";
 import { formulaBaseValue, isFormulaBaseField } from "@/lib/planning/custom-formula-fields";
 import { applyMinTotalAvgCurr } from "@/lib/planning/min-sales";
+import { salesHoldFill, salesHoldTitle } from "@/lib/planning/sales-hold";
 import { cellReference, createFormulaEvaluator, fillDownFormulas, isFormulaId, formulaForCell, materializeDefaultFormulas, type FormulaConfig, type FormulaId, type FormulaValue } from "@/lib/planning/custom-formulas";
 import { keepContainerColumnsTogether } from "@/lib/planning/container-column-order";
 import { CHANGED_ADS_FILL, changedAdsFill } from "@/lib/planning/display-colors";
@@ -2606,6 +2607,9 @@ function TotalAvgCurrentCellRenderer({
         ? `Manual value (auto: ${autoValue}). Clear the cell to restore auto.`
         : field === "total_avg_curr" && data?.total_avg_curr_min_applied
           ? `${minSalesAppliedTitle(data, pick)}
+Double-click or press F2 to set a manual value.`
+        : field === "total_avg_curr" && salesHoldTitle(data, pick)
+          ? `${salesHoldTitle(data, pick)}
 Double-click or press F2 to set a manual value.`
           : "Double-click or press F2 to set a manual T. Avg current value"}
       onClick={(event) => {
@@ -7826,7 +7830,7 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
         ...(column.id === "tavg_c" && !canCreatePlanning
           ? { tooltipValueGetter: (params: ITooltipParams<DemandRow>) => params.data?.total_avg_curr_min_applied
               ? minSalesAppliedTitle(params.data, pick)
-              : undefined }
+              : salesHoldTitle(params.data, pick) ?? undefined }
           : {}),
         valueGetter: (params) => {
           if (!params.data) return "";
@@ -7957,6 +7961,8 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
                 ? CHANGED_ADS_FILL
               : column.id === "tavg_c" && params.data?.total_avg_curr_min_applied
                 ? MIN_SALES_APPLIED_FILL
+              : column.id === "tavg_c" && salesHoldFill(params.data)
+                ? salesHoldFill(params.data)!
               : (column.id === "fm_front" && isSharedFloorMatComponent(params.data?.fm_set?.frontSku, "front"))
                 || (column.id === "fm_rear" && isSharedFloorMatComponent(params.data?.fm_set?.rearSku, "rear"))
                 // The 3rd Row cell can list several SKUs: one shared SKU marks the cell.

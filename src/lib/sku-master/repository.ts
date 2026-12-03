@@ -23,6 +23,7 @@ export interface ProductRow {
   sales_status: string | null;
   floor_mat_type: FloorMatType | null;
   original_or_custom: string;
+  fixed_size?: boolean;
   moq: number | null;
   order_multiple: number | null;
   cbm_per_unit: string | null;
@@ -40,6 +41,7 @@ export interface ResolvedSkuMasterListQuery {
   salesType: "all" | "Original" | "Custom" | "Part";
   typeFilter: "all" | "In Production" | OverrideSalesStatus;
   floorMatTypeFilter: "all" | FloorMatType;
+  fixedSizeFilter?: "all" | "yes" | "no";
 }
 
 export interface ExcelSkuRow extends FloorMatSetImportFields {
@@ -50,6 +52,8 @@ export interface ExcelSkuRow extends FloorMatSetImportFields {
   status?: "active" | "inactive";
   salesStatus?: OverrideSalesStatus;
   floorMatType?: FloorMatType;
+  /** Fixed Size column: O ticks it, X unticks it, a blank cell leaves it. */
+  fixedSize?: boolean;
 }
 
 /** A floor mat set the Excel import resolved to its full next state. */
@@ -65,6 +69,7 @@ export interface ExistingProductValues {
   status: "active" | "inactive";
   salesStatus: OverrideSalesStatus | null;
   floorMatType: FloorMatType | null;
+  fixedSize: boolean;
 }
 
 export interface UpdateProductFields {
@@ -81,6 +86,8 @@ export interface UpdateProductFields {
   floorMatType: FloorMatType | null | undefined;
   floorMatTypeSpecified: boolean;
   salesTypeOverride: "Original" | "Custom" | null | undefined;
+  /** Null leaves it. */
+  fixedSize?: boolean | null;
 }
 
 type QueryClient = {
@@ -152,6 +159,7 @@ const PRODUCT_ROW_SELECT_SQL = `
   ${overrideStatusSql} AS sales_status,
   CASE WHEN p.floor_mat_type IN (${FLOOR_MAT_TYPE_SQL_LIST}) THEN p.floor_mat_type ELSE NULL END AS floor_mat_type,
   ${originalOrCustomSql} AS original_or_custom,
+  p.fixed_size,
   p.moq,
   p.order_multiple,
   p.cbm_per_unit::text AS cbm_per_unit,
@@ -288,6 +296,10 @@ export const SkuMasterRepository = {
     if (resolved.floorMatTypeFilter !== "all") {
       params.push(resolved.floorMatTypeFilter);
       filters.push(`p.floor_mat_type = $${params.length}`);
+    }
+
+    if (resolved.fixedSizeFilter && resolved.fixedSizeFilter !== "all") {
+      filters.push(resolved.fixedSizeFilter === "yes" ? "p.fixed_size" : "NOT p.fixed_size");
     }
 
     return { whereClause: filters.length > 0 ? filters.join(" AND ") : "TRUE", params };
@@ -537,6 +549,7 @@ export const SkuMasterRepository = {
            END,
            floor_mat_type = CASE WHEN $10::boolean THEN $9::text ELSE floor_mat_type END,
            sales_type_override = CASE WHEN $11::text IS NOT NULL THEN $11::text ELSE sales_type_override END,
+           fixed_size = COALESCE($13::boolean, fixed_size),
            updated_at = NOW()
        WHERE master_sku = $1
        RETURNING master_sku`,
@@ -553,6 +566,7 @@ export const SkuMasterRepository = {
         fields.floorMatTypeSpecified,
         fields.salesTypeOverride ?? null,
         fields.salesStatusSpecified,
+        fields.fixedSize ?? null,
       ]
     );
     return (result.rowCount ?? 0) > 0;
@@ -568,8 +582,9 @@ export const SkuMasterRepository = {
       status: "active" | "inactive";
       sales_status: OverrideSalesStatus | null;
       floor_mat_type: FloorMatType | null;
+      fixed_size: boolean;
     }>(
-      `SELECT master_sku, cbm_per_unit::text, moq, order_multiple,
+      `SELECT master_sku, cbm_per_unit::text, moq, order_multiple, fixed_size,
               status::text AS status,
               CASE WHEN sales_status IN (${OVERRIDE_STATUS_SQL_LIST}) THEN sales_status ELSE NULL END AS sales_status,
               CASE WHEN floor_mat_type IN (${FLOOR_MAT_TYPE_SQL_LIST}) THEN floor_mat_type ELSE NULL END AS floor_mat_type
@@ -587,6 +602,7 @@ export const SkuMasterRepository = {
           status: row.status,
           salesStatus: row.sales_status,
           floorMatType: row.floor_mat_type,
+          fixedSize: row.fixed_size === true,
         },
       ])
     );
@@ -618,6 +634,7 @@ export const SkuMasterRepository = {
           imported_status shipcore.fc_product_status,
           imported_sales_status TEXT,
           imported_floor_mat_type TEXT,
+          imported_fixed_size BOOLEAN,
           default_moq INT,
           default_order_multiple INT,
           default_cbm_per_unit NUMERIC,
@@ -639,6 +656,7 @@ export const SkuMasterRepository = {
           importedStatus: row.status ?? null,
           importedSalesStatus: row.salesStatus ?? null,
           importedFloorMatType: row.floorMatType ?? null,
+          importedFixedSize: row.fixedSize ?? null,
         };
       });
 
@@ -647,7 +665,7 @@ export const SkuMasterRepository = {
            (master_sku, product_name, category, category_code,
             imported_moq, imported_order_multiple, imported_cbm_per_unit, imported_status, imported_sales_status, imported_floor_mat_type,
             default_moq, default_order_multiple, default_cbm_per_unit,
-            case_qty, weight_kg)
+            case_qty, weight_kg, imported_fixed_size)
          SELECT
            unnest($1::text[]),
            unnest($2::text[]),
@@ -663,7 +681,8 @@ export const SkuMasterRepository = {
            unnest($12::int[]),
            unnest($13::numeric[]),
            unnest($14::int[]),
-           unnest($15::numeric[])`,
+           unnest($15::numeric[]),
+           unnest($16::boolean[])`,
         [
           inferredRows.map((row) => row.masterSku),
           inferredRows.map((row) => row.masterSku),
@@ -680,6 +699,7 @@ export const SkuMasterRepository = {
           inferredRows.map((row) => row.cbmPerUnit),
           inferredRows.map((row) => row.caseQty),
           inferredRows.map((row) => row.weightKg),
+          inferredRows.map((row) => row.importedFixedSize),
         ]
       );
 
@@ -692,6 +712,7 @@ export const SkuMasterRepository = {
           status = COALESCE(stg.imported_status, product.status),
           sales_status = COALESCE(stg.imported_sales_status, product.sales_status),
           floor_mat_type = COALESCE(stg.imported_floor_mat_type, product.floor_mat_type),
+          fixed_size = COALESCE(stg.imported_fixed_size, product.fixed_size),
           product_name = COALESCE(NULLIF(product.product_name, ''), stg.product_name),
           category = COALESCE(product.category, stg.category),
           category_code = COALESCE(product.category_code, stg.category_code),
@@ -703,7 +724,7 @@ export const SkuMasterRepository = {
       const insertedResult = await client.query(`
         INSERT INTO shipcore.fc_products (
           master_sku, product_name, category, category_code, status,
-          moq, order_multiple, cbm_per_unit, case_qty, weight_kg, sales_status, floor_mat_type,
+          moq, order_multiple, cbm_per_unit, case_qty, weight_kg, sales_status, floor_mat_type, fixed_size,
           created_at, updated_at
         )
         SELECT
@@ -711,7 +732,7 @@ export const SkuMasterRepository = {
           COALESCE(imported_moq, default_moq),
           COALESCE(imported_order_multiple, default_order_multiple),
           COALESCE(imported_cbm_per_unit, default_cbm_per_unit),
-          case_qty, weight_kg, imported_sales_status, imported_floor_mat_type,
+          case_qty, weight_kg, imported_sales_status, imported_floor_mat_type, COALESCE(imported_fixed_size, FALSE),
           NOW(), NOW()
         FROM stg_excel_sku stg
         WHERE NOT EXISTS (

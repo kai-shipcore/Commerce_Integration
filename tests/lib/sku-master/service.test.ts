@@ -244,6 +244,31 @@ describe("SkuMasterService excel import", () => {
     expect(result.rows[0]).toMatchObject({ masterSku: "CA-FM-99", action: "insert" });
   });
 
+  it("reads the Fixed Size column: O ticks, X unticks, a blank leaves it", async () => {
+    repositoryMock.findExistingValuesBySkus.mockResolvedValue(
+      new Map([
+        ["CA-SC-1", { cbmPerUnit: 0.1, moq: 5, orderMultiple: 5, status: "active", salesStatus: null, floorMatType: null, fixedSize: false }],
+        ["CA-SC-2", { cbmPerUnit: 0.1, moq: 5, orderMultiple: 5, status: "active", salesStatus: null, floorMatType: null, fixedSize: true }],
+        ["CA-SC-3", { cbmPerUnit: 0.1, moq: 5, orderMultiple: 5, status: "active", salesStatus: null, floorMatType: null, fixedSize: true }],
+      ])
+    );
+
+    const result = await SkuMasterService.previewExcelImport([
+      { masterSku: "CA-SC-1", fixedSize: "O" },
+      { masterSku: "CA-SC-2", fixedSize: "x" },
+      { masterSku: "CA-SC-3", fixedSize: "", moq: 5 },
+    ]);
+
+    expect(result.rows.map((row) => [row.masterSku, row.next.fixedSize, row.changedFields])).toEqual([
+      ["CA-SC-1", true, ["fixedSize"]],
+      ["CA-SC-2", false, ["fixedSize"]],
+      ["CA-SC-3", true, []],
+    ]);
+    await expect(
+      SkuMasterService.previewExcelImport([{ masterSku: "CA-SC-1", fixedSize: "maybe" }])
+    ).rejects.toThrow("Invalid Fixed Size");
+  });
+
   it("normalizes and previews imported Status and Type values", async () => {
     repositoryMock.findExistingValuesBySkus.mockResolvedValue(
       new Map([["CA-FM-99", {

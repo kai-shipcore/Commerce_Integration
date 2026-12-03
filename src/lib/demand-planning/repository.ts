@@ -292,6 +292,10 @@ export const DemandPlanningRepository = {
       p.total_avg_real_override::float8 AS total_avg_real_override,
       p.total_avg_curr_override::float8                    AS total_avg_curr_override,
       ms.min_total_avg_curr::float8                        AS total_avg_curr_min,
+      COALESCE(p.fixed_size, FALSE)                        AS fixed_size,
+      sh.reference_value::float8                           AS sales_hold_value,
+      sh.stage                                             AS sales_hold_stage,
+      to_char(sh.held_since, 'YYYY-MM-DD')                 AS sales_hold_since,
       ms.reference_sku                                     AS sales_reference_sku,
       ms.reference_pct::float8                             AS sales_reference_pct,
       rs.target_inv_life_days                              AS replacing_soon_days,
@@ -302,6 +306,10 @@ export const DemandPlanningRepository = {
     FROM ${statsSource} s
     LEFT JOIN shipcore.fc_products p ON p.master_sku = s.master_sku
     LEFT JOIN shipcore.fc_sku_min_sales ms ON ms.master_sku = s.master_sku
+    -- Held Fixed Size SKUs only: a row with no stage is yesterday's value kept
+    -- for the next daily judgement, not a hold.
+    LEFT JOIN shipcore.fc_sales_hold sh
+      ON sh.master_sku = s.master_sku AND sh.stage IS NOT NULL AND p.fixed_size
     LEFT JOIN shipcore.fc_sku_replacing_soon rs ON rs.master_sku = s.master_sku
     LEFT JOIN (
       SELECT

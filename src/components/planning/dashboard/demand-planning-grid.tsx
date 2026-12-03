@@ -31,6 +31,7 @@ import {
 } from "./columns";
 import type { ColumnFilter } from "@/lib/planning/column-filter";
 import type { GridSort } from "@/lib/planning/grid-sort";
+import { salesHoldFill, salesHoldTitle } from "@/lib/planning/sales-hold";
 import type { CellColorSettings, CellContent, CellTextFormatSettings, ColDef, ColumnColorSettings, ColumnFilterMenuSize, ColumnOrder, ColumnTextFormatSettings, ColumnVisibility, ColumnWidths, EditMenuActions, FloorMatType, ResizableColumnId, RowHeights, SalesStatus, SkuPartFiltersByCategory, TextFormatSettings } from "./columns";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { computeContainerChain, type ChainDerived } from "@/lib/planning/chain-calc";
@@ -1103,6 +1104,9 @@ export function DemandPlanningGrid({
                       };
                       // Min Sales floor replaced the calculated T.Avg current.
                       const isMinApplied = col.id === "tavg_c" && Boolean(displayRow.total_avg_curr_min_applied);
+                      // Sales hold on a sold-out Fixed Size SKU (see sales-hold.ts).
+                      const holdFill = col.id === "tavg_c" ? salesHoldFill(displayRow) : null;
+                      const holdTitle = col.id === "tavg_c" ? salesHoldTitle(displayRow, (_ko, en) => en) : null;
                       return (
                         <td
                           key={col.id}
@@ -1114,10 +1118,10 @@ export function DemandPlanningGrid({
                             setCbmEditingVal(initial);
                             setCbmEditingSku(r.sku);
                           } : undefined}
-                          title={isMinApplied ? `Minimum applied: calculated ${displayRow.total_avg_curr_auto ?? 0} → min ${displayRow.total_avg_curr_min ?? displayRow.total_avg_curr}` : undefined}
+                          title={isMinApplied ? `Minimum applied: calculated ${displayRow.total_avg_curr_auto ?? 0} → min ${displayRow.total_avg_curr_min ?? displayRow.total_avg_curr}` : holdTitle ?? undefined}
                           style={{
                             ...cellStyle(col),
-                            background: isCbmEditing ? "#FFFDE7" : isMinApplied ? "#fde68a" : TINT_COLORS[col.tint] || undefined,
+                            background: isCbmEditing ? "#FFFDE7" : isMinApplied ? "#fde68a" : holdFill ?? (TINT_COLORS[col.tint] || undefined),
                             ...(tdFrozen ? { position: "sticky" as const, left: leftOffsets[colIdx], zIndex: 35 } : {}),
                             ...(isCbm && !isCbmEditing ? { cursor: "pointer", borderBottom: "1px dashed #90B8E0", color: "#1A4FC0" } : {}),
                             ...(isCbmSaving ? { color: undefined } : {}),

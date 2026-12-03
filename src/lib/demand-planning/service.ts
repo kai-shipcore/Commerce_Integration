@@ -31,6 +31,7 @@ import { toFinalMasterSku } from "@/lib/planning/master-sku";
 import { isCarCoverSku, isSteeringWheelSku } from "@/lib/planning/sku-format";
 import { colorRuleReference, withReferenceSales, type SalesReference } from "@/lib/planning/reference-sales";
 import { applyMinTotalAvgCurr } from "@/lib/planning/min-sales";
+import { applySalesHold } from "@/lib/planning/sales-hold";
 import { DEFAULT_SEASONAL_FACTORS, seasonalFactorForEta } from "@/lib/planning/seasonal-factors";
 import {
   DEFAULT_SALES_WINDOW_WEIGHTS,
@@ -588,9 +589,18 @@ export const DemandPlanningService = {
       const total_avg_real_override = r.total_avg_real_override == null ? null : Number(r.total_avg_real_override);
       const total_avg_prev = total_avg_prev_override ?? total_avg_prev_auto;
       const total_avg_real = total_avg_real_override ?? total_avg_real_auto;
-      const total_avg_curr_auto = isCarCover
+      const total_avg_curr_calculated = isCarCover
         ? fbm_avg_curr + fba_avg_curr
         : Math.max(0.03, avg_daily_curr + east_avg_curr + fba_avg_curr);
+      // Sales hold on a Fixed Size SKU that sold out: the value it had before
+      // replaces a lower calculated one (see sales-hold.ts). It ranks with the
+      // Min Sales floor below, so the higher of the two shows. The hold is
+      // today's state and nothing records its past, so an As of view is left
+      // on the calculated value.
+      const fixed_size = r.fixed_size === true;
+      const heldValue = isToday && fixed_size && r.sales_hold_value != null ? Number(r.sales_hold_value) : null;
+      const held = applySalesHold(total_avg_curr_calculated, heldValue);
+      const total_avg_curr_auto = held.value;
       const total_avg_curr_override = r.total_avg_curr_override == null
         ? null
         : Number(r.total_avg_curr_override);
@@ -735,6 +745,15 @@ export const DemandPlanningService = {
         total_avg_curr_override,
         total_avg_curr_min,
         total_avg_curr_min_applied,
+        ...(fixed_size
+          ? {
+              fixed_size: true,
+              total_avg_curr_calculated: isCarCover ? total_avg_curr_calculated : Math.round(total_avg_curr_calculated * 100) / 100,
+            }
+          : {}),
+        ...(held.applied
+          ? { sales_hold: { value: held.value, stage: Number(r.sales_hold_stage ?? 0), since: (r.sales_hold_since as string | null) ?? null } }
+          : {}),
         // Replacing Soon page: the auto-fill calculations cap this SKU at the
         // registered inventory life. Null when the SKU is not registered.
         replacing_soon_days: r.replacing_soon_days == null ? null : Number(r.replacing_soon_days),

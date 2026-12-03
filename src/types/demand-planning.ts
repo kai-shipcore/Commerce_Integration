@@ -147,6 +147,18 @@ export interface DemandRow {
   total_avg_curr_min?: number | null;
   /** True when total_avg_curr shows the minimum because the calculated value was below it (and no manual override is set). */
   total_avg_curr_min_applied?: boolean;
+  /** Ticked on the SKU Master page: a product whose size does not change, so it never sells as a Custom SKU. */
+  fixed_size?: boolean;
+  /**
+   * Fixed Size SKUs only: T.Avg current as calculated from sales, before the
+   * sales hold. total_avg_curr_auto carries the hold when one applies.
+   */
+  total_avg_curr_calculated?: number;
+  /**
+   * Set while the sales hold replaces a lower calculated T.Avg current (see
+   * src/lib/planning/sales-hold.ts). `stage` indexes SALES_HOLD_STAGES.
+   */
+  sales_hold?: { value: number; stage: number; since: string | null };
   /**
    * Target inventory life (days) from the Replacing Soon page, or null when the
    * SKU is not registered. The auto-fill calculations use it instead of the
