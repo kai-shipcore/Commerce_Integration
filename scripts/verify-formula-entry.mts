@@ -27,6 +27,10 @@ try {
   const source = page.locator('[row-id="CA-SC-10-F-10-GR-1TO"] [col-id="tavg_c"]').first();
   const bar = page.locator('section input[aria-label="Formula"]');
   await target.click();
+  await page.keyboard.type("=");
+  await source.click();
+  await expect(bar).toHaveValue(/^=[A-Z]+2$/);
+  await expect(bar).toBeFocused();
   await bar.fill("=");
   await expect(bar).toHaveValue("=");
   await expect(page.getByRole("button", { name: "Picking references", exact: true })).toHaveAttribute("aria-pressed", "true");
@@ -114,6 +118,16 @@ try {
   await expect(target).toHaveText("600");
   await page.goto("http://127.0.0.1:4181/fixture?containers=1");
   await page.getByRole("button", { name: "Formula columns", exact: true }).click();
+  await target.click();
+  await page.keyboard.type("=");
+  await ownSource.click();
+  await bar.pressSequentially("*117.6-");
+  const firstRow = page.locator('[row-id="CA-SC-10-F-10-BK-1TO"]');
+  await firstRow.locator('[col-id="TEST-CON::carry"]').first().click();
+  await bar.pressSequentially("+");
+  await firstRow.locator('[col-id="TEST-CON::cbo"]').first().click();
+  await expect(bar).toHaveValue(/^=[A-Z]+1\*117\.6-[A-Z]+1\+[A-Z]+1$/);
+  await bar.press("Escape");
   const from = page.locator('.ag-header-cell[col-id="custom_formula_1"]');
   const containerHeaders = page.locator('.ag-header-cell[col-id^="TEST-CON::"]');
   await expect(containerHeaders.first()).toBeVisible();

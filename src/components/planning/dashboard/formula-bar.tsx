@@ -156,7 +156,7 @@ export const FormulaBar = forwardRef<FormulaBarHandle, Props>(function FormulaBa
       setDraft("");
       setMessage("");
     } else {
-      setMessage(pick(`${targets.length}개 칸에 적용했습니다. 이 탭에 저장됩니다.`, `Applied to ${targets.length} cells. Saved with this tab.`));
+      setMessage(pick(`${targets.length}개 칸에 적용했습니다.`, `Applied to ${targets.length} cells.`));
     }
   }
   function resetDraft() {

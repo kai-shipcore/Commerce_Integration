@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { ClipboardPaste, Copy, FilterX, PaintBucket, Pipette, Redo2, RotateCcw, Scissors, Search, Trash2, Undo2, WandSparkles } from "lucide-react";
 import { DemandPlanningGrid } from "./demand-planning-grid";
 import { FORMULA_IDS, FORMULAS_STORAGE_KEY, normalizeFormulaConfig, type FormulaConfig } from "@/lib/planning/custom-formulas";
+import { saveLiveFormulas } from "@/lib/planning-custom-formulas/client";
 import { resetContainerSubcolumnOrder } from "@/lib/planning/container-column-order";
 import type { ColumnFilter } from "@/lib/planning/column-filter";
 import type { GridSort } from "@/lib/planning/grid-sort";
@@ -1194,7 +1195,9 @@ export function DemandPlanningDashboard({ gridMode = "native" }: { gridMode?: "n
   const [cellTextFormats, setCellTextFormats] = useState<CellTextFormatSettings>({});
   const [conditionalFormatRules, setConditionalFormatRules] = useState<ConditionalFormatRule[]>([]);
   const [formulaConfig, setFormulaConfig] = useState<FormulaConfig>(() => normalizeFormulaConfig(null));
-  const liveFormulaSaveVersionRef = useRef(0);
+  const pendingLiveFormulas = useRef<FormulaConfig | null>(null);
+  const liveFormulaSaveQueue = useRef(Promise.resolve());
+  const [liveFormulaError, setLiveFormulaError] = useState("");
   const columnVisibilityItems = useMemo<ColumnVisibilityItem[]>(() => [
     ...COLUMN_VISIBILITY_ITEMS,
     ...(gridMode === "ag-grid" ? formulaConfig.filter((column) => column.enabled).map((column): ColumnVisibilityItem => ({
@@ -1786,27 +1789,23 @@ export function DemandPlanningDashboard({ gridMode = "native" }: { gridMode?: "n
       return;
     }
 
-    const previous = formulaConfig;
-    const saveVersion = ++liveFormulaSaveVersionRef.current;
+    pendingLiveFormulas.current = next;
     setFormulaConfig(next);
-    fetch(apiPath("/api/planning/custom-formulas"), {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ formulas: next }),
-    }).then(async (response) => {
-      if (!response.ok) throw new Error("Shared formula save failed");
-      const json = await response.json() as { data?: unknown };
-      if (saveVersion === liveFormulaSaveVersionRef.current && json.data) {
-        setFormulaConfig(normalizeFormulaConfig(json.data));
+    setLiveFormulaError("");
+    // Each PUT replaces both columns. Finish the previous write before sending
+    // the newest snapshot, so a slow older save cannot overwrite later edits.
+    liveFormulaSaveQueue.current = liveFormulaSaveQueue.current.then(async () => {
+      if (pendingLiveFormulas.current !== next) return;
+      try {
+        await saveLiveFormulas(next, pick);
+        if (pendingLiveFormulas.current === next) pendingLiveFormulas.current = null;
+      } catch (error) {
+        if (pendingLiveFormulas.current === next) {
+          setLiveFormulaError(error instanceof Error ? error.message : pick("저장 요청에 실패했습니다.", "The save request failed."));
+        }
       }
-    }).catch(() => {
-      if (saveVersion === liveFormulaSaveVersionRef.current) setFormulaConfig(previous);
-      toast.error(pick(
-        "공용 사용자 정의 컬럼을 저장하지 못했습니다.",
-        "Could not save the shared custom columns.",
-      ));
     });
-  }, [activeScenarioId, canEditActiveTab, commitView, dbPrefsLoaded, formulaConfig, pick, scenarioBusy]);
+  }, [activeScenarioId, canEditActiveTab, commitView, dbPrefsLoaded, pick, scenarioBusy]);
 
   // Load the Live tab's preferences from the DB on mount — overrides
   // localStorage if the DB has newer values.
@@ -1962,6 +1961,7 @@ export function DemandPlanningDashboard({ gridMode = "native" }: { gridMode?: "n
     let hydrated = false;
     try {
       if (id === null) {
+        await liveFormulaSaveQueue.current;
         const [response, formulaResponse] = await Promise.all([
           fetch(apiPath("/api/user/preferences"), { cache: "no-store" }),
           fetch(apiPath("/api/planning/custom-formulas"), { cache: "no-store" }),
@@ -1971,7 +1971,7 @@ export function DemandPlanningDashboard({ gridMode = "native" }: { gridMode?: "n
         if (requestId !== tabHydrationRequestRef.current) return;
         if (!response.ok || !json.success || !json.data || !formulaResponse.ok || !sharedFormulas.success) throw new Error("Preferences unavailable");
         applyPreferenceBlob(json.data, true);
-        setFormulaConfig(normalizeFormulaConfig(sharedFormulas.data));
+        setFormulaConfig(pendingLiveFormulas.current ?? normalizeFormulaConfig(sharedFormulas.data));
         setScenarioOverlay(null);
       } else {
         const [detail, overlay] = await Promise.all([
@@ -4829,6 +4829,13 @@ export function DemandPlanningDashboard({ gridMode = "native" }: { gridMode?: "n
             )}
           </div>
         ) : null}
+        {activeScenarioId === null && liveFormulaError && (
+          <div role="alert" className="flex shrink-0 items-center gap-3 border-b border-red-200 bg-red-50 px-3 py-2 text-xs text-red-900">
+            <span>{pick("공용 수식을 저장하지 못했습니다.", "Could not save shared formulas.")} {liveFormulaError} {pick("입력한 수식은 이 페이지에 남아 있습니다. 새로 고치기 전에 다시 저장하세요.", "Your edits are still on this page. Retry before reloading.")}</span>
+            <button type="button" className="shrink-0 font-semibold underline" disabled={!canEditActiveTab || !dbPrefsLoaded || scenarioBusy}
+              onClick={() => handleFormulaConfigChange(formulaConfig)}>{pick("다시 저장", "Retry save")}</button>
+          </div>
+        )}
         {gridMode === "ag-grid" ? <AgDemandPlanningGrid
           formulaToolbarTarget={formulaToolbarTarget}
           formulaConfig={formulaConfig}

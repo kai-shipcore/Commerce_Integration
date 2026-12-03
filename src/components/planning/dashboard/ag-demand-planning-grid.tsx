@@ -8668,9 +8668,13 @@ autoFilling3: autoFillingContainers3.has(container.name),
       onMouseDownCapture={(event) => {
         formulaReferenceClickRef.current = false;
         if (event.button !== 0 || !(event.target instanceof Element)) return;
-        // Reference insertion is decided on click, after we know this gesture
-        // was not a drag. Let AG Grid receive mousedown so range dragging can
-        // start even when the formula bar still has reference-picking focus.
+        // Keep the editor focused until click can distinguish a reference
+        // from a range drag. The grid still receives the mousedown for dragging.
+        if (!event.shiftKey && !event.ctrlKey && !event.metaKey
+          && formulaBarRef.current?.isPicking() && event.target.closest(".ag-cell[col-id]")
+          && !event.target.closest("input, textarea, select, button")) {
+          event.preventDefault();
+        }
       }}
       onClickCapture={(event) => {
         if (!(event.target instanceof Element) || dragMovedRef.current) return;

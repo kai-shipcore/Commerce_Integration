@@ -13,6 +13,9 @@ export type FormulaConfig = FormulaColumn[];
 export type FormulaValue = number | string | boolean | null;
 export interface FormulaResult { value: FormulaValue; error?: string }
 export const MAX_FORMULA_LENGTH = 2000;
+export const MAX_FORMULA_ROWS = 20_000;
+// Larger documents can still use the original plain JSON transport.
+export const MAX_COMPRESSED_FORMULA_INPUT_BYTES = 16 * 1024 * 1024;
 export function isFormulaId(id: string): id is FormulaId {
   return (FORMULA_IDS as readonly string[]).includes(id);
 }
@@ -25,7 +28,7 @@ export function normalizeFormulaConfig(raw: unknown): FormulaConfig {
       formula: typeof source?.formula === "string" ? source.formula.slice(0, MAX_FORMULA_LENGTH) : "",
       overrides: Object.fromEntries(Object.entries(source?.overrides && typeof source.overrides === "object" ? source.overrides : {})
         .filter((entry): entry is [string, string] => entry[0].length <= 200 && typeof entry[1] === "string" && entry[1].length <= MAX_FORMULA_LENGTH)
-        .slice(0, 20000)),
+        .slice(0, MAX_FORMULA_ROWS)),
     };
   });
 }
