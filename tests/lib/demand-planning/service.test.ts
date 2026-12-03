@@ -18,6 +18,7 @@ const repositoryMock = {
   getOosAgg: vi.fn(),
   getCategoryChannelRatio: vi.fn(),
   getOosLostDemandRaw: vi.fn(),
+  insertMissingStatsRows: vi.fn(),
   zeroVelocityColumns: vi.fn(),
   getSalesVelocity: vi.fn(),
   upsertSwcProducts: vi.fn(),
@@ -85,6 +86,7 @@ beforeEach(() => {
   repositoryMock.getVelocityHistoryMinDate.mockResolvedValue(null);
   getCacheMock.mockResolvedValue(null);
   insertMissingProductsMock.mockResolvedValue({ inserted: 0 });
+  repositoryMock.insertMissingStatsRows.mockResolvedValue(0);
 });
 
 const baseQuery = {
@@ -632,14 +634,20 @@ describe("DemandPlanningService.refreshStats", () => {
       .mockResolvedValueOnce([]);
 
     insertMissingProductsMock.mockResolvedValue({ inserted: 1 });
+    repositoryMock.insertMissingStatsRows.mockResolvedValue(11);
 
     const result = await DemandPlanningService.refreshStats({});
 
     expect(result).toEqual({
       inventoryUpserted: 1, linkSalesUpserted: 1, customSalesUpserted: 0, productsBackfilled: 1,
+      statsRowsAdded: 11,
       velocityLinkUpserted: 10, velocityCustomUpserted: 5, velocitySnapshotStale: false,
     });
     expect(syncAllTransitStatsMock).toHaveBeenCalledTimes(1);
+    // An Active SKU with no stock and no sales gets its row before the transit
+    // reconciliation, which only updates rows that exist.
+    expect(repositoryMock.insertMissingStatsRows.mock.invocationCallOrder[0])
+      .toBeLessThan(syncAllTransitStatsMock.mock.invocationCallOrder[0]);
     expect(insertMissingProductsMock).toHaveBeenCalledWith(["SKU-1"]);
     expect(repositoryMock.upsertSwcProducts).toHaveBeenCalled();
     expect(invalidateCacheMock).toHaveBeenCalled();

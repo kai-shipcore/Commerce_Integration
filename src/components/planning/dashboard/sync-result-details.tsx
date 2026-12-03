@@ -56,6 +56,13 @@ const STATS_FIELDS: FieldSpec[] = [
     koHelp: "판매·재고 데이터에는 있지만 SKU 마스터에 없어서 새로 추가한 SKU 수",
     enHelp: "SKUs seen in sales or stock data that SKU Master lacked, now added",
   },
+  {
+    key: "statsRowsAdded",
+    ko: "재고·판매 없는 Active SKU 추가",
+    en: "Active SKUs with no stock or sales added",
+    koHelp: "SKU 마스터에서 Active지만 재고도 판매도 없어 대시보드에 없던 SKU 수. 이번 Sync부터 재고 0, 판매 0으로 표시됩니다.",
+    enHelp: "SKUs Active in SKU Master that had neither stock nor sales and so were not on the dashboard. They show from this Sync on, with zero stock and zero sales.",
+  },
 ];
 
 const PUSH_COUNT_FIELDS: FieldSpec[] = [

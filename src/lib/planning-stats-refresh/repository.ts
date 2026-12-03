@@ -23,6 +23,9 @@ export type PlanningStatsRefreshResult = {
   linkSalesUpserted: number;
   customSalesUpserted: number;
   productsBackfilled: number;
+  // Active SKUs with neither stock nor sales given a stats row (2026-12);
+  // absent on jobs recorded before it.
+  statsRowsAdded?: number;
   // Added with the Step 0 velocity-snapshot sync; absent on jobs recorded
   // before it, hence optional.
   velocityLinkUpserted?: number;

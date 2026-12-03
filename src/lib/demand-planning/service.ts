@@ -885,6 +885,11 @@ export const DemandPlanningService = {
       DemandPlanningRepository.batchUpsert("shipcore.fc_stats_custom", invRows, invCols, invUpdate),
     ]);
 
+    // ── Step 1a: a row for every Active SKU ──────────────────────────
+    // Before the transit reconciliation below, which only updates rows that
+    // exist: a SKU with neither stock nor sales would miss its transit stock.
+    const statsRowsAdded = await DemandPlanningRepository.insertMissingStatsRows();
+
     // Reconcile the denormalized dashboard values on every manual Sync. The
     // targeted transit-record APIs keep individual SKUs current, while this
     // full pass repairs historical drift or out-of-band database changes.
@@ -1137,6 +1142,7 @@ export const DemandPlanningService = {
       linkSalesUpserted: linkRows.length,
       customSalesUpserted: customRows.length,
       productsBackfilled,
+      statsRowsAdded,
       velocityLinkUpserted: velocitySync.linkUpserted,
       velocityCustomUpserted: velocitySync.customUpserted,
       velocitySnapshotStale: velocitySync.stale,
@@ -1149,6 +1155,8 @@ export type RefreshStatsResult = {
   linkSalesUpserted: number;
   customSalesUpserted: number;
   productsBackfilled: number;
+  /** Active SKUs with neither stock nor sales that were given a stats row, so they show on the grid. */
+  statsRowsAdded: number;
   /** Rows written to fc_velocity_link_snapshot / fc_velocity_custom_snapshot by Step 0. */
   velocityLinkUpserted: number;
   velocityCustomUpserted: number;

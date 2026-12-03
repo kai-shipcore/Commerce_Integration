@@ -265,6 +265,23 @@ describe("DemandPlanningRepository.getInventoryByWarehouse", () => {
   });
 });
 
+describe("DemandPlanningRepository.insertMissingStatsRows", () => {
+  // 11 Active floor mats on 10-CA-FLOOR had neither stock nor sales, so no
+  // stats row, so no row on the dashboard (planning team, 2026-12-03).
+  it("gives every Active SKU a row in both stats tables without touching an existing one", async () => {
+    primaryQueryMock.mockResolvedValueOnce({ rowCount: 9 }).mockResolvedValueOnce({ rowCount: 11 });
+    expect(await DemandPlanningRepository.insertMissingStatsRows()).toBe(11);
+    const sqls = primaryQueryMock.mock.calls.map(([sql]) => String(sql));
+    expect(sqls).toHaveLength(2);
+    expect(sqls[0]).toContain("INSERT INTO shipcore.fc_stats (master_sku)");
+    expect(sqls[1]).toContain("INSERT INTO shipcore.fc_stats_custom (master_sku)");
+    for (const sql of sqls) {
+      expect(sql).toContain("p.status = 'active'");
+      expect(sql).toContain("ON CONFLICT (master_sku) DO NOTHING");
+    }
+  });
+});
+
 describe("DemandPlanningRepository.upsertSwcProducts", () => {
   // Every Sync used to set sales_status back to 'SWC', wiping a Hold,
   // Discontinued or TBD someone had set in SKU Master.

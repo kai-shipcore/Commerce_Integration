@@ -773,6 +773,31 @@ export const DemandPlanningRepository = {
     return result.rows;
   },
 
+  // ─── Stats refresh: Step 1a (a row for every Active SKU) ───────────
+
+  // The dashboard lists stats rows, and the steps of the refresh only write
+  // one for a SKU found in the inventory feed or in the sales snapshot. An
+  // Active SKU with neither, a product registered ahead of its first
+  // container, had no row and so was not on the grid, and the quantity it had
+  // in a container was not there with it (planning team, 2026-12-03: 11 floor
+  // mats on 10-CA-FLOOR, 23 Active SKUs in all). Insert-only: an existing row
+  // keeps its figures, and a new one reads as zero stock and zero sales.
+  // Inactive SKUs get none; the dashboard would not show them anyway.
+  async insertMissingStatsRows(): Promise<number> {
+    const insertSql = (table: "fc_stats" | "fc_stats_custom") => `
+      INSERT INTO shipcore.${table} (master_sku)
+      SELECT p.master_sku
+      FROM shipcore.fc_products p
+      WHERE ${ACTIVE_PRODUCT_ONLY}
+      ON CONFLICT (master_sku) DO NOTHING
+    `;
+    const [link, custom] = await Promise.all([
+      primary().query(insertSql("fc_stats")),
+      primary().query(insertSql("fc_stats_custom")),
+    ]);
+    return Math.max(link.rowCount ?? 0, custom.rowCount ?? 0);
+  },
+
   // ─── Stats refresh: Step 2 (sales velocity) ────────────────────────
 
   async zeroVelocityColumns(): Promise<void> {
