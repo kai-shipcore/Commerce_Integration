@@ -428,7 +428,20 @@ export const FLOOR_MAT_COLUMN_IDS = [
   "fm_front_need", "fm_rear_need", "fm_gap", "fm_lost_1", "fm_lost_2", "fm_free_1", "fm_free_2",
 ] as const;
 
+/** East FBM Sales, FBA Sales, East Avg Daily and FBA Avg. Floor mats sell
+ *  through West FBM only, so these are left off a Floor Mat only view (planning
+ *  team, 2026-12-02) and the floor mat T.Avg does not count them. */
+export const NON_FLOOR_MAT_COLUMN_IDS = [
+  "e90", "e60", "e30", "e15", "e7", "epre",
+  "f90", "f60", "f30", "f15", "f7", "fpre",
+  "eavg_p", "eavg_r", "eavg_c",
+  "fba_p", "fba_r", "fba_c",
+] as const;
+
+const NON_FLOOR_MAT_CATEGORIES: CategoryFilter[] = ["sc", "cc", "ac", "swc"];
+
 const CATEGORY_SCOPED_COLUMNS: Record<string, CategoryFilter[]> = {
+  ...Object.fromEntries(NON_FLOOR_MAT_COLUMN_IDS.map((id) => [id, NON_FLOOR_MAT_CATEGORIES])),
   qty_ctn: ["cc"],
   floor_mat_type: ["fm"],
   // Set links and pairing only exist for floor mats.

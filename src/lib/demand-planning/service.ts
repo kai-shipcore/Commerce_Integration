@@ -579,19 +579,30 @@ export const DemandPlanningService = {
         west_7d + east_7d,
       );
       const total_30d = (isCarCover ? fbm_30d : west_fbm_30d + east_fbm_30d) + fba_30d;
+      // Floor mats sell through West FBM only, so their total is the West
+      // average alone. East and FBA each carry a 0.01 floor, which used to add
+      // 0.02 to every floor mat (CA-FM-80-FM15165: West 0.45, total 0.47;
+      // planning team, 2026-12-02).
+      const isFloorMat = categoryCode === "FM";
       const total_avg_prev_auto = isCarCover
         ? fbm_avg_prev + fba_avg_prev
-        : Math.max(0.03, avg_daily_prev + east_avg_prev + fba_avg_prev);
+        : isFloorMat
+          ? avg_daily_prev
+          : Math.max(0.03, avg_daily_prev + east_avg_prev + fba_avg_prev);
       const total_avg_real_auto = isCarCover
         ? fbm_avg_real + fba_avg_real
-        : Math.max(0.03, avg_daily_real + east_avg_real + fba_avg_real);
+        : isFloorMat
+          ? Math.max(0.01, avg_daily_real)
+          : Math.max(0.03, avg_daily_real + east_avg_real + fba_avg_real);
       const total_avg_prev_override = r.total_avg_prev_override == null ? null : Number(r.total_avg_prev_override);
       const total_avg_real_override = r.total_avg_real_override == null ? null : Number(r.total_avg_real_override);
       const total_avg_prev = total_avg_prev_override ?? total_avg_prev_auto;
       const total_avg_real = total_avg_real_override ?? total_avg_real_auto;
       const total_avg_curr_calculated = isCarCover
         ? fbm_avg_curr + fba_avg_curr
-        : Math.max(0.03, avg_daily_curr + east_avg_curr + fba_avg_curr);
+        : isFloorMat
+          ? avg_daily_curr
+          : Math.max(0.03, avg_daily_curr + east_avg_curr + fba_avg_curr);
       // Sales hold on a Fixed Size SKU that sold out: the value it had before
       // replaces a lower calculated one (see sales-hold.ts). It ranks with the
       // Min Sales floor below, so the higher of the two shows. The hold is
@@ -1057,9 +1068,11 @@ export const DemandPlanningService = {
       r.east_avg_real = eReal;
       r.avg_daily_curr = wCurr;
       r.east_avg_curr = eCurr;
-      r.total_avg_prev = fbmPrev + fbaPrev;
-      r.total_avg_real = fbmReal + fbaReal;
-      r.total_avg_curr = fbmCurr + fbaCurr;
+      // Floor mats: West only, as on the dashboard (see getDashboardData).
+      const isFloorMat = categoryCode === "FM";
+      r.total_avg_prev = isFloorMat ? wPrev : fbmPrev + fbaPrev;
+      r.total_avg_real = isFloorMat ? wReal : fbmReal + fbaReal;
+      r.total_avg_curr = isFloorMat ? wCurr : fbmCurr + fbaCurr;
       r.fba_avg_prev = fbaPrev;
       r.fba_avg_real = fbaReal;
       r.fba_avg_curr = fbaCurr;

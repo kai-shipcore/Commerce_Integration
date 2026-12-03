@@ -214,6 +214,22 @@ describe("DemandPlanningService.getDashboardData floor mat sets", () => {
     expect(rear.total_stock).toBe(5);
   });
 
+  it("totals a floor mat on West alone, without the East and FBA 0.01 floors", async () => {
+    repositoryMock.getStatsRows.mockResolvedValue([
+      statsRow("CA-FM-80-FM15165", { avg_daily_prev: 0.45 }),
+      statsRow("CA-SC-10-F-10-BK-1TO", { category_code: "SC", avg_daily_prev: 0.45 }),
+    ]);
+    const { data } = await DemandPlanningService.getDashboardData({ ...baseQuery, categoryCodes: null });
+    const fm = data.rows.find((row) => row.sku === "CA-FM-80-FM15165")!;
+    const sc = data.rows.find((row) => row.sku === "CA-SC-10-F-10-BK-1TO")!;
+    expect(fm.total_avg_prev).toBeCloseTo(0.45, 6);
+    expect(fm.total_avg_curr).toBeCloseTo(fm.avg_daily_curr, 6);
+    expect(fm.total_avg_real).toBeCloseTo(0.01, 6);
+    // Every other category still adds the two floors.
+    expect(sc.total_avg_prev).toBeCloseTo(0.47, 6);
+    expect(sc.total_avg_curr).toBeCloseTo(sc.avg_daily_curr + 0.02, 6);
+  });
+
   it("changes nothing when no set links are recorded", async () => {
     repositoryMock.getStatsRows.mockResolvedValue(rows());
     const { data } = await DemandPlanningService.getDashboardData(baseQuery);

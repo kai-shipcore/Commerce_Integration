@@ -238,6 +238,19 @@ Stock separates on the next Demand Planning Sync. Sales separate inside the Velo
 window (120 days); older CSP sales stay under CS until a full sync
 (`POST /api/velocity/sync?full=true`).
 
+### A floor mat's T.Avg is its West average alone
+
+Floor mats have no FBA or East FBM sales (planning team, 2026-12-02), so for `FM` the three
+Total Avg Daily figures are the West ones, in `getDashboardData` and in the `total_avg_*`
+that `refreshStats` stores. Every other category still adds East and FBA.
+
+- **It used to add 0.02 to every floor mat.** East and FBA averages each have a 0.01 floor,
+  so `CA-FM-80-FM15165` read West 0.45, T.Avg 0.47.
+- **The East FBM Sales, FBA Sales, East Avg Daily and FBA Avg columns are off a Floor Mat
+  only view** (`NON_FLOOR_MAT_COLUMN_IDS` in `columns.ts`). With another category selected
+  next to Floor Mat they show, for that category's rows.
+- `E FBM 30D`, `FBA 30D` and `total_30d` are unchanged: they have no floor, so they are 0.
+
 ### A sold-out Fixed Size SKU keeps the sales it had before
 
 `fc_products.fixed_size` (the `Fixed Size` column on SKU Master, O or blank; planning team,

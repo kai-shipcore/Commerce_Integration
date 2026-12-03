@@ -337,8 +337,18 @@ describe("Qty/Ctn column", () => {
     expect(columnAppliesToCategories("qty_ctn", ["fm"])).toBe(false);
   });
 
+  it("leaves East and FBA sales and averages off a Floor Mat only view", () => {
+    const ids = ALL_COLS.filter((column) => ["esales", "fbasales", "eavg", "fba"].includes(column.grp)).map((column) => column.id);
+    expect(ids).toHaveLength(18);
+    for (const id of ids) {
+      expect(columnAppliesToCategories(id, ["fm"]), id).toBe(false);
+      expect(columnAppliesToCategories(id, ["sc"]), id).toBe(true);
+      expect(columnAppliesToCategories(id, ["fm", "cc"]), id).toBe(true);
+    }
+  });
+
   it("leaves every other column alone", () => {
-    for (const id of ["cbm", "sku", "row_num", "total"]) {
+    for (const id of ["cbm", "sku", "row_num", "total", "w30", "wavg_c", "tavg_c", "tot30"]) {
       expect(columnAppliesToCategories(id, ["sc"]), id).toBe(true);
       expect(columnAppliesToCategories(id, ["fm"]), id).toBe(true);
     }
