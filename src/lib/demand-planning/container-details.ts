@@ -1,4 +1,4 @@
-import type { ContainerCategoryRow, ContainerHeaderRow, CrossRow } from "./repository";
+import type { ContainerCategoryRow, ContainerHeaderRow, ContainerOtherCbmRow, CrossRow } from "./repository";
 import type { ContainerMeta, ContainerRowData } from "@/types/demand-planning";
 
 // Shared by the full dashboard and its lightweight detail read.
@@ -8,7 +8,9 @@ export function mapContainerDetails(
   categoriesResult: ContainerCategoryRow[],
   crossResult: CrossRow[],
   todayStr: string,
+  otherCbmResult: ContainerOtherCbmRow[] = [],
 ) {
+  const otherCbmByContainer = new Map(otherCbmResult.map((row) => [row.container_id, row.other_cbm]));
   const categoriesByContainer = new Map<number, string[]>();
   for (const row of categoriesResult) {
     const arr = categoriesByContainer.get(row.container_id) ?? [];
@@ -26,6 +28,7 @@ export function mapContainerDetails(
       cbm_cap: r.cbm_cap ?? 0,
       status: r.status,
       categories: categoriesByContainer.get(r.id) ?? [],
+      other_category_cbm: otherCbmByContainer.get(r.id) ?? 0,
     })),
   ];
 

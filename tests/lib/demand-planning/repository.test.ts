@@ -50,6 +50,27 @@ describe("DemandPlanningRepository.getContainerHeaders", () => {
   });
 });
 
+describe("DemandPlanningRepository.getOtherCategoryCbm", () => {
+  it("reads nothing with no category scope: every SKU is a grid row already", async () => {
+    expect(await DemandPlanningRepository.getOtherCategoryCbm(null)).toEqual([]);
+    expect(primaryQueryMock).not.toHaveBeenCalled();
+  });
+
+  it("sums Active SKUs outside the view's categories, per container", async () => {
+    primaryQueryMock.mockResolvedValue({ rows: [{ container_id: 7, other_cbm: 12.5 }] });
+    const rows = await DemandPlanningRepository.getOtherCategoryCbm(["CC", "SWC", "AC"]);
+    const [sql, params] = primaryQueryMock.mock.calls[0];
+    expect(rows).toEqual([{ container_id: 7, other_cbm: 12.5 }]);
+    expect(params).toEqual([["CC", "SWC", "AC"]]);
+    // The complement of the rows the grid loads, so nothing is counted twice.
+    expect(sql).toContain("AND NOT COALESCE((UPPER(p.category_code) = ANY($1::text[])");
+    // An Inactive SKU stays out of the total, as it stays off the grid.
+    expect(sql).toContain("p.status = 'active'");
+    expect(sql).toContain("c.status != 'complete'");
+    expect(sql).toContain("COALESCE(s.cbm_unit, p.cbm_per_unit, 0)");
+  });
+});
+
 describe("DemandPlanningRepository.getStatsRows", () => {
   it("uses fc_stats_custom directly in custom mode", async () => {
     primaryQueryMock.mockResolvedValue({ rows: [] });

@@ -227,6 +227,24 @@ types a container applies to (planning team, 2026-12-01;
 - A type stays after its last SKU is removed. It is a setting from then on, and can be
   unticked.
 
+### A container's CBM total is the whole container, whatever the view shows
+
+The CBM total above each container column on Demand Planning is the container's load
+(planning team, 2026-12-04; `container-cbm-totals.ts`). It does not move with search, sales
+status, urgency, SKU part or column filters, and it is the same on every category view.
+
+- **It used to be summed over the filtered rows**, with the other totals in that header row.
+  Those (Con. Qty, Rem. Qty, Open Orders, Avail, Carry) still follow the visible rows.
+- **Two parts:** the grid sums every row it loaded, with unsaved edits, and adds
+  `ContainerMeta.other_category_cbm`: what the container holds in Active SKUs of categories
+  the view is not scoped to (`getOtherCategoryCbm`, the exact complement of `getStatsRows`'
+  category scope, so nothing is counted twice).
+- **Inactive SKUs are not counted**, as they are not on the grid. Container Planning shows a
+  warning when one is added (`warnIfInactive`): by Add SKU, by changing a line's SKU, or by
+  import. It is a warning, not a block.
+- On a Copy Live tab the other-category part is Live's quantities: the tab's frozen ones
+  are only loaded for the rows on screen.
+
 ### CSP and CS are separate products
 
 `CC-CSP-03-M-GR-1TO` used to be folded onto `CC-CS-03-M-GR-1TO` by `MASTER_SKU_REMAP`

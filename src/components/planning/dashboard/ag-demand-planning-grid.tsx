@@ -114,6 +114,7 @@ import {
 } from "@/lib/planning/column-filter";
 import { conditionalFormatForCell } from "@/lib/planning/conditional-formatting";
 import { containerCellData, readFormatSource } from "./conditional-format-values";
+import { containerCbmTotals } from "./container-cbm-totals";
 import { FormulaBar, type FormulaBarHandle } from "./formula-bar";
 import { collectFormulaCellReferences, displayFormulaAddresses, resolveFormulaAddresses, shiftFormulaRows } from "@/lib/planning/formula-addresses";
 import { formulaBaseValue, isFormulaBaseField } from "@/lib/planning/custom-formula-fields";
@@ -5066,11 +5067,19 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
     return { left, right };
   }, [conCandidates, conHiddenRuns, onHideColumn, pushViewHistory]);
 
+  // CBM is the container's load, so it is summed over every loaded SKU and
+  // does not move with the filters. The other totals follow the visible rows.
+  const containerCbmTotalsAllRows = useMemo(
+    () => containerCbmTotals(data.rows, containers.map((container) => container.name), qtyOverrides, cbmOverrides),
+    [cbmOverrides, containers, data.rows, qtyOverrides],
+  );
+
   const containerColumnTotals = useMemo(() => {
     const totals = new Map<string, ContainerColumnTotals>();
     for (const container of containers) {
       const containerTotals: ContainerColumnTotals = {
-        ccbm: 0,
+        // Plus what the container holds in categories this view does not load.
+        ccbm: (containerCbmTotalsAllRows.get(container.name) ?? 0) + (container.other_category_cbm ?? 0),
         inb_qty: 0,
         remaining: 0,
         mistake: 0,
@@ -5083,9 +5092,6 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
         const raw = row.containers?.[container.name];
         const override = qtyOverrides.get(key);
         const derived = chainMap.get(row.sku)?.get(container.name);
-        const conQty = override !== undefined ? override.inbound_qty ?? 0 : raw?.inbound_qty ?? 0;
-        const cbmUnit = override?.cbm_unit ?? raw?.cbm_unit ?? row.cbm_per_unit ?? 0;
-        containerTotals.ccbm! += conQty * cbmUnit;
         // What the cells show: for Floor Mat, new production under Con. Qty and
         // the remaining stock used here under Rem. Qty.
         containerTotals.inb_qty! += conQtyShown(row, conQtyParts(raw, override));
@@ -5102,7 +5108,7 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
       totals.set(container.name, containerTotals);
     }
     return totals;
-  }, [chainMap, containers, qtyOverrides, visibleRows]);
+  }, [chainMap, containerCbmTotalsAllRows, containers, qtyOverrides, visibleRows]);
 
   const inventoryColumnTotals = useMemo(() => {
     const totals = new Map<string, number>();

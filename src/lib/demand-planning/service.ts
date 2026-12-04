@@ -164,7 +164,7 @@ export const DemandPlanningService = {
     const dateKey = todayStr === todayDefault ? undefined : todayStr;
     // Distinct payload type and namespace, still under planning:dashboard:* so
     // all existing container writes and Sync invalidate this cache as well.
-    const variant = "containers-only-v1:" + encodeURIComponent(JSON.stringify(parseSalesWindowWeightsParam(query.salesWeightsParam)));
+    const variant = "containers-only-v2:" + encodeURIComponent(JSON.stringify(parseSalesWindowWeightsParam(query.salesWeightsParam)));
     const cached = await getPlanningDashboardCache<DemandPlanningContainerDetails>(
       query.mode, true, dateKey, query.includeDrafts, categoryCacheKey(query.categoryCodes), true, variant,
     );
@@ -178,8 +178,11 @@ export const DemandPlanningService = {
         rawContainers: true,
       }),
     ]);
-    const categories = await DemandPlanningRepository.getContainerCategories(headers.map(row => row.id));
-    const { containers, crossMap } = mapContainerDetails(headers, categories, cross, todayStr);
+    const [categories, otherCbm] = await Promise.all([
+      DemandPlanningRepository.getContainerCategories(headers.map(row => row.id)),
+      DemandPlanningRepository.getOtherCategoryCbm(query.categoryCodes),
+    ]);
+    const { containers, crossMap } = mapContainerDetails(headers, categories, cross, todayStr, otherCbm);
     const data: DemandPlanningContainerDetails = {
       containers,
       rows: Array.from(crossMap, ([sku, entries]) => ({ sku, containers: Object.fromEntries(entries) })),
@@ -231,11 +234,12 @@ export const DemandPlanningService = {
     ]);
 
     const containerIds = containersResult.map((r) => r.id);
-    const [categoriesResult, crossResult] = await Promise.all([
+    const [categoriesResult, crossResult, otherCbmResult] = await Promise.all([
       DemandPlanningRepository.getContainerCategories(containerIds),
       query.includeContainers
         ? DemandPlanningRepository.getCrossData({ ...filters, rawContainers: query.rawContainers })
         : Promise.resolve([]),
+      DemandPlanningRepository.getOtherCategoryCbm(query.categoryCodes),
     ]);
 
     const availStockMap = new Map<string, { remaining: number; mistake: number }>();
@@ -376,7 +380,7 @@ export const DemandPlanningService = {
 
     // ── Assemble response ──────────────────────────────────────────────
 
-    const { containers, crossMap } = mapContainerDetails(containersResult, categoriesResult, crossResult, todayStr);
+    const { containers, crossMap } = mapContainerDetails(containersResult, categoriesResult, crossResult, todayStr, otherCbmResult);
 
     // Stock the same way: current fc_stats columns, or the inventory history's
     // SKU total (plus current transit) when asOf != today.

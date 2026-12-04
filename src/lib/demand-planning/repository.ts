@@ -33,6 +33,11 @@ export interface ContainerHeaderRow {
   status: string;
 }
 
+export interface ContainerOtherCbmRow {
+  container_id: number;
+  other_cbm: number;
+}
+
 export interface ContainerCategoryRow {
   container_id: number;
   category_code: string;
@@ -413,6 +418,30 @@ export const DemandPlanningRepository = {
         AND p.category_code IS NOT NULL
       GROUP BY ci.container_id, p.category_code
     `, [containerIds]);
+    return result.rows;
+  },
+
+  // What each container holds outside the categories the view is scoped to:
+  // the CBM total above a container column is the container's whole load, on
+  // every category view (planning team, 2026-12-04). The grid sums its own
+  // rows and adds this. The scope is the exact complement of getStatsRows',
+  // Active SKUs only, so an Inactive SKU stays out of the total as it stays
+  // off the grid. With no category scope every SKU is a row already.
+  async getOtherCategoryCbm(categoryCodes: DashboardFilters["categoryCodes"]): Promise<ContainerOtherCbmRow[]> {
+    if (!categoryCodes?.length) return [];
+    const result = await primary().query<ContainerOtherCbmRow>(`
+      SELECT
+        s.container_id::int AS container_id,
+        SUM(s.qty * COALESCE(s.cbm_unit, p.cbm_per_unit, 0))::float8 AS other_cbm
+      FROM shipcore.fc_container_items s
+      JOIN shipcore.fc_containers c ON c.id = s.container_id
+      JOIN shipcore.fc_products p ON p.master_sku = s.master_sku
+      WHERE c.status != 'complete'
+        AND s.qty > 0
+        AND ${ACTIVE_PRODUCT_ONLY}
+        AND NOT COALESCE(${productCategoryWhere(categoryCodes)}, false)
+      GROUP BY s.container_id
+    `, categoryParamsFor(categoryCodes));
     return result.rows;
   },
 

@@ -29,6 +29,9 @@ export interface ContainerMeta {
   status?: string;
   /** Categories of the SKUs on board. The API scopes container visibility by the container's saved product types. */
   categories?: string[];
+  /** CBM this container holds in Active SKUs of categories the view is not
+   *  scoped to, so the CBM total can be the whole container on every view. */
+  other_category_cbm?: number;
 }
 
 export interface ContainerRowData {

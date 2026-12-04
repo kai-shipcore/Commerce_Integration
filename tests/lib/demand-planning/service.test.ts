@@ -8,6 +8,7 @@ const repositoryMock = {
   getLastSync: vi.fn(),
   getSalesSyncedAt: vi.fn(),
   getContainerCategories: vi.fn(),
+  getOtherCategoryCbm: vi.fn(),
   getCrossData: vi.fn(),
   getVelocitySnapshot: vi.fn(),
   getInventorySnapshotAsOf: vi.fn(),
@@ -72,6 +73,7 @@ const { DemandPlanningService } = await import("@/lib/demand-planning/service");
 beforeEach(() => {
   vi.clearAllMocks();
   repositoryMock.getContainerHeaders.mockResolvedValue([]);
+  repositoryMock.getOtherCategoryCbm.mockResolvedValue([]);
   repositoryMock.getStatsRows.mockResolvedValue([]);
   repositoryMock.getSalesReferenceColorRules.mockResolvedValue([]);
   repositoryMock.getAvailableStockTotals.mockResolvedValue([]);
@@ -121,6 +123,7 @@ describe("lightweight container details", () => {
       { id: 3, name: "No date", eta: null, cbm_cap: 60, status: "packing_received" },
     ]);
     repositoryMock.getContainerCategories.mockResolvedValue([{ container_id: 1, category_code: "SC" }]);
+    repositoryMock.getOtherCategoryCbm.mockResolvedValue([{ container_id: 1, other_cbm: 4.5 }]);
     const first = {
       sku: stats.sku, container_name: "A", item_id: 1, cbm_unit: 0.125,
       inbound_qty: 12, allocated_remaining_qty: null, avail_qty: 12, cbm: 1.5,
@@ -143,6 +146,9 @@ describe("lightweight container details", () => {
     expect(old.data.rows.map(row => ({ sku: row.sku, containers: bySku.get(row.sku) ?? {} })))
       .toEqual(old.data.rows.map(({ sku, containers }) => ({ sku, containers })));
     expect(result.data.containers.map(row => row.name)).toEqual(["Base", "A", "Z", "No date"]);
+    // What a container holds outside the view's categories rides on its header.
+    expect(result.data.containers.map(row => row.other_category_cbm)).toEqual([undefined, 4.5, 0, 0]);
+    expect(repositoryMock.getOtherCategoryCbm).toHaveBeenCalledWith(query.categoryCodes);
     expect(bySku.get(stats.sku)?.A).toMatchObject({ inbound_qty: 0, item_id: 2, allocated_remaining_qty: 3, cbm: 0 });
     expect(bySku.get(stats.sku)?.Z.allocated_remaining_qty).toBe(0);
     expect(repositoryMock.getStatsRows).not.toHaveBeenCalled();
@@ -152,14 +158,14 @@ describe("lightweight container details", () => {
     expect(repositoryMock.getCrossData).toHaveBeenCalledWith(expect.objectContaining({
       rawContainers: true, categoryCodes: query.categoryCodes, mode: query.mode,
     }));
-    expect(setCacheMock.mock.calls[0][7]).toMatch(/^containers-only-v1:/);
+    expect(setCacheMock.mock.calls[0][7]).toMatch(/^containers-only-v2:/);
   });
 
   it("uses its own typed cache without any repository reads", async () => {
     const data = { containers: [], rows: [] };
     getCacheMock.mockResolvedValue({ success: true, data });
     expect(await DemandPlanningService.getContainerDetails(baseQuery)).toEqual({ data, cacheStatus: "HIT" });
-    expect(getCacheMock.mock.calls[0][6]).toMatch(/^containers-only-v1:/);
+    expect(getCacheMock.mock.calls[0][6]).toMatch(/^containers-only-v2:/);
     expect(repositoryMock.getCrossData).not.toHaveBeenCalled();
     expect(repositoryMock.getStatsRows).not.toHaveBeenCalled();
   });

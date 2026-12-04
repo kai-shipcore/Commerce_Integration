@@ -125,6 +125,8 @@ type InlineEditDraft = {
 type SkuMasterLookup = {
   masterSku: string;
   cbmPerUnit: number;
+  /** SKU Master's status: "active" or "inactive". */
+  status?: string;
 };
 
 type StockSourceType = "remaining" | "mistake";
@@ -832,6 +834,24 @@ export function ContainerPlanningPage() {
     }
   }
 
+  // An Inactive SKU can still be put in a container, but it is not on the
+  // Demand Planning grid, so its quantity and CBM count nowhere there. Say so
+  // when one is added (planning team, 2026-12-04). A warning, not a block. The
+  // toast id keeps the lookup on leaving the SKU field and the one on Save
+  // from stacking two for the same SKU.
+  function warnIfInactive(found: SkuMasterLookup[]) {
+    const inactive = [...new Set(found.filter((item) => item.status === "inactive").map((item) => item.masterSku))];
+    if (inactive.length === 0) return;
+    const list = inactive.length > 10 ? `${inactive.slice(0, 10).join(", ")} +${inactive.length - 10}` : inactive.join(", ");
+    toast.warning(
+      pick(
+        `SKU Master에서 Inactive 상태인 SKU입니다: ${list}. 컨테이너에 추가되지만 Demand Planning에는 표시되지 않습니다.`,
+        `Inactive in SKU Master: ${list}. It is added to the container, but it does not show on Demand Planning.`,
+      ),
+      { id: `inactive-sku:${inactive.join(",")}`, duration: 10000 },
+    );
+  }
+
   async function updateSkuMasterCbm(masterSku: string, cbm: number): Promise<string | null> {
     if (!can("sku-master", "edit")) {
       return pick("이 작업을 수행할 권한이 없습니다.", "You don't have permission to perform this action.");
@@ -884,6 +904,7 @@ export function ContainerPlanningPage() {
     setSkuInput(found.masterSku);
     setCbmInput(found.cbmPerUnit ? String(found.cbmPerUnit) : "");
     setFormError(null);
+    warnIfInactive([found]);
   }
 
   async function updateCreateSkuCbm() {
@@ -933,6 +954,7 @@ export function ContainerPlanningPage() {
       return;
     }
 
+    warnIfInactive([found]);
     const memo = memoInput.trim();
     setDraftItems((items) => {
       const existing = items.find((item) => item.sku === found.masterSku);
@@ -1714,6 +1736,8 @@ export function ContainerPlanningPage() {
         return;
       }
 
+      if (found.masterSku !== originalSku) warnIfInactive([found]);
+
       const updatedContainer = container
         ? {
             ...container,
@@ -1832,6 +1856,7 @@ export function ContainerPlanningPage() {
       sku: found.masterSku,
       cbm: found.cbmPerUnit ? String(found.cbmPerUnit) : "",
     });
+    warnIfInactive([found]);
   }
 
   async function updateInlineSkuCbm(containerId: string) {
@@ -1861,6 +1886,7 @@ export function ContainerPlanningPage() {
       sku: found.masterSku,
       cbm: found.cbmPerUnit ? String(found.cbmPerUnit) : "",
     });
+    if (found.masterSku !== originalSku) warnIfInactive([found]);
   }
 
   async function updateInlineEditCbm(containerId: string, originalSku: string) {
@@ -1923,6 +1949,7 @@ export function ContainerPlanningPage() {
 
     const updatedContainer = getMergedContainer(container, [{ sku: found.masterSku, qty, cbm, skuMemo: draft.skuMemo || undefined }]);
     if (!(await persistContainer(updatedContainer))) return;
+    warnIfInactive([found]);
 
     cancelInlineSkuAdd(containerId);
   }
@@ -1973,12 +2000,14 @@ export function ContainerPlanningPage() {
       })
       .filter((item) => Boolean(item.sku) && item.sku !== "TOTAL" && item.qty > 0);
 
+    const inactiveFound: SkuMasterLookup[] = [];
     const importedItems = await Promise.all(
       parsedItems.map(async (item) => {
         const found = await lookupSkuMaster(item.sku);
         if (!found) return null;
         const cbm = item.cbm > 0 ? item.cbm : found.cbmPerUnit;
         if (cbm <= 0) return null;
+        if (found.status === "inactive") inactiveFound.push(found);
         const result: ContainerItem = { sku: found.masterSku, qty: item.qty, cbm };
         if (item.memo) result.skuMemo = item.memo;
         return result;
@@ -1999,6 +2028,7 @@ export function ContainerPlanningPage() {
       return null;
     }
 
+    warnIfInactive(inactiveFound);
     return validImportedItems;
   }
 

@@ -419,7 +419,8 @@ export function DemandPlanningGrid({
   const containerCbmTotals = useMemo(() => {
     const totals = new Map<string, number>();
     for (const c of CONS) {
-      let total = 0;
+      // The whole container: its rows here plus what it holds in other categories.
+      let total = c.other_category_cbm ?? 0;
       for (const r of ROWS) {
         const cd = r.containers?.[c.name];
         if (cd?.cbm) total += cd.cbm as number;
