@@ -18,6 +18,7 @@ import {
   getPlanningAnchor,
   clampColumnWidth,
   columnAppliesToCategories,
+  categoryCodeForRow,
   conSubColumnAppliesToCategories,
   daysTo,
   isResizableColumnId,
@@ -36,10 +37,12 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { computeContainerChain, type ChainDerived } from "@/lib/planning/chain-calc";
 import type { SeasonalFactors } from "@/lib/planning/seasonal-factors";
 import type { SalesWindowWeights } from "@/lib/planning/sales-window-weights";
-import type { ConditionalFormatRule } from "@/lib/planning/conditional-formatting";
+import { conditionalFormatForCell, type ConditionalFormatRule, type ConditionalFormatStyle } from "@/lib/planning/conditional-formatting";
+import { containerCellData, readFormatSource } from "./conditional-format-values";
 import type { ScenarioOverlay } from "@/features/planning/scenarios";
 import type {
   CategoryFilter,
+  ContainerMeta,
   ColumnGroupKey,
   DemandPlanningData,
   DemandRow,
@@ -333,6 +336,20 @@ function FullTextCell({
   );
 }
 
+function conditionalCss(style: ConditionalFormatStyle | null): React.CSSProperties | undefined {
+  if (!style) return undefined;
+  return {
+    ...(style.fillColor && { background: style.fillColor }),
+    ...(style.textColor && { color: style.textColor }),
+    ...(style.fontSize && { fontSize: style.fontSize }),
+    ...(style.bold !== undefined && { fontWeight: style.bold ? 700 : 400 }),
+    ...(style.italic !== undefined && { fontStyle: style.italic ? "italic" : "normal" }),
+    ...(style.underline !== undefined || style.strikethrough !== undefined
+      ? { textDecoration: [style.underline && "underline", style.strikethrough && "line-through"].filter(Boolean).join(" ") || "none" }
+      : {}),
+  };
+}
+
 function cellStyle(col: ColDef): React.CSSProperties {
   return {
     minWidth: col.w,
@@ -357,6 +374,7 @@ function cellStyle(col: ColDef): React.CSSProperties {
 
 export function DemandPlanningGrid({
   data,
+  conditionalFormatRules = [],
   categoryFilter,
   salesStatusFilter,
   floorMatTypeFilter,
@@ -1040,6 +1058,15 @@ export function DemandPlanningGrid({
                   ...(rowTotalOverrides.has(r.sku) ? { ...r, ...rowTotalOverrides.get(r.sku) } : r),
                   ...(cbmOverrides.has(r.sku) ? { cbm_per_unit: cbmOverrides.get(r.sku) } : {}),
                 };
+                const dataForContainer = (container: ContainerMeta) => containerCellData(
+                  displayRow, container, qtyOverrides.get(`${r.sku}::${container.name}`),
+                  containerChainMap.get(r.sku)?.get(container.name),
+                );
+                const readSource = (source: string) => readFormatSource(source, displayRow, idx, CONS, dataForContainer);
+                const formatForCell = (columnId: string, value: CellContent) => conditionalCss(conditionalFormatForCell(
+                  conditionalFormatRules, `${r.sku}::${columnId}`, columnId, value, readSource,
+                  () => !r.pinned && categoryCodeForRow(r) === "CC",
+                ));
                 return (
                   <tr
                     key={r.sku}
@@ -1059,6 +1086,7 @@ export function DemandPlanningGrid({
                       const tdFrozen = colIdx <= freezeIdx;
                       const tdIsEnd  = colIdx === freezeIdx;
                       const isCbm = col.id === "cbm";
+                      const cellValue = col.val(displayRow, idx, u);
                       const isCbmEditing = isCbm && cbmEditingSku === r.sku;
                       const isCbmSaving  = isCbm && cbmSavingSku  === r.sku;
                       const fullTextValue = expandableTextValue(col.id, displayRow);
@@ -1111,6 +1139,7 @@ export function DemandPlanningGrid({
                             ...(tdFrozen ? { position: "sticky" as const, left: leftOffsets[colIdx], zIndex: 35 } : {}),
                             ...(isCbm && !isCbmEditing ? { cursor: "pointer", borderBottom: "1px dashed #90B8E0", color: "#1A4FC0" } : {}),
                             ...(isCbmSaving ? { color: undefined } : {}),
+                            ...(!isCbmEditing && formatForCell(col.id, cellValue)),
                             ...(isCbmEditing ? { padding: 0 } : {}),
                           }}
                         >
@@ -1141,26 +1170,21 @@ export function DemandPlanningGrid({
                               {renderCell(col.val(displayRow, idx, u))}
                             </FullTextCell>
                           ) : (
-                            renderCell(col.val(displayRow, idx, u))
+                            renderCell(cellValue)
                           )}
                         </td>
                       );
                     })}
                     {showCon && CONS.map((c, ci) => {
-                      const rawCd = (r.containers && r.containers[c.name]) || {
-                        item_id: null, cbm_unit: null,
-                        inbound_qty: null, open_orders: 0, avail_qty: null, est_sales: 0,
-                        backorder: 0, carryover: null, eta: c.eta, inv_life: null,
-                        est_sod: null, plan_sod: null, cbm: 0,
-                      };
+                      const rawCd = r.containers?.[c.name];
                       const eKey = `${r.sku}::${c.name}` as EditingKey;
                       const override = qtyOverrides.get(eKey);
-                      const chainData = containerChainMap.get(r.sku)?.get(c.name);
-                      const cd = { ...rawCd, ...(override ?? {}), ...(chainData ?? {}) };
+                      const cd = dataForContainer(c);
                       const isBaseline = c.status === "baseline";
                       const isDraft = !isBaseline && !!c.status && c.status !== "shipped" && c.status !== "packing_received";
                       const isLast = ci === CONS.length - 1;
                       return visSubCols.map((sc, si) => {
+                        const cellValue = sc.val(cd, c, displayRow);
                         const isLastSub = si === visSubCols.length - 1;
                         const baseBg = isBaseline ? "#E8F5E0" : isDraft ? "#F2F1EC" : (TINT_COLORS[sc.tint] || "#fff");
                         const isQtyCol = sc.id === "inb_qty";
@@ -1176,7 +1200,7 @@ export function DemandPlanningGrid({
                           if (saveStarted) return;
                           saveStarted = true;
                           const newQty = val.trim() === "" ? 0 : parseInt(val, 10);
-                          console.log("[commitSave]", { sku: r.sku, container: c.name, container_id: c.container_id, val, newQty, inbound_qty: cd.inbound_qty, item_id: rawCd.item_id ?? override?.item_id });
+                          console.log("[commitSave]", { sku: r.sku, container: c.name, container_id: c.container_id, val, newQty, inbound_qty: cd.inbound_qty, item_id: rawCd?.item_id ?? override?.item_id });
                           setEditingKey(null);
                           if (isNaN(newQty) || newQty === cd.inbound_qty) {
                             console.log("[commitSave] skipped â€” no change or invalid value");
@@ -1184,7 +1208,7 @@ export function DemandPlanningGrid({
                           }
                           // When an override exists, its item_id takes precedence â€”
                           // after a DELETE the override has item_id=undefined even though rawCd still has the old id.
-                          const effectiveItemId = override !== undefined ? override.item_id : rawCd.item_id;
+                          const effectiveItemId = override !== undefined ? override.item_id : rawCd?.item_id;
                           if (!effectiveItemId && newQty === 0) return;
                           setSavingKey(eKey);
                           try {
@@ -1232,7 +1256,7 @@ export function DemandPlanningGrid({
                                   container_id: c.container_id,
                                   master_sku: r.sku,
                                   qty: newQty,
-                                  cbm_unit: rawCd.cbm_unit ?? (r.cbm > 0 ? r.cbm : null) ?? r.cbm_per_unit ?? 0,
+                                  cbm_unit: rawCd?.cbm_unit ?? (r.cbm > 0 ? r.cbm : null) ?? r.cbm_per_unit ?? 0,
                                 }),
                               });
                               json = await res.json() as typeof json;
@@ -1309,6 +1333,7 @@ export function DemandPlanningGrid({
                               overflow: isEditing ? "visible" : undefined,
                               position: isEditing ? "relative" : undefined,
                               zIndex: isEditing ? 30 : undefined,
+                              ...(!isEditing && formatForCell(`${c.name}::${sc.id}`, cellValue)),
                             }}
                           >
                             {isEditing ? (
@@ -1347,7 +1372,7 @@ export function DemandPlanningGrid({
                             ) : isSaving ? (
                               <span style={{ color: "#9A9790", fontStyle: "italic" }}>â€¦</span>
                             ) : (
-                              renderCell(sc.val(cd, c, displayRow))
+                              renderCell(cellValue)
                             )}
                           </td>
                         );

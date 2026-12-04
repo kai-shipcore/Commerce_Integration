@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Plus, Trash2, X } from "lucide-react";
 import { PlanningColorPalettePopover } from "./planning-color-palette";
 import { useI18n } from "@/lib/i18n/i18n-provider";
+import { ALL_CONTAINER_CBM, CAR_COVER_CBM_RULE } from "@/lib/planning/conditional-formatting";
 import type {
   ConditionalFormatOperator,
   ConditionalFormatRange,
@@ -32,6 +33,8 @@ const OPERATORS: Array<{ value: ConditionalFormatOperator; ko: string; en: strin
 ];
 
 const needsValue = (operator: ConditionalFormatOperator) => operator !== "isEmpty" && operator !== "isNotEmpty";
+const fieldLabel = { display: "block", fontSize: 12, color: "#475569", marginBottom: 6 };
+const fieldSelect = { width: "100%", padding: "9px 10px", border: "1px solid #CBD5E1", borderRadius: 5, background: "#fff", marginBottom: 12 };
 
 function sameRange(left: ConditionalFormatRange, right: ConditionalFormatRange): boolean {
   if (left.kind !== right.kind) return false;
@@ -71,6 +74,7 @@ export function patchConditionalFormatStyle(
 }
 
 export function conditionalRangeLabel(range: ConditionalFormatRange, pick: (ko: string, en: string) => string): string {
+  if (sameRange(range, ALL_CONTAINER_CBM)) return pick("모든 컨테이너의 CBM", "CBM for all containers");
   if (range.kind === "columns") {
     const visible = range.columnIds.slice(0, 2).join(", ");
     return range.columnIds.length > 2
@@ -95,6 +99,7 @@ export function ConditionalFormattingPanel({
   open,
   rules: savedRules,
   currentRange,
+  sourceColumns,
   defaultFillColor,
   onChange,
   onPreview,
@@ -103,6 +108,7 @@ export function ConditionalFormattingPanel({
   open: boolean;
   rules: ConditionalFormatRule[];
   currentRange: ConditionalFormatRange | null;
+  sourceColumns: { id: string; label: string }[];
   /** The selection's current background. Shown behind the preview while a
    *  rule has no fill of its own; never written into the rule. */
   defaultFillColor: string;
@@ -137,14 +143,23 @@ export function ConditionalFormattingPanel({
   const updateStyle = (id: string, patch: Partial<ConditionalFormatStyle>) => {
     setRules((current) => current.map((rule) => rule.id === id ? { ...rule, style: patchConditionalFormatStyle(rule.style, patch) } : rule));
   };
+  const changeRange = (id: string, target: string) => {
+    if (target === "cbm") {
+      if (draftRuleId === id) setDraftRuleId(null);
+      updateRule(id, { range: ALL_CONTAINER_CBM });
+    } else if (currentRange) {
+      // Commit the previous draft's live selection before tracking another.
+      setRules(previewRules.map((rule) => rule.id === id ? { ...rule, range: currentRange } : rule));
+      setDraftRuleId(id);
+    }
+  };
   const addRule = () => {
-    if (!currentRange) return;
-    const nextRule = newConditionalFormatRule(currentRange);
+    const nextRule = newConditionalFormatRule(currentRange ?? ALL_CONTAINER_CBM);
     setRules((current) => [
-      ...current.map((rule) => rule.id === draftRuleId ? { ...rule, range: currentRange } : rule),
+      ...current.map((rule) => rule.id === draftRuleId && currentRange ? { ...rule, range: currentRange } : rule),
       nextRule,
     ]);
-    setDraftRuleId(nextRule.id);
+    setDraftRuleId(currentRange ? nextRule.id : null);
   };
   const saveAndClose = () => {
     onChange(previewRules);
@@ -154,7 +169,7 @@ export function ConditionalFormattingPanel({
   return (
     <aside style={{ position: "fixed", zIndex: 120, top: 0, right: 0, width: "min(410px, 100vw)", height: "100vh", background: "#fff", boxShadow: "-8px 0 24px rgba(15,23,42,.18)", display: "flex", flexDirection: "column" }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "18px 20px", borderBottom: "1px solid #E2E8F0" }}>
-        <strong style={{ fontSize: 18, color: "#0F172A" }}>{pick("조건부 서식 규칙", "Conditioning formatting rules")}</strong>
+        <strong style={{ fontSize: 18, color: "#0F172A" }}>{pick("조건부 서식 규칙", "Conditional formatting rules")}</strong>
         <button type="button" onClick={onClose} aria-label={pick("닫기", "Close")} style={{ border: 0, background: "transparent", cursor: "pointer", padding: 4 }}><X size={20} /></button>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr", borderBottom: "1px solid #E2E8F0" }}>
@@ -166,21 +181,34 @@ export function ConditionalFormattingPanel({
             {pick("셀 또는 전체 컬럼을 선택한 뒤 규칙을 추가하세요.", "Select cells or full columns, then add a rule.")}
           </div>
         )}
-        {rules.map((rule, index) => (
+        {previewRules.map((rule, index) => (
           <section key={rule.id} style={{ border: "1px solid #CBD5E1", borderRadius: 8, padding: 14, marginBottom: 14, background: "#F8FAFC" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-              <strong style={{ fontSize: 13 }}>{pick(`규칙 ${index + 1}`, `Rule ${index + 1}`)}</strong>
-              <button type="button" onClick={() => setRules((current) => current.filter((item) => item.id !== rule.id))} aria-label={pick("규칙 삭제", "Delete rule")} style={{ border: 0, background: "transparent", color: "#64748B", cursor: "pointer" }}><Trash2 size={17} /></button>
+              <strong style={{ fontSize: 13 }}>{rule.id === CAR_COVER_CBM_RULE.id ? pick("카커버 SKU", "Car Cover SKUs") : pick(`규칙 ${index + 1}`, `Rule ${index + 1}`)}</strong>
+              {rule.id === CAR_COVER_CBM_RULE.id
+                ? <label style={{ fontSize: 12 }}><input type="checkbox" checked={rule.enabled} onChange={(e) => updateRule(rule.id, { enabled: e.target.checked })} /> {pick("사용", "Enabled")}</label>
+                : <button type="button" onClick={() => setRules((current) => current.filter((item) => item.id !== rule.id))} aria-label={pick("규칙 삭제", "Delete rule")} style={{ border: 0, background: "transparent", color: "#64748B", cursor: "pointer" }}><Trash2 size={17} /></button>}
             </div>
-            <label style={{ display: "block", fontSize: 12, color: "#475569", marginBottom: 6 }}>{pick("적용 범위", "Apply to range")}</label>
-            <div style={{ padding: "9px 10px", border: "1px solid #CBD5E1", borderRadius: 5, background: "#fff", fontSize: 12, marginBottom: 14 }}>{conditionalRangeLabel(rule.id === draftRuleId && currentRange ? currentRange : rule.range, pick)}</div>
-            <label style={{ display: "block", fontSize: 12, color: "#475569", marginBottom: 6 }}>{pick("다음 조건일 때 셀 서식 지정", "Format cells if...")}</label>
-            <select value={rule.operator} onChange={(event) => updateRule(rule.id, { operator: event.target.value as ConditionalFormatOperator })} style={{ width: "100%", padding: "9px 10px", border: "1px solid #CBD5E1", borderRadius: 5, background: "#fff", marginBottom: 8 }}>
+            <label htmlFor={`range-${rule.id}`} style={fieldLabel}>{pick("적용 범위", "Apply to range")}</label>
+            <select id={`range-${rule.id}`} style={fieldSelect} value={sameRange(rule.range, ALL_CONTAINER_CBM) ? "cbm" : "selection"} onChange={(event) => changeRange(rule.id, event.target.value)}>
+              <option value="selection" disabled={!currentRange}>{sameRange(rule.range, ALL_CONTAINER_CBM)
+                ? currentRange ? conditionalRangeLabel(currentRange, pick) : pick("현재 선택 영역", "Current selection")
+                : conditionalRangeLabel(rule.range, pick)}</option>
+              <option value="cbm">{conditionalRangeLabel(ALL_CONTAINER_CBM, pick)}</option>
+            </select>
+            <label htmlFor={`source-${rule.id}`} style={fieldLabel}>{pick("조건 기준 열", "Column to check")}</label>
+            <select id={`source-${rule.id}`} style={fieldSelect} value={rule.sourceColumnId ?? ""} onChange={(event) => updateRule(rule.id, { sourceColumnId: event.target.value || undefined })}>
+              <option value="">{pick("서식을 적용할 셀", "Cell being formatted")}</option>
+              {rule.sourceColumnId && !sourceColumns.some((column) => column.id === rule.sourceColumnId) && <option value={rule.sourceColumnId}>{rule.sourceColumnId}</option>}
+              {sourceColumns.map((column) => <option key={column.id} value={column.id}>{column.label}</option>)}
+            </select>
+            <label htmlFor={`condition-${rule.id}`} style={fieldLabel}>{pick("다음 조건일 때 셀 서식 지정", "Format cells if...")}</label>
+            <select id={`condition-${rule.id}`} value={rule.operator} onChange={(event) => updateRule(rule.id, { operator: event.target.value as ConditionalFormatOperator })} style={fieldSelect}>
               {OPERATORS.map((operator) => <option key={operator.value} value={operator.value}>{pick(operator.ko, operator.en)}</option>)}
             </select>
             {needsValue(rule.operator) && (
               <div style={{ display: "flex", gap: 7, marginBottom: 14 }}>
-                <input type={rule.operator.startsWith("date") ? "date" : "text"} value={rule.value ?? ""} placeholder={rule.operator === "customFormula" ? '=TRIM(LOWER(AZ4))="n"' : pick("값 또는 텍스트", "Value or text")} onChange={(event) => updateRule(rule.id, { value: event.target.value })} style={{ width: rule.operator === "between" ? "50%" : "100%", padding: "9px 10px", border: "1px solid #CBD5E1", borderRadius: 5 }} />
+                <input type={rule.operator.startsWith("date") ? "date" : "text"} value={rule.value ?? ""} placeholder={rule.operator === "customFormula" ? '=TRIM(LOWER(VALUE))="n"' : pick("값 또는 텍스트", "Value or text")} onChange={(event) => updateRule(rule.id, { value: event.target.value })} style={{ width: rule.operator === "between" ? "50%" : "100%", padding: "9px 10px", border: "1px solid #CBD5E1", borderRadius: 5 }} />
                 {rule.operator === "between" && <input value={rule.value2 ?? ""} placeholder={pick("최댓값", "Maximum value")} onChange={(event) => updateRule(rule.id, { value2: event.target.value })} style={{ width: "50%", padding: "9px 10px", border: "1px solid #CBD5E1", borderRadius: 5 }} />}
               </div>
             )}
@@ -215,7 +243,7 @@ export function ConditionalFormattingPanel({
         ))}
       </div>
       <div style={{ padding: 16, borderTop: "1px solid #E2E8F0", display: "flex", gap: 8 }}>
-        <button type="button" disabled={!currentRange} onClick={addRule} style={{ flex: 1, padding: 10, border: "1px solid #15803D", borderRadius: 6, color: currentRange ? "#15803D" : "#94A3B8", background: "#fff", cursor: currentRange ? "pointer" : "default", fontWeight: 700 }}><Plus size={16} style={{ display: "inline", verticalAlign: "-3px", marginRight: 5 }} />{pick("현재 선택에 새 규칙 추가", "Add rule for current selection")}</button>
+        <button type="button" onClick={addRule} style={{ flex: 1, padding: 10, border: "1px solid #15803D", borderRadius: 6, color: "#15803D", background: "#fff", cursor: "pointer", fontWeight: 700 }}><Plus size={16} style={{ display: "inline", verticalAlign: "-3px", marginRight: 5 }} />{pick("규칙 추가", "Add rule")}</button>
         <button type="button" onClick={saveAndClose} style={{ padding: "10px 20px", border: 0, borderRadius: 6, background: "#15803D", color: "#fff", cursor: "pointer", fontWeight: 700 }}>{pick("완료", "Done")}</button>
       </div>
     </aside>

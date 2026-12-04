@@ -12,6 +12,7 @@ import {
   type ColDef as AgColDef,
   type ColGroupDef,
   type CellClickedEvent,
+  type CellClassParams,
   type CellMouseDownEvent,
   type CellMouseOverEvent,
   type ColumnResizedEvent,
@@ -112,6 +113,7 @@ import {
   type ColumnFilter, type ConditionFilter, type DistinctColor, type DistinctValue,
 } from "@/lib/planning/column-filter";
 import { conditionalFormatForCell } from "@/lib/planning/conditional-formatting";
+import { containerCellData, readFormatSource } from "./conditional-format-values";
 import { FormulaBar, type FormulaBarHandle } from "./formula-bar";
 import { collectFormulaCellReferences, displayFormulaAddresses, resolveFormulaAddresses, shiftFormulaRows } from "@/lib/planning/formula-addresses";
 import { formulaBaseValue, isFormulaBaseField } from "@/lib/planning/custom-formula-fields";
@@ -7824,6 +7826,24 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
   const columnDefs = useMemo<Array<AgColDef<DemandRow> | ColGroupDef<DemandRow>>>(() => {
     const pinnedBaseColumnIdSet = new Set(pinnedBaseColumnLayout.ids);
 
+    const dataForContainer = (row: DemandRow, container: ContainerMeta) => containerCellData(
+      row, container, qtyOverridesRef.current.get(`${row.sku}::${container.name}`),
+      row.pinned ? undefined : chainMapRef.current.get(row.sku)?.get(container.name),
+    );
+    const formatForCell = (params: CellClassParams<DemandRow>, key: string, columnId: string) => {
+      const row = params.data;
+      if (!row) return null;
+      return conditionalFormatForCell(conditionalFormatRulesRef.current, key, columnId, params.value, (source) => {
+        if (isFormulaId(source)) {
+          if (!formulaConfig.some((column) => column.id === source && column.enabled)) return undefined;
+          const result = formulaEvaluator.evaluate(row.sku, source);
+          return result.error ?? result.value;
+        }
+        if (source === "cbm") return row.cbm_per_unit ? row.cbm_per_unit.toFixed(6) : "";
+        return readFormatSource(source, row, params.node.rowIndex ?? 0, data.containers, (container) => dataForContainer(row, container));
+      }, () => !row.pinned && categoryCodeForRow(row) === "CC");
+    };
+
     const buildRealBaseColDef = (column: (typeof baseCandidates)[number]): AgColDef<DemandRow> => {
       const shouldPin = pinnedBaseColumnIdSet.has(column.id);
       const isWrappingColumn = (WRAPPING_ROW_COLUMN_IDS as readonly string[]).includes(column.id);
@@ -7963,7 +7983,7 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
           "planning-status-cell": () => column.id === "status",
           "planning-conditional-format": (params) => {
             const key = cellColorKey(params.data?.sku, column.id);
-            return conditionalFormatForCell(conditionalFormatRulesRef.current, key, column.id, params.value) !== null;
+            return formatForCell(params, key, column.id) !== null;
           },
           "planning-user-text-color": (params) => {
             const key = cellColorKey(params.data?.sku, column.id);
@@ -7983,7 +8003,7 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
           const selected = selectedCellsRef.current.has(key);
           const fullColumnSelected = selectedFullColumnIdsRef.current.has(column.id);
           const textFormat = { ...(columnTextFormatsRef.current[column.id]?.cell ?? {}), ...(cellTextFormatsRef.current[key] ?? {}) };
-          const conditionalFormat = conditionalFormatForCell(conditionalFormatRulesRef.current, key, column.id, params.value);
+          const conditionalFormat = formatForCell(params, key, column.id);
           const conditionalDecoration = conditionalFormat
             ? [conditionalFormat.underline ? "underline" : "", conditionalFormat.strikethrough ? "line-through" : ""].filter(Boolean).join(" ")
             : undefined;
@@ -8202,13 +8222,7 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
           width: columnWidths[`${container.name}::${column.id}`] ?? containerColumnWidth(column),
           valueGetter: (params) => {
             if (!params.data) return "";
-            const key = `${params.data.sku}::${container.name}`;
-            const raw = params.data.containers?.[container.name] ?? {
-              item_id: null, cbm_unit: null, inbound_qty: null, open_orders: 0, avail_qty: null,
-              allocated_remaining_qty: null, est_sales: 0, backorder: 0, carryover: null, eta: container.eta,
-              inv_life: null, est_sod: null, plan_sod: null, cbm: 0,
-            };
-            const value = { ...raw, ...(qtyOverridesRef.current.get(key) ?? {}), ...(params.data.pinned ? {} : (chainMapRef.current.get(params.data.sku)?.get(container.name) ?? {})) };
+            const value = dataForContainer(params.data, container);
             return column.val(value, container, params.data);
           },
           comparator: column.id === "life" || column.id === "inb_qty" || column.id === "avail" || column.id === "est" || column.id === "cbo" || column.id === "carry" || column.id === "remaining"
@@ -8252,7 +8266,7 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
             "planning-conditional-format": (params) => {
               const columnId = `${container.name}::${column.id}`;
               const key = cellColorKey(params.data?.sku, columnId);
-              return conditionalFormatForCell(conditionalFormatRulesRef.current, key, columnId, params.value) !== null;
+              return formatForCell(params, key, columnId) !== null;
             },
             "planning-user-text-color": (params) => {
               const columnId = `${container.name}::${column.id}`;
@@ -8286,7 +8300,7 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
               ...(columnTextFormatsRef.current[physicalColumnId]?.cell ?? {}),
               ...(cellTextFormatsRef.current[key] ?? {}),
             };
-            const conditionalFormat = conditionalFormatForCell(conditionalFormatRulesRef.current, key, columnId, params.value);
+            const conditionalFormat = formatForCell(params, key, columnId);
             const conditionalDecoration = conditionalFormat
               ? [conditionalFormat.underline ? "underline" : "", conditionalFormat.strikethrough ? "line-through" : ""].filter(Boolean).join(" ")
               : undefined;
@@ -8437,12 +8451,12 @@ autoFilling3: autoFillingContainers3.has(container.name),
       }
     }
     return groups;
-  }, [formulaPanelOpen, formulaConfig, formulaEditingEnabled, formulaEvaluator, displayAddresses, onFormulaConfigChange, pushViewHistory, baseCandidates, baseRestoreMarkers, buildContainerSaveSummary, canCreatePlanning, canEditPlanning, canEditSkuNotes, cellColors, chainMap, columnColors, columnFilters, columnHeaderNames, columnVis, columnWidths, conCandidates, conRestoreMarkers, containerColumnTotals, containers, groupVis, handleColumnHeaderSelectFast, handleFullColumnSelectFast, handleQtyEditRequest, hiddenBases, hiddenContainerColumns, inventoryColumnTotals, onColumnHeaderRename, onHideColumn, onSkuCellNoteChange, onToggleContainerColumns, performCopy, pick, pinnedBaseColumnLayout, qtyOverrides, salesWindowWeights, saveCbm, saveMemo, saveQty, saveTotalAvgCurrent, saveWorkNote, selectSingleGridCell, selectedRowResizeTargets, shouldPreserveContextSelection, skuCellNotes, subscribeSelection, updateEta]);
+  }, [data.containers, formulaPanelOpen, formulaConfig, formulaEditingEnabled, formulaEvaluator, displayAddresses, onFormulaConfigChange, pushViewHistory, baseCandidates, baseRestoreMarkers, buildContainerSaveSummary, canCreatePlanning, canEditPlanning, canEditSkuNotes, cellColors, chainMap, columnColors, columnFilters, columnHeaderNames, columnVis, columnWidths, conCandidates, conRestoreMarkers, containerColumnTotals, containers, groupVis, handleColumnHeaderSelectFast, handleFullColumnSelectFast, handleQtyEditRequest, hiddenBases, hiddenContainerColumns, inventoryColumnTotals, onColumnHeaderRename, onHideColumn, onSkuCellNoteChange, onToggleContainerColumns, performCopy, pick, pinnedBaseColumnLayout, qtyOverrides, salesWindowWeights, saveCbm, saveMemo, saveQty, saveTotalAvgCurrent, saveWorkNote, selectSingleGridCell, selectedRowResizeTargets, shouldPreserveContextSelection, skuCellNotes, subscribeSelection, updateEta]);
 
   useEffect(() => {
     conditionalFormatRulesRef.current = conditionalFormatRules;
     gridRef.current?.api?.refreshCells({ force: true });
-  }, [conditionalFormatRules]);
+  }, [conditionalFormatRules, data.rows, formulaConfig, skuWorkNotes, skuWorkNotes2, skuWorkNotes3]);
 
   useEffect(() => {
     const api = gridRef.current?.api;

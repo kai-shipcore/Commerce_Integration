@@ -149,7 +149,8 @@ import { usePermissions } from "@/lib/hooks/use-permissions";
 import {
   CONDITIONAL_FORMAT_RULES_STORAGE_KEY,
   loadSavedConditionalFormatRules,
-  normalizeConditionalFormatRules,
+  restoreConditionalFormatRules,
+  CAR_COVER_CBM_RULE,
   type ConditionalFormatRange,
   type ConditionalFormatRule,
 } from "@/lib/planning/conditional-formatting";
@@ -1181,7 +1182,7 @@ export function DemandPlanningDashboard({ gridMode = "native" }: { gridMode?: "n
   const [cellColors, setCellColors] = useState<CellColorSettings>({});
   const [columnTextFormats, setColumnTextFormats] = useState<ColumnTextFormatSettings>({});
   const [cellTextFormats, setCellTextFormats] = useState<CellTextFormatSettings>({});
-  const [conditionalFormatRules, setConditionalFormatRules] = useState<ConditionalFormatRule[]>([]);
+  const [conditionalFormatRules, setConditionalFormatRules] = useState<ConditionalFormatRule[]>([CAR_COVER_CBM_RULE]);
   const [formulaConfig, setFormulaConfig] = useState<FormulaConfig>(() => normalizeFormulaConfig(null));
   const pendingLiveFormulas = useRef<FormulaConfig | null>(null);
   const liveFormulaSaveQueue = useRef(Promise.resolve());
@@ -1644,7 +1645,7 @@ export function DemandPlanningDashboard({ gridMode = "native" }: { gridMode?: "n
     }
 
     if (!patchOnly || CONDITIONAL_FORMAT_RULES_STORAGE_KEY in d) {
-      const conditionalRules = normalizeConditionalFormatRules(d[CONDITIONAL_FORMAT_RULES_STORAGE_KEY]);
+      const conditionalRules = restoreConditionalFormatRules(d[CONDITIONAL_FORMAT_RULES_STORAGE_KEY]);
       if (conditionalRules.length > 0) {
         mirrorSet(CONDITIONAL_FORMAT_RULES_STORAGE_KEY, JSON.stringify(conditionalRules));
       } else {
@@ -4565,11 +4566,11 @@ export function DemandPlanningDashboard({ gridMode = "native" }: { gridMode?: "n
           />
           <button
             type="button"
-            title={conditionalFormatRange ? pick("선택 영역에 조건부 서식 설정", "Set conditioning formatting for the selection") : pick("먼저 셀 또는 전체 컬럼을 선택하세요", "Select cells or full columns first")}
+            title={pick("조건부 서식 규칙 편집", "Edit conditional formatting rules")}
             onClick={() => setIsConditionalFormattingOpen(true)}
             style={{ height: 30, display: "inline-flex", alignItems: "center", gap: 6, padding: "0 10px", border: "1px solid #CBD5E1", borderRadius: 5, background: isConditionalFormattingOpen ? "#EFF6FF" : "#fff", color: "#334155", cursor: "pointer", fontSize: 11, fontWeight: 650, flexShrink: 0, whiteSpace: "nowrap" }}
           >
-            <WandSparkles size={15} /> {pick("조건부 서식", "Conditioning formatting")}
+            <WandSparkles size={15} /> {pick("조건부 서식", "Conditional formatting")}
           </button>
           </>
         )}
@@ -5005,6 +5006,15 @@ export function DemandPlanningDashboard({ gridMode = "native" }: { gridMode?: "n
         open={isConditionalFormattingOpen}
         rules={conditionalFormatRules}
         currentRange={conditionalFormatRange}
+        sourceColumns={[
+          ...columnVisibilityItems.filter((column) => column.kind !== "container").map((column) => ({
+            id: column.id, label: columnHeaderNames[column.id] ?? column.label,
+          })),
+          ...gridData.containers.flatMap((container) => CON_SUBCOLS.map((column) => ({
+            id: `${container.name}::${column.id}`,
+            label: `${container.name} / ${columnHeaderNames[`con:${column.id}`] ?? column.label.replace(/\n/g, " ")}`,
+          }))),
+        ]}
         defaultFillColor={conditionalFormatDefaultFillColor}
         onChange={handleConditionalFormatRulesChange}
         onPreview={setConditionalFormatPreviewRules}

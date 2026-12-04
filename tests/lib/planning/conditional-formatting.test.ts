@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  CAR_COVER_CBM_RULE,
   conditionalCellText,
   conditionalFormatForCell,
   matchesConditionalFormatRule,
   normalizeConditionalFormatRules,
+  restoreConditionalFormatRules,
   type ConditionalFormatRule,
 } from "@/lib/planning/conditional-formatting";
 
@@ -17,6 +19,31 @@ const rule = (operator: ConditionalFormatRule["operator"], value?: string): Cond
 });
 
 describe("conditional formatting rules", () => {
+  it("uses the same SKU's carton quantity for every container CBM, including empty cells", () => {
+    const rules = restoreConditionalFormatRules([]);
+    const format = (col: string, value: unknown, qty: number, carCover = true) =>
+      conditionalFormatForCell(rules, `sku::${col}`, col, value, (source) => source === "qty_ctn" ? qty : undefined, () => carCover);
+    expect(format("122-CA::ccbm", 0.63, 2)).toEqual(CAR_COVER_CBM_RULE.style);
+    expect(format("new container::ccbm", "", 2)).toEqual(CAR_COVER_CBM_RULE.style);
+    expect(format("122-CA::ccbm", 2, 3)).toBeNull();
+    expect(format("122-CA::ccbm", 0, 2, false)).toBeNull();
+    expect(format("122-CA::inb_qty", 2, 2)).toBeNull();
+    expect(format("cbm", 2, 2)).toBeNull();
+  });
+
+  it("preserves source columns, disabled defaults and the priority of personal rules after saving", () => {
+    const personal = { ...rule("customFormula", "=VALUE=2"), sourceColumnId: "first::inb_qty", range: CAR_COVER_CBM_RULE.range };
+    const loaded = restoreConditionalFormatRules([personal]);
+    expect(conditionalFormatForCell(loaded, "sku::new::ccbm", "new::ccbm", "", () => 2, () => true)).toEqual(personal.style);
+    const disabled = restoreConditionalFormatRules(JSON.parse(JSON.stringify([{ ...loaded[0], enabled: false }, personal])));
+    expect(disabled).toHaveLength(2);
+    expect(disabled[0].enabled).toBe(false);
+    expect(disabled[1].sourceColumnId).toBe("first::inb_qty");
+    const blank = { ...personal, operator: "isEmpty" as const };
+    expect(conditionalFormatForCell([blank], "sku::new::ccbm", "new::ccbm", 8, () => undefined)).toBeNull();
+    expect(conditionalFormatForCell([blank], "sku::new::ccbm", "new::ccbm", 8, () => "")).toEqual(personal.style);
+  });
+
   it("extracts visible text from rendered cell HTML", () => {
     expect(conditionalCellText({ html: "<strong>1,200</strong>&nbsp;units" })).toBe("1,200 units");
   });

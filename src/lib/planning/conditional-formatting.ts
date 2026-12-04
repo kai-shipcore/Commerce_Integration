@@ -24,12 +24,25 @@ export interface ConditionalFormatStyle {
 export interface ConditionalFormatRule {
   id: string;
   range: ConditionalFormatRange;
+  /** Omitted for rules that compare the formatted cell itself. */
+  sourceColumnId?: string;
   operator: ConditionalFormatOperator;
   value?: string;
   value2?: string;
   style: ConditionalFormatStyle;
   enabled: boolean;
 }
+
+export const ALL_CONTAINER_CBM: ConditionalFormatRange = { kind: "columns", columnIds: ["con:ccbm"] };
+export const CAR_COVER_CBM_RULE: ConditionalFormatRule = {
+  id: "default-car-cover-carton-cbm",
+  range: ALL_CONTAINER_CBM,
+  sourceColumnId: "qty_ctn",
+  operator: "equal",
+  value: "2",
+  style: { fillColor: "#F4CCCC" },
+  enabled: true,
+};
 
 const OPERATORS = new Set<ConditionalFormatOperator>([
   "greaterThan", "greaterThanOrEqual", "lessThan", "lessThanOrEqual", "equal", "notEqual", "between",
@@ -167,16 +180,28 @@ function isRuleInRange(rule: ConditionalFormatRule, cellKey: string, columnId: s
     entries = new Set(rule.range.kind === "cells" ? rule.range.cellKeys : rule.range.columnIds);
     RANGE_ENTRY_CACHE.set(rule.range, entries);
   }
-  return entries.has(rule.range.kind === "cells" ? cellKey : columnId);
+  if (rule.range.kind === "cells") return entries.has(cellKey);
+  return entries.has(columnId) || (columnId.endsWith("::ccbm") && entries.has("con:ccbm"));
 }
 
 export function conditionalFormatForCell(
   rules: ConditionalFormatRule[], cellKey: string, columnId: string, value: unknown,
+  readSource?: (columnId: string) => unknown,
+  isCarCover?: () => boolean,
 ): ConditionalFormatStyle | null {
   let result: ConditionalFormatStyle | null = null;
   for (const rule of rules) {
-    if (isRuleInRange(rule, cellKey, columnId) && matchesConditionalFormatRule(rule, value)) {
-      result = { ...(result ?? {}), ...rule.style };
+    if (!rule.enabled || !isRuleInRange(rule, cellKey, columnId)) continue;
+    const builtin = rule.id === CAR_COVER_CBM_RULE.id;
+    if (builtin && !isCarCover?.()) continue;
+    const source = rule.sourceColumnId;
+    const useSource = source && source !== columnId;
+    const input = useSource ? readSource?.(source) : value;
+    // A removed source column must not satisfy an "is empty" rule.
+    if (useSource && input === undefined) continue;
+    if (matchesConditionalFormatRule(rule, input)) {
+      const previous: ConditionalFormatStyle = result ?? {};
+      result = builtin ? { ...rule.style, ...previous } : { ...previous, ...rule.style };
     }
   }
   return result;
@@ -228,17 +253,27 @@ export function normalizeConditionalFormatRules(value: unknown): ConditionalForm
       value2: typeof raw.value2 === "string" ? raw.value2.slice(0, 500) : undefined,
       style,
       enabled: raw.enabled !== false,
+      ...(typeof raw.sourceColumnId === "string" && raw.sourceColumnId ? { sourceColumnId: raw.sourceColumnId } : {}),
     });
   }
   return rules;
 }
 
+/** Existing preference sets predate the built-in rule. Keep it first so
+ * personal rules can override it, and preserve an explicitly disabled rule. */
+export function restoreConditionalFormatRules(value: unknown): ConditionalFormatRule[] {
+  if (!Array.isArray(value)) return [CAR_COVER_CBM_RULE];
+  const builtin = value.find((rule) => rule?.id === CAR_COVER_CBM_RULE.id);
+  const personal = value.filter((rule) => rule?.id !== CAR_COVER_CBM_RULE.id);
+  return [normalizeConditionalFormatRules([builtin])[0] ?? CAR_COVER_CBM_RULE, ...normalizeConditionalFormatRules(personal)];
+}
+
 export function loadSavedConditionalFormatRules(): ConditionalFormatRule[] {
-  if (typeof window === "undefined") return [];
+  if (typeof window === "undefined") return [CAR_COVER_CBM_RULE];
   try {
-    return normalizeConditionalFormatRules(JSON.parse(window.localStorage.getItem(CONDITIONAL_FORMAT_RULES_STORAGE_KEY) ?? "[]"));
+    return restoreConditionalFormatRules(JSON.parse(window.localStorage.getItem(CONDITIONAL_FORMAT_RULES_STORAGE_KEY) ?? "[]"));
   } catch {
     window.localStorage.removeItem(CONDITIONAL_FORMAT_RULES_STORAGE_KEY);
-    return [];
+    return [CAR_COVER_CBM_RULE];
   }
 }
