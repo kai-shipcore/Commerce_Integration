@@ -131,9 +131,12 @@ describe("the planning logic reads both formats alike", () => {
     expect(isCarCover03Sku("CC-CN-03-D-GR-1TO")).toBe(true);
     expect(isCarCover03Sku("CA-CC-03-CN-D-GR-1TO")).toBe(true);
     expect(isCarCover03Sku("CA-CC-15-CN-B-BKLG-STR")).toBe(false);
-    // A car cover with nothing available sells nothing until stock arrives.
-    expect(sheetContainerEstimatedSales("CC-CN-15-B-BKLG-STR", 10, 2, 1, 0, 0)).toBe(0);
-    expect(sheetContainerEstimatedSales("CA-CC-15-CN-B-BKLG-STR", 10, 2, 1, 0, 0)).toBe(0);
+    // Fabric 15 projects its sales with nothing available, in both formats.
+    expect(sheetContainerEstimatedSales("CC-CN-15-B-BKLG-STR", 10, 2, 1, 0, 0)).toBe(20);
+    expect(sheetContainerEstimatedSales("CA-CC-15-CN-B-BKLG-STR", 10, 2, 1, 0, 0)).toBe(20);
+    // Fabric 03 keeps its cap: nothing in stock, nothing sold.
+    expect(sheetContainerEstimatedSales("CC-CN-03-D-GR-1TO", 10, 2, 1, 0, 0)).toBe(0);
+    expect(sheetContainerEstimatedSales("CA-CC-03-CN-D-GR-1TO", 10, 2, 1, 0, 0)).toBe(0);
   });
 
   it("rolls a discontinued line and colour onto the final SKU in both formats", () => {

@@ -1,4 +1,4 @@
-import { isCarCoverSku } from "./sku-format";
+import { carCoverSegments, isCarCoverSku } from "./sku-format";
 import type { SeasonalFactors } from "./seasonal-factors";
 import { DEFAULT_SALES_WINDOW_WEIGHTS, type SalesWindowWeights } from "./sales-window-weights";
 
@@ -143,8 +143,25 @@ export function sheetBaselineBackorderQty(
   return isCarCover03Sku(sku) ? 0 : baselineBackorderQty(availableQty, total30d, recordedBackorder);
 }
 
+/** A Fabric 15 (Pongee) car cover, in either SKU format. */
+export function isCarCover15Sku(sku: string): boolean {
+  const segments = carCoverSegments(sku);
+  return segments !== null && segments.parts[segments.fabric] === "15";
+}
+
 /**
- * Mirrors the sheet's Est. Sales formula for each container interval.
+ * Mirrors the sheet's Est. Sales formula for each container interval:
+ *
+ *   Car Cover Fabric 03   the projection, capped at the stock before this
+ *                         container's own quantity
+ *   Car Cover Fabric 15   days × daily average × seasonal factor, with or
+ *                         without stock (planning team, 2026-12-03)
+ *   any other car cover   0 while nothing is available, else the projection
+ *   everything else       the projection (SWC included)
+ *
+ * Fabric 15 used to fall under the zero-stock rule too. A sold-out SKU then
+ * projected no sales, so it built no Back Order and the next container's
+ * automatic order had nothing to add for it.
  *
  * The result is a whole number. The chain used to carry it as a decimal and
  * round Avail Qty, Est. Sales and Carry over independently at display time,
@@ -165,7 +182,8 @@ export function sheetContainerEstimatedSales(
   if (isCarCover03Sku(sku)) {
     return Math.round(Math.min(projectedSales, Math.max(availableQty - inboundQty, 0)));
   }
-  return isCarCoverSku(sku) && availableQty === 0 ? 0 : Math.round(projectedSales);
+  if (isCarCoverSku(sku) && !isCarCover15Sku(sku) && availableQty === 0) return 0;
+  return Math.round(projectedSales);
 }
 
 /**

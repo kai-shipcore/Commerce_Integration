@@ -38,7 +38,23 @@ describe("Google Sheet sales formulas", () => {
   it("caps Car Cover -03- estimated sales at stock before the inbound quantity", () => {
     expect(sheetContainerEstimatedSales("CC-CN-03-P-GR-1TO", 10, 2, 1, 15, 5)).toBe(10);
     expect(sheetContainerEstimatedSales("CC-CN-03-P-GR-1TO", 10, 2, 1, 30, 5)).toBe(20);
-    expect(sheetContainerEstimatedSales("CC-CN-15-P-GR-1TO", 10, 2, 1, 0, 0)).toBe(0);
+    // The cap holds with nothing in stock: no stock, no estimated sales.
+    expect(sheetContainerEstimatedSales("CC-CN-03-P-GR-1TO", 10, 2, 1, 0, 0)).toBe(0);
+  });
+
+  it("projects Fabric 15 and SWC sales with or without stock", () => {
+    // days × daily average × seasonal factor, whatever is available.
+    expect(sheetContainerEstimatedSales("CC-CN-15-P-GR-1TO", 10, 2, 1, 0, 0)).toBe(20);
+    expect(sheetContainerEstimatedSales("CC-CN-15-P-GR-1TO", 10, 2, 1.5, -8, 0)).toBe(30);
+    expect(sheetContainerEstimatedSales("CA-SWC-05-38-BKBK", 10, 2, 1, 0, 0)).toBe(20);
+    expect(sheetContainerEstimatedSales("CA-SW-13-AG-38-BK-1TO", 10, 2, 1, 0, 0)).toBe(20);
+    // A sold-out Fabric 15 SKU now builds a Back Order for the next container.
+    expect(sheetContainerBackorderQty("CC-CN-15-P-GR-1TO", 100, 20, 0)).toBe(20);
+  });
+
+  it("keeps the zero-stock rule for a car cover of any other fabric", () => {
+    expect(sheetContainerEstimatedSales("CC-CN-07-P-GR-1TO", 10, 2, 1, 0, 0)).toBe(0);
+    expect(sheetContainerEstimatedSales("CC-CN-07-P-GR-1TO", 10, 2, 1, 5, 5)).toBe(20);
   });
 
   it("returns a whole number so Avail − Est. Sales = Carry over holds on screen", () => {

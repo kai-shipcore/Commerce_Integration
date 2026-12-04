@@ -252,6 +252,23 @@ that `refreshStats` stores. Every other category still adds East and FBA.
   next to Floor Mat they show, for that category's rows.
 - `E FBM 30D`, `FBA 30D` and `total_30d` are unchanged: they have no floor, so they are 0.
 
+### Est. Sales: Fabric 03 is capped at stock, Fabric 15 sells with or without it
+
+A container's Est. Sales (`sheetContainerEstimatedSales` in
+`src/lib/planning/forecast-calculations.ts`) is days since the previous container × T.Avg
+current × seasonal factor, the planning team's sheet formula (2026-12-03):
+
+- **Car Cover Fabric 03** keeps its cap: the lower of that projection and the stock before
+  this container's own quantity. Its Back Order is always 0.
+- **Car Cover Fabric 15 and everything else** (SWC, SC, FM) is the projection, in stock or not.
+- **Fabric 15 used to read 0 with nothing available.** A sold-out SKU then built no Back
+  Order, and the next container's automatic order had nothing to add for it. The rule
+  still stands for a car cover of any other fabric, as in the sheet; there are none today.
+- **Automatic orders add the previous container's Back Order** (`calcOrderQty`,
+  `targetOrderQty`), so a sold-out Fabric 15 SKU now gets a larger quantity. Intended.
+- The chain is computed in three places (`computeContainerChain`, the grid's own copy in
+  `ag-demand-planning-grid.tsx`, and `getDashboardData`); all three call this one function.
+
 ### A sold-out Fixed Size SKU keeps the sales it had before
 
 `fc_products.fixed_size` (the `Fixed Size` column on SKU Master, O or blank; planning team,
