@@ -27,7 +27,8 @@ export interface ContainerMeta {
   eta: string;
   cbm_cap: number;
   status?: string;
-  categories?: string[];  // category_code values present in this container, e.g. ['SC','CC']
+  /** Categories of the SKUs on board. The API scopes container visibility by the container's saved product types. */
+  categories?: string[];
 }
 
 export interface ContainerRowData {

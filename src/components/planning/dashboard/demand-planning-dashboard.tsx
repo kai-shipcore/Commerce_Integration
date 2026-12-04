@@ -756,19 +756,6 @@ function categoryCodeForRow(row: DemandRow): "SC" | "CC" | "FM" | "AC" | "SWC" {
   return "AC";
 }
 
-function containerMatchesCategory(container: ContainerMeta, categoryFilter: CategoryFilter[]) {
-  if (container.status === "baseline") return true;
-  const checkedBaseCategories = BASE_CATEGORY_ORDER.filter((c) => categoryFilter.includes(c));
-  // SWC has no container concept — if nothing category-shaped is checked, don't filter containers at all.
-  if (!checkedBaseCategories.length) return true;
-  if (!container.categories?.length) {
-    if (container.name.endsWith("-FLOOR")) return checkedBaseCategories.includes("fm");
-    if (container.name.endsWith("-SEAT")) return checkedBaseCategories.includes("sc");
-    return true;
-  }
-  return checkedBaseCategories.some((c) => container.categories!.includes(c.toUpperCase()));
-}
-
 function compareContainersByEtaAndName(a: ContainerMeta, b: ContainerMeta) {
   const aTime = a.eta ? new Date(a.eta).getTime() : Number.POSITIVE_INFINITY;
   const bTime = b.eta ? new Date(b.eta).getTime() : Number.POSITIVE_INFINITY;
@@ -1160,6 +1147,7 @@ export function DemandPlanningDashboard({ gridMode = "native" }: { gridMode?: "n
   const [hiddenContainers, setHiddenContainers] = useState<Set<string>>(new Set());
   const [hiddenBases, setHiddenBases] = useState<Set<string>>(new Set());
   const [hiddenContainerColumns, setHiddenContainerColumns] = useState<Set<string>>(new Set());
+  const [containerNameSearch, setContainerNameSearch] = useState("");
   const [openContainerStatusGroups, setOpenContainerStatusGroups] = useState<Record<string, boolean>>({
     packing_received: true,
     shipped: true,
@@ -3086,6 +3074,7 @@ export function DemandPlanningDashboard({ gridMode = "native" }: { gridMode?: "n
     setIsColumnSettingsOpen(open);
     setOpenSkuFilterKey(null);
     if (open) {
+      setContainerNameSearch("");
       setColumnSettingsDraft({
         columnVis: { ...columnVis },
         compactMode,
@@ -4332,7 +4321,7 @@ export function DemandPlanningDashboard({ gridMode = "native" }: { gridMode?: "n
                       if (!containerOrderIndex.has(containerName)) containerOrderIndex.set(containerName, index);
                     });
                     const allContainers = containersWithEtaOverrides
-                      .filter((c) => c.status !== "baseline" && containerMatchesCategory(c, categoryFilter))
+                      .filter((c) => c.status !== "baseline")
                       .map((container, fallbackIndex) => ({ container, fallbackIndex }))
                       .sort((a, b) => {
                         const rankA = containerOrderIndex.get(a.container.name) ?? effectiveColumnOrder.length + a.fallbackIndex;
@@ -4348,7 +4337,11 @@ export function DemandPlanningDashboard({ gridMode = "native" }: { gridMode?: "n
                       { status: "draft",            label: pick("초안", "Draft"),   color: "#EF4444", accentColor: "#EF4444" },
                     ];
                     const statusMetadata = new Map(STATUS_GROUPS.map((group) => [group.status, group]));
-                    const orderedContainerStatusRuns = allContainers.reduce<Array<{
+                    const query = containerNameSearch.trim().toLowerCase();
+                    const matchingContainers = query ? allContainers.filter(({ name }) =>
+                      name.toLowerCase().includes(query) || columnHeaderNames[`container:${name}`]?.toLowerCase().includes(query)
+                    ) : allContainers;
+                    const orderedContainerStatusRuns = matchingContainers.reduce<Array<{
                       key: string;
                       status: string;
                       containers: typeof allContainers;
@@ -4400,6 +4393,17 @@ export function DemandPlanningDashboard({ gridMode = "native" }: { gridMode?: "n
                             )}
                           </div>
                         </div>
+                        <div className="relative mb-2">
+                          <Search size={13} aria-hidden="true" className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-slate-500" />
+                          <input
+                            type="search"
+                            aria-label={pick("컨테이너 이름 검색", "Search container names")}
+                            placeholder={pick("컨테이너 이름 검색", "Search container names")}
+                            value={containerNameSearch}
+                            onChange={(event) => setContainerNameSearch(event.target.value)}
+                            className="h-8 w-full rounded border border-slate-300 bg-white pl-7 pr-2 text-xs text-slate-800 placeholder:text-slate-500 focus-visible:outline-2 focus-visible:outline-blue-600"
+                          />
+                        </div>
                         {/* Base container toggles */}
                         <div style={{ display: "flex", flexDirection: "column", gap: 2, marginBottom: 8 }}>
                           {[
@@ -4427,11 +4431,16 @@ export function DemandPlanningDashboard({ gridMode = "native" }: { gridMode?: "n
                         </div>
                         <div style={{ borderTop: "1px solid #E2E8F0", marginBottom: 8 }} />
                         <div style={{ display: "flex", flexDirection: "column", gap: 6, paddingRight: 2 }}>
+                          {query && orderedContainerStatusRuns.length === 0 && (
+                            <p role="status" className="px-1 text-xs text-slate-500">
+                              {pick("일치하는 컨테이너가 없습니다.", "No matching containers.")}
+                            </p>
+                          )}
                           {orderedContainerStatusRuns.map(({ key, status, containers: group }) => {
                             const { label, color, accentColor } = statusMetadata.get(status)!;
                             const allVisible  = group.every((c) => !draftHiddenContainers.has(c.name));
                             const someVisible = group.some((c)  => !draftHiddenContainers.has(c.name));
-                            const isOpen = openContainerStatusGroups[status] !== false;
+                            const isOpen = Boolean(query) || openContainerStatusGroups[status] !== false;
                             const toggleGroup = () => setColumnSettingsDraft((current) => {
                               if (!current) return current;
                               const next = new Set(current.hiddenContainers);
@@ -4445,13 +4454,14 @@ export function DemandPlanningDashboard({ gridMode = "native" }: { gridMode?: "n
                                 <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "3px 5px", borderRadius: 4, marginBottom: 2 }}>
                                   <button
                                     type="button"
+                                    disabled={Boolean(query)}
                                     aria-label={isOpen ? `Collapse ${label}` : `Expand ${label}`}
                                     aria-expanded={isOpen}
                                     onClick={() => setOpenContainerStatusGroups((previous) => ({
                                       ...previous,
                                       [status]: !isOpen,
                                     }))}
-                                    style={{ width: 18, height: 18, border: "none", background: "transparent", cursor: "pointer", color: "#64748B", fontSize: 10, padding: 0, lineHeight: "18px", flexShrink: 0 }}
+                                    style={{ width: 18, height: 18, border: "none", background: "transparent", visibility: query ? "hidden" : "visible", cursor: "pointer", color: "#64748B", fontSize: 10, padding: 0, lineHeight: "18px", flexShrink: 0 }}
                                   >
                                     {isOpen ? "▼" : "▶"}
                                   </button>

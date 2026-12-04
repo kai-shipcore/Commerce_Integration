@@ -4531,19 +4531,7 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
       .map((container) => container.container_id !== undefined && etaOverrides.has(container.container_id)
         ? { ...container, eta: etaOverrides.get(container.container_id)! }
         : container)
-      .filter((container) => {
-        if (container.status === "baseline") return true;
-        if (hiddenContainers.has(container.name)) return false;
-        const checkedBase = checkedBaseCategories(categoryFilter);
-        // SWC has no container concept — if nothing category-shaped is checked, don't filter containers at all.
-        if (!checkedBase.length) return true;
-        if (!container.categories?.length) {
-          if (container.name.endsWith("-FLOOR")) return checkedBase.includes("fm");
-          if (container.name.endsWith("-SEAT")) return checkedBase.includes("sc");
-          return true;
-        }
-        return checkedBase.some((cat) => container.categories!.includes(cat.toUpperCase()));
-      });
+      .filter((container) => container.status === "baseline" || !hiddenContainers.has(container.name));
 
     const baseline = filtered.filter((container) => container.status === "baseline");
     const ordered = filtered
@@ -4554,7 +4542,7 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
         return aTime !== bTime ? aTime - bTime : a.name.localeCompare(b.name);
       });
     return [...baseline, ...ordered];
-  }, [categoryFilter, data.containers, etaOverrides, hiddenContainers]);
+  }, [data.containers, etaOverrides, hiddenContainers]);
 
   // A stored filter can name a column this view does not have: another
   // category's column, or a container that has since shipped. Those are

@@ -21,7 +21,6 @@ import {
   conSubColumnAppliesToCategories,
   daysTo,
   isResizableColumnId,
-  checkedBaseCategories,
   matchesCategorySelection,
   matchesFloorMatTypeSelection,
   matchesSalesStatusSelection,
@@ -386,21 +385,8 @@ export function DemandPlanningGrid({
       .map((c) => c.container_id !== undefined && etaOverrides.has(c.container_id)
         ? { ...c, eta: etaOverrides.get(c.container_id)! }
         : c
-      )
-      .filter((c) => {
-        if (c.status === "baseline") return true;
-        const checkedBase = checkedBaseCategories(categoryFilter);
-        // SWC has no container concept — if nothing category-shaped is checked, don't filter containers at all.
-        if (!checkedBase.length) return true;
-        if (!c.categories || c.categories.length === 0) {
-          // fallback: name-suffix heuristic for containers without category data
-          if (c.name.endsWith("-FLOOR")) return checkedBase.includes("fm");
-          if (c.name.endsWith("-SEAT"))  return checkedBase.includes("sc");
-          return checkedBase.includes("cc");
-        }
-        return checkedBase.some((cat) => c.categories!.includes(cat.toUpperCase()));
-      }),
-    [data.containers, categoryFilter, etaOverrides],
+      ),
+    [data.containers, etaOverrides],
   );
 
   const [cbmEditingSku, setCbmEditingSku] = useState<string | null>(null);
