@@ -7,22 +7,43 @@
  * target days are scaled down by the same share until the whole order fits,
  * so the container is spread across the SKUs rather than filled by whichever
  * ones come first. The previous version filled SKUs at full target in display
- * order and left everything after the capacity ran out blank. In that scaled
- * plan a need below the SKU's MOQ is skipped instead of rounded up, and any
- * capacity left is handed out by demand, highest first.
+ * order and left everything after the capacity ran out blank.
+ *
+ * In that scaled plan a need is rounded to the nearest MOQ instead of always
+ * up: at least half the MOQ orders the MOQ, less orders nothing. Any capacity
+ * left is handed out by demand, highest first.
  */
 
 export type TargetOrderCandidate = {
   key: string;
   adjDaily: number;
-  /** Already resolved (Replacing Soon applied). Non-finite or <= 0 orders nothing. */
+  /** Already resolved (Replacing Soon applied). 0 covers back orders only; non-finite or negative orders nothing. */
   targetDays: number;
   backorder: number;
+  /**
+   * Stock left when the container arrives, after the sales expected on the
+   * way. Negative when those sales outrun the stock: that shortfall is taken
+   * out of the container's quantity by the grid, so it is ordered on top.
+   */
   remainingAtArrival: number;
   moq: number;
   step: number;
   cbmUnit: number;
+  /**
+   * A need that does not come from target days (the back-orders-only sales
+   * range). It is never scaled down, and 0 orders nothing.
+   */
+  fixedNeed?: number | null;
 };
+
+/**
+ * Why a SKU gets less than its full target calls for:
+ *   capacity_covered   its stock already reaches the lowered target days
+ *   below_moq          the full need is under the MOQ, left out to save capacity
+ *   capacity_skipped   the lowered need is under half the MOQ
+ *   capacity_reduced   ordered, at the lowered target days
+ */
+export type TargetShortfallReason = "capacity_covered" | "below_moq" | "capacity_skipped" | "capacity_reduced";
 
 export type TargetOrderPlan = {
   /** Planned quantity per candidate key; 0 when the SKU gets nothing. */
@@ -31,22 +52,35 @@ export type TargetOrderPlan = {
   required: { skuCount: number; qty: number; cbm: number };
   /** Share of the target days the plan covers: 1 = full target. */
   targetScale: number;
+  /** SKUs the capacity limit left below their full quantity. */
+  shortfallByKey: Map<string, TargetShortfallReason>;
 };
 
 const EPS = 1e-9;
 
-/**
- * @param roundUpToMoq When false (a capacity-limited plan), a need below the
- *   MOQ orders nothing instead of being rounded up to it.
- */
-export function targetOrderQty(candidate: TargetOrderCandidate, scale = 1, roundUpToMoq = true): number {
-  if (!Number.isFinite(candidate.targetDays) || candidate.targetDays <= 0) return 0;
+function roundUpToOrder(need: number, candidate: TargetOrderCandidate): number {
   const step = Math.max(1, candidate.step || 1);
   const moq = Math.max(1, candidate.moq || 1);
-  const need = candidate.adjDaily * candidate.targetDays * scale + candidate.backorder - candidate.remainingAtArrival;
-  if (need <= 0) return 0;
-  if (!roundUpToMoq && need < moq) return 0;
   return Math.ceil(Math.max(need, moq) / step) * step;
+}
+
+/** Units the SKU is short of `scale` × its target days; <= 0 when it needs nothing. */
+export function targetOrderNeed(candidate: TargetOrderCandidate, scale = 1): number {
+  if (candidate.fixedNeed != null) return candidate.fixedNeed;
+  if (!Number.isFinite(candidate.targetDays) || candidate.targetDays < 0) return 0;
+  return candidate.adjDaily * candidate.targetDays * scale + candidate.backorder - candidate.remainingAtArrival;
+}
+
+/**
+ * @param roundUpToMoq When false (a capacity-limited plan), a need below half
+ *   the MOQ orders nothing instead of being rounded up to it.
+ */
+export function targetOrderQty(candidate: TargetOrderCandidate, scale = 1, roundUpToMoq = true): number {
+  const need = targetOrderNeed(candidate, scale);
+  if (need <= 0) return 0;
+  const fixed = candidate.fixedNeed != null;
+  if (!roundUpToMoq && !fixed && need < Math.max(1, candidate.moq || 1) / 2) return 0;
+  return roundUpToOrder(need, candidate);
 }
 
 /**
@@ -69,12 +103,17 @@ export function planTargetOrders(candidates: TargetOrderCandidate[], capacityCbm
   let targetScale = 1;
   if (capacityCbm != null && required.cbm > capacityCbm + EPS) {
     const capacity = Math.max(0, capacityCbm);
-    // Short on capacity, a need below the MOQ is skipped rather than rounded
-    // up. Rounding up spends the container on slow sellers that need a
-    // fraction of their MOQ (a Seat Cover container has ~1,100 SKUs selling
-    // 0.03 a day, each rounded up to 10) and leaves the fast sellers short.
-    // It also makes every empty SKU jump from 0 to its MOQ at the same
-    // scale, which collapses the scaling below to 0.
+    // Short on capacity, a need is rounded to the nearest MOQ rather than
+    // always up. Rounding every need up spends the container on slow sellers
+    // that need a fraction of their MOQ (a Seat Cover container has ~1,100
+    // SKUs selling 0.03 a day, each rounded up to 10) and leaves the fast
+    // sellers short. It also makes every empty SKU jump from 0 to its MOQ at
+    // the same scale, which collapses the scaling below to 0.
+    //
+    // Skipping every need below the MOQ, as this did before, went too far the
+    // other way: an out-of-stock SKU needing 6 of an MOQ of 9 got nothing
+    // while faster SKUs were filled well past their MOQ, although the MOQ
+    // would still have left it under its target (planning team, 2026-12-04).
     const strictAt = (scale: number) => candidates.map((candidate) => targetOrderQty(candidate, scale, false));
     let lo = 0;
     let hi = 1;
@@ -113,8 +152,8 @@ export function planTargetOrders(candidates: TargetOrderCandidate[], capacityCbm
     });
 
     // Spend what is left SKU by SKU, highest demand first: on the next step
-    // of the scale (SKUs whose need just reached their MOQ), or, when every
-    // need at or above MOQ already fits, on rounding the rest up to MOQ.
+    // of the scale (SKUs whose need just reached half their MOQ), or, when
+    // every such need already fits, on rounding the rest up to MOQ.
     const order = candidates
       .map((candidate, index) => ({ index, demand: candidate.adjDaily * Math.max(0, candidate.targetDays) }))
       .filter(({ index }) => next[index] > quantities[index])
@@ -127,9 +166,19 @@ export function planTargetOrders(candidates: TargetOrderCandidate[], capacityCbm
     }
   }
 
+  const shortfallByKey = new Map<string, TargetShortfallReason>();
+  candidates.forEach((candidate, index) => {
+    if (quantities[index] >= full[index]) return;
+    if (quantities[index] > 0) shortfallByKey.set(candidate.key, "capacity_reduced");
+    else if (targetOrderNeed(candidate, targetScale) <= 0) shortfallByKey.set(candidate.key, "capacity_covered");
+    else if (targetOrderNeed(candidate, 1) < Math.max(1, candidate.moq || 1)) shortfallByKey.set(candidate.key, "below_moq");
+    else shortfallByKey.set(candidate.key, "capacity_skipped");
+  });
+
   return {
     qtyByKey: new Map(candidates.map((candidate, index) => [candidate.key, quantities[index]])),
     required,
     targetScale,
+    shortfallByKey,
   };
 }

@@ -15,25 +15,25 @@ export type TargetTierGroup = (typeof TARGET_TIER_GROUPS)[number];
 
 /**
  * Automatic order calculations (all three auto-fill buttons) only give a
- * quantity to SKUs whose Sales Status is Original or Custom, or — for floor
- * mats — whose independent Floor Mat Type is 1+2 Set or 3rd Row. Part, SWC,
- * Hold, Discontinued, TBD and blank are
- * left for manual entry, and so are the other floor mat statuses: 1+2+3 Set,
- * and the 1st / 2nd Row components, which are ordered to complete sets rather
- * than to a target inventory life.
+ * quantity to SKUs whose Sales Status is Original or Custom. A floor mat is
+ * decided by its Floor Mat Type alone: 1+2 Set and 3rd Row are ordered,
+ * 1+2+3 Set and the 1st / 2nd Row components are not, whatever their Sales
+ * Status and whether or not the grid shows them. Part, SWC, Hold,
+ * Discontinued, TBD and blank are left for manual entry.
+ *
+ * The floor mat type used to be an extra way in, next to Original / Custom.
+ * Floor mats carry both, so a 1st Row or 1+2+3 Set SKU with Sales Status
+ * Custom was ordered as well (planning team, 2026-12-04). The components are
+ * ordered to complete sets rather than to a target inventory life.
  *
  * A 1+2 Set master's order needs no adjustment for the sets its loose
- * components make: those are already in its Total Stock (Loose Sets On Hand)
- * and in each container's Avail Qty (Loose Sets Ordered), which is what the
- * calculations read.
+ * components make from stock: those are already in its Total Stock (Loose
+ * Sets On Hand). The sets made by components arriving in the same container
+ * (Loose Sets Ordered) are taken off by the calculation itself.
  */
 export function isAutoOrderSalesStatus(row: Pick<DemandRow, "sales_status" | "floor_mat_type">): boolean {
-  return (
-    row.sales_status === "Original" ||
-    row.sales_status === "Custom" ||
-    row.floor_mat_type === "1+2 Set" ||
-    row.floor_mat_type === "3rd Row"
-  );
+  if (row.floor_mat_type) return row.floor_mat_type === "1+2 Set" || row.floor_mat_type === "3rd Row";
+  return row.sales_status === "Original" || row.sales_status === "Custom";
 }
 
 export function targetTierGroupForRow(row: Pick<DemandRow, "sku" | "category_code" | "sales_status" | "floor_mat_type">): TargetTierGroup {

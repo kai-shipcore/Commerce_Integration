@@ -228,8 +228,10 @@
     <tr><td class="label">목표일수 그룹</td><td>Seat Cover Original/Custom, Car Cover 원단 03/15, Floor Mat 1+2 Set/3rd Row 등 표시되는 그룹을 선택하여 판매량 구간과 목표일수를 따로 설정할 수 있습니다.</td></tr>
     <tr><td class="label">자동 발주 대상</td><td>기본적으로 활성 Original/Custom SKU를 계산합니다. Floor Mat는 Type이 <strong>1+2 Set</strong> 또는 <strong>3rd Row</strong>인 SKU만 자동 계산합니다. 1+2+3 Set과 1st/2nd Row는 수동입니다.</td></tr>
     <tr><td class="label">용량 제한 없음</td><td>설정한 목표일수에 필요한 전체 수량과 CBM을 그대로 계산합니다.</td></tr>
-    <tr><td class="label">컨테이너 CBM에 맞춤</td><td>앞에서부터 채우는 대신 모든 대상 SKU의 목표일수를 같은 비율로 낮춰 고르게 분배합니다. 줄인 필요량이 MOQ보다 작으면 해당 SKU는 제외하고, 남은 공간은 수요가 큰 SKU부터 배분합니다.</td></tr>
-    <tr><td class="label">미리보기</td><td>교체되는 수량, 유지되는 비대상 수량, 목표 CBM, 실제 배정 CBM과 적용 비율을 확인한 뒤 적용합니다.</td></tr>
+    <tr><td class="label">컨테이너 CBM에 맞춤</td><td>앞에서부터 채우는 대신 모든 대상 SKU의 목표일수를 같은 비율로 낮춰 고르게 분배합니다. 줄인 필요량이 MOQ의 절반 이상이면 MOQ로 발주하고 그보다 작으면 제외하며, 남은 공간은 수요가 큰 SKU부터 배분합니다. 판매량 구간마다 실제 적용된 목표일수가 표시됩니다.</td></tr>
+    <tr><td class="label">목표 0일 / 백오더만 발주</td><td>목표일수를 0으로 둔 구간은 백오더만 발주합니다(예상 판매로 쌓인 백오더 포함). 가장 낮은 구간에서 <strong>실제 백오더만 발주</strong>를 켜면 Back 열의 백오더 중 앞선 컨테이너로 채워지지 않은 수량만 발주합니다.</td></tr>
+    <tr><td class="label">입력값 저장과 플랜</td><td>입력한 구간은 사용자별로 자동 기억됩니다. <strong>현재 값을 플랜으로 저장</strong>으로 이름을 붙여 두면 나중에 다시 불러올 수 있습니다.</td></tr>
+    <tr><td class="label">미리보기</td><td>교체되는 수량, 유지되는 비대상 수량, 목표 CBM, 실제 배정 CBM과 적용 비율을 확인한 뒤 적용합니다. 목표일수에 못 미치는 SKU는 사유와 함께 표시됩니다.</td></tr>
   </table>
 
   <h3 class="sub">Replacing Soon 표시</h3>

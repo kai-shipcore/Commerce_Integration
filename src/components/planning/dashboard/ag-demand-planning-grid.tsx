@@ -100,7 +100,19 @@ import {
   getTier,
   type SkuOrderInput,
 } from "@/lib/planning/order-optimizer";
-import { planTargetOrders, type TargetOrderCandidate } from "@/lib/planning/target-order-plan";
+import { planTargetOrders, type TargetOrderCandidate, type TargetShortfallReason } from "@/lib/planning/target-order-plan";
+import {
+  MAX_TARGET_DAYS,
+  formatSalesThreshold,
+  lowestTierIndex,
+  salesTargetForAverage,
+  tierIndexForAverage,
+  type ResolvedSalesTarget,
+  type SalesTargetTier,
+  type SavedTargetPlan,
+  type TargetTierSettings,
+} from "@/lib/planning/auto-order-targets";
+import { useAutoOrderTargets } from "./use-auto-order-targets";
 import type { CellContent, ColumnFilterMenuSize, EditMenuActions, EditMenuAvailability, TextFormatSettings } from "./columns";
 import { findSheetDownBoundary } from "./sheet-navigation";
 import type { DemandPlanningGridProps, PlanningFormatHistoryChange, PlanningViewStatePatch } from "./demand-planning-grid";
@@ -266,9 +278,19 @@ type SheetClipboardPayload = {
   formulas: Array<Array<SheetClipboardFormula | null>>;
 };
 type SelectionModifiers = { toggle: boolean; range: boolean; replace?: boolean };
-type SalesTargetTier = { minSales: number; targetDays: number };
 type CapacityMode = "fit" | "unlimited";
 type TargetOrder = { row: DemandRow; qty: number; cbmUnit: number };
+/** A SKU the calculation leaves below its target, and why. */
+type TargetShortfall = {
+  sku: string;
+  reason: TargetShortfallReason | "no_cbm";
+  avgDaily: number;
+  /** NaN for a SKU in the back-orders-only range. */
+  targetDays: number;
+  /** Inventory life after the planned quantity; null when it cannot be worked out. */
+  plannedDays: number | null;
+  qty: number;
+};
 type TargetOrderPreview = {
   orders: TargetOrder[];
   /** Candidate SKUs that already hold a quantity in this container but get none from this calculation. */
@@ -291,6 +313,10 @@ type TargetOrderPreview = {
   targetScale: number;
   /** Replacing Soon SKUs among the candidates: fixed at their own target days. */
   replacingSoon: { skuCount: number; orderedSkuCount: number; qty: number; cbm: number };
+  /** SKUs in a genuine-back-orders-only sales range. */
+  backordersOnly: { skuCount: number; orderedSkuCount: number; qty: number };
+  /** SKUs left below their target, with the reason. */
+  shortfalls: TargetShortfall[];
 };
 
 function emptyTargetOrderPreview(capacityCbm = 0): TargetOrderPreview {
@@ -298,6 +324,8 @@ function emptyTargetOrderPreview(capacityCbm = 0): TargetOrderPreview {
     orders: [], clears: [], replacedSkuCount: 0, skuCount: 0, totalQty: 0, totalCbm: 0, capacityCbm, fixedCbm: 0,
     excessCbm: 0, requiredSkuCount: 0, requiredQty: 0, requiredCbm: 0, targetScale: 1,
     replacingSoon: { skuCount: 0, orderedSkuCount: 0, qty: 0, cbm: 0 },
+    backordersOnly: { skuCount: 0, orderedSkuCount: 0, qty: 0 },
+    shortfalls: [],
   };
 }
 
@@ -322,26 +350,9 @@ function workNoteSlotForColumnId(columnId: string): 1 | 2 | 3 | null {
   return null;
 }
 
-const DEFAULT_BACKFILL3_TIERS: SalesTargetTier[] = [
-  { minSales: 10, targetDays: 90 },
-  { minSales: 5, targetDays: 80 },
-  { minSales: 3, targetDays: 70 },
-  { minSales: 0, targetDays: 60 },
-];
-
 // The groups, and which rows are ordered automatically at all, live in
-// src/lib/planning/auto-order-groups.ts.
-type TargetTierSettings = Record<TargetTierGroup, SalesTargetTier[]>;
-
-const DEFAULT_TARGET_TIER_SETTINGS: TargetTierSettings = {
-  sc_original: DEFAULT_BACKFILL3_TIERS,
-  sc_custom: DEFAULT_BACKFILL3_TIERS,
-  cc_03: DEFAULT_BACKFILL3_TIERS,
-  cc_15: DEFAULT_BACKFILL3_TIERS,
-  fm_set: DEFAULT_BACKFILL3_TIERS,
-  fm_third: DEFAULT_BACKFILL3_TIERS,
-  other: DEFAULT_BACKFILL3_TIERS,
-};
+// src/lib/planning/auto-order-groups.ts; the target days by sales range in
+// src/lib/planning/auto-order-targets.ts.
 
 function targetTierGroupLabel(group: TargetTierGroup, pick: (ko: string, en: string) => string): string {
   switch (group) {
@@ -3266,33 +3277,11 @@ function HideGapRestoreMarker({ side, info }: { side: "left" | "right"; info: Hi
   );
 }
 
-/** Original index of the tier that applies to avgSales, or -1 when none does. */
-function tierIndexForAverage(avgSales: number, tiers: SalesTargetTier[]): number {
-  let bestIndex = -1;
-  tiers.forEach((tier, index) => {
-    if (!Number.isFinite(tier.minSales) || !Number.isFinite(tier.targetDays) || tier.targetDays <= 0) return;
-    if (avgSales < tier.minSales) return;
-    if (bestIndex === -1 || tier.minSales > tiers[bestIndex].minSales) bestIndex = index;
-  });
-  return bestIndex;
-}
-
 type TargetBreakdownCell = { skuCount: number; orderedSkuCount: number; qty: number; cbm: number };
 type TargetGroupBreakdown = { total: TargetBreakdownCell; tiers: TargetBreakdownCell[] };
 
 function emptyBreakdownCell(): TargetBreakdownCell {
   return { skuCount: 0, orderedSkuCount: 0, qty: 0, cbm: 0 };
-}
-
-function targetDaysForAverage(avgSales: number, tiers: SalesTargetTier[]): number {
-  const sorted = [...tiers]
-    .filter((tier) => Number.isFinite(tier.minSales) && Number.isFinite(tier.targetDays) && tier.targetDays > 0)
-    .sort((a, b) => b.minSales - a.minSales);
-  return sorted.find((tier) => avgSales >= tier.minSales)?.targetDays ?? 0;
-}
-
-function formatSalesThreshold(value: number): string {
-  return Number.isInteger(value) ? String(value) : value.toFixed(1).replace(/\.0$/, "");
 }
 
 function salesRangeLabel(
@@ -3320,6 +3309,7 @@ function validateSalesTargetTiers(
     .map((tier) => ({
       minSales: Number(tier.minSales),
       targetDays: Number(tier.targetDays),
+      backordersOnly: tier.backordersOnly === true,
     }))
     .sort((a, b) => b.minSales - a.minSales);
 
@@ -3330,8 +3320,8 @@ function validateSalesTargetTiers(
       return pick("최소 판매량은 0 이상의 숫자로 입력해주세요.", "Minimum sales must be a number greater than or equal to 0.");
     }
 
-    if (!Number.isFinite(tier.targetDays) || tier.targetDays < 1 || tier.targetDays > 365) {
-      return pick("목표일수는 1일부터 365일 사이로 입력해주세요.", "Target days must be between 1 and 365.");
+    if (!Number.isFinite(tier.targetDays) || tier.targetDays < 0 || tier.targetDays > MAX_TARGET_DAYS) {
+      return pick("목표일수는 0일부터 365일 사이로 입력해주세요.", "Target days must be between 0 and 365.");
     }
   }
 
@@ -3355,6 +3345,8 @@ function validateSalesTargetTiers(
     const higherSalesTier = normalized[index - 1];
     const lowerSalesTier = normalized[index];
 
+    // A back-orders-only range does not read its target days.
+    if (index === normalized.length - 1 && lowerSalesTier.backordersOnly) continue;
     if (lowerSalesTier.targetDays > higherSalesTier.targetDays) {
       return (
         pick(
@@ -3372,14 +3364,158 @@ function validateSalesTargetTiers(
   return null;
 }
 
+/**
+ * A number field that can be emptied and retyped. It keeps what is being
+ * typed as text and reports the number: an empty field is 0.
+ *
+ * The fields here used to push every keystroke through `Math.max(1, Number(...))`,
+ * so clearing "60" put a 1 back and typing 8 after it gave 18. The only way
+ * to change a value was to select it first.
+ */
+function DraftNumberInput({
+  value,
+  onCommit,
+  max,
+  step,
+  ...inputProps
+}: Omit<React.InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "type" | "min" | "max" | "step"> & {
+  value: number;
+  onCommit: (value: number) => void;
+  max?: number;
+  step?: number | "any";
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <input
+      {...inputProps}
+      type="number"
+      inputMode="decimal"
+      min={0}
+      max={max}
+      step={step}
+      value={draft ?? String(value)}
+      onChange={(event) => {
+        const text = event.target.value;
+        setDraft(text);
+        const parsed = text.trim() === "" ? 0 : Number(text);
+        if (Number.isFinite(parsed)) onCommit(Math.min(max ?? Number.POSITIVE_INFINITY, Math.max(0, parsed)));
+      }}
+      onBlur={(event) => {
+        setDraft(null);
+        inputProps.onBlur?.(event);
+      }}
+    />
+  );
+}
+
+/** Whole days, or one decimal under 10 (a 60-day target lowered to 4%). */
+function formatTargetDays(days: number): string {
+  return days >= 10 || Number.isInteger(days) ? String(Math.round(days)) : days.toFixed(1);
+}
+
+const SHORTFALL_REASONS: Array<TargetShortfall["reason"]> = ["capacity_reduced", "capacity_covered", "capacity_skipped", "below_moq", "no_cbm"];
+const SHORTFALL_LIST_LIMIT = 500;
+
+function shortfallReasonLabel(reason: TargetShortfall["reason"], pick: (ko: string, en: string) => string): string {
+  switch (reason) {
+    case "capacity_reduced": return pick("용량 부족 · 낮춘 목표일수로 발주", "Capacity · ordered at the lowered target days");
+    case "capacity_covered": return pick("용량 부족 · 재고가 이미 낮춘 목표일수 이상이라 제외", "Capacity · stock already reaches the lowered target days, not ordered");
+    case "capacity_skipped": return pick("용량 부족 · 낮춘 필요량이 MOQ의 절반 미만이라 제외", "Capacity · lowered need is under half the MOQ, not ordered");
+    case "below_moq": return pick("용량 부족 · 전체 필요량이 MOQ 미만이라 제외", "Capacity · full need is under the MOQ, not ordered");
+    default: return pick("CBM/개 미등록 · 계산 불가", "No CBM per unit · cannot be calculated");
+  }
+}
+
+/** The SKUs a calculation leaves below their target, grouped by the reason. */
+function ShortfallPanel({ shortfalls }: { shortfalls: TargetShortfall[] }) {
+  const { pick } = useI18n();
+  const [expanded, setExpanded] = useState(false);
+  if (shortfalls.length === 0) return null;
+  const counts = new Map<TargetShortfall["reason"], number>();
+  for (const item of shortfalls) counts.set(item.reason, (counts.get(item.reason) ?? 0) + 1);
+  const listed = shortfalls.slice(0, SHORTFALL_LIST_LIMIT);
+
+  return (
+    <div className="rounded-md border border-[#E7C9A0] bg-[#FFFAF2] px-3 py-2 text-xs text-[#5A4A2F]">
+      <div className="flex items-center justify-between gap-2">
+        <strong className="text-[#3D2F14]">
+          {pick(
+            `목표일수에 못 미치는 SKU ${shortfalls.length.toLocaleString()}개`,
+            `${shortfalls.length.toLocaleString()} SKUs stay below their target days`,
+          )}
+        </strong>
+        <button
+          type="button"
+          onClick={() => setExpanded((current) => !current)}
+          className="rounded border border-[#D8C7A8] bg-white px-2 py-0.5 text-[11px] font-semibold text-[#3D2F14]"
+        >
+          {expanded ? pick("SKU 숨기기", "Hide SKUs") : pick("SKU 보기", "Show SKUs")}
+        </button>
+      </div>
+      <ul className="mt-1 space-y-0.5">
+        {SHORTFALL_REASONS.filter((reason) => counts.has(reason)).map((reason) => (
+          <li key={reason}>
+            <span className="font-mono font-bold">{(counts.get(reason) ?? 0).toLocaleString()}</span>
+            {" · "}
+            {shortfallReasonLabel(reason, pick)}
+          </li>
+        ))}
+      </ul>
+      {expanded ? (
+        <div className="mt-2 max-h-[220px] overflow-auto rounded border border-[#E7DCC8] bg-white">
+          <table className="w-full border-collapse text-[11px]">
+            <thead className="sticky top-0 bg-[#F7F1E5] text-left text-[#5A4A2F]">
+              <tr>
+                <th className="px-2 py-1 font-semibold">SKU</th>
+                <th className="px-2 py-1 text-right font-semibold">T.Avg</th>
+                <th className="px-2 py-1 text-right font-semibold">{pick("목표일", "Target")}</th>
+                <th className="px-2 py-1 text-right font-semibold">{pick("발주 후", "After order")}</th>
+                <th className="px-2 py-1 text-right font-semibold">{pick("수량", "Qty")}</th>
+                <th className="px-2 py-1 font-semibold">{pick("사유", "Reason")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {listed.map((item) => (
+                <tr key={item.sku} className="border-t border-[#F0E8D8]">
+                  <td className="px-2 py-1 font-mono">{item.sku}</td>
+                  <td className="px-2 py-1 text-right font-mono">{item.avgDaily.toFixed(2)}</td>
+                  <td className="px-2 py-1 text-right font-mono">
+                    {Number.isFinite(item.targetDays) ? formatTargetDays(item.targetDays) : pick("백오더", "Back orders")}
+                  </td>
+                  <td className="px-2 py-1 text-right font-mono">
+                    {item.plannedDays == null ? "-" : formatTargetDays(Math.round(item.plannedDays))}
+                  </td>
+                  <td className="px-2 py-1 text-right font-mono">{item.qty > 0 ? item.qty.toLocaleString() : "-"}</td>
+                  <td className="px-2 py-1">{shortfallReasonLabel(item.reason, pick)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {shortfalls.length > listed.length ? (
+            <div className="px-2 py-1 text-[11px] text-[#7A766F]">
+              {pick(
+                `처음 ${listed.length.toLocaleString()}개만 표시합니다.`,
+                `Showing the first ${listed.length.toLocaleString()}.`,
+              )}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function CapacityModePanel({
   mode,
   onChange,
   preview,
+  fixedTargetDays,
 }: {
   mode: CapacityMode;
   onChange: (mode: CapacityMode) => void;
   preview: TargetOrderPreview;
+  /** The fixed-target dialog's days, to state the lowered figure in days too. */
+  fixedTargetDays?: number;
 }) {
   const { pick } = useI18n();
   const overCapacity = preview.excessCbm > 0.000001;
@@ -3469,11 +3605,22 @@ function CapacityModePanel({
       {showRequired && trimmedCbm > 0.005 ? (
         <div className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900">
           {pick(
-            `목표일수 기준 필요량은 ${preview.requiredCbm.toFixed(2)} CBM입니다. 용량에 맞추기 위해 모든 SKU의 목표일수를 약 ${Math.round(preview.targetScale * 100)}%로 낮췄고, 낮춘 필요량이 MOQ에 못 미치는 SKU는 제외했습니다.`,
-            `The target days call for ${preview.requiredCbm.toFixed(2)} CBM. To fit the container, every SKU's target days were lowered to about ${Math.round(preview.targetScale * 100)}%, and SKUs whose lowered need is below their MOQ are left out.`,
+            `목표일수 기준 필요량은 ${preview.requiredCbm.toFixed(2)} CBM입니다. 용량에 맞추기 위해 모든 SKU의 목표일수를 약 ${Math.round(preview.targetScale * 100)}%로 낮췄습니다${fixedTargetDays != null ? ` (${formatTargetDays(fixedTargetDays)}일 → ${formatTargetDays(fixedTargetDays * preview.targetScale)}일)` : ""}. 낮춘 필요량이 MOQ의 절반 이상이면 MOQ로 발주하고, 그보다 적으면 제외합니다. 남는 용량은 판매량이 높은 SKU부터 채웁니다.`,
+            `The target days call for ${preview.requiredCbm.toFixed(2)} CBM. To fit the container, every SKU's target days were lowered to about ${Math.round(preview.targetScale * 100)}%${fixedTargetDays != null ? ` (${formatTargetDays(fixedTargetDays)} → ${formatTargetDays(fixedTargetDays * preview.targetScale)} days)` : ""}. A lowered need of at least half the MOQ orders the MOQ; less is left out. Capacity still left goes to the highest sellers first.`,
           )}
         </div>
       ) : null}
+      {preview.backordersOnly.skuCount > 0 ? (
+        <div className="rounded-md border border-[#D8D6CE] bg-white px-3 py-2 text-xs text-[#5A5750]">
+          <strong className="text-[#1A1917]">{pick("실제 백오더만 발주", "Genuine back orders only")}</strong>
+          {" · "}
+          {pick(
+            `대상 ${preview.backordersOnly.skuCount.toLocaleString()} SKU 중 ${preview.backordersOnly.orderedSkuCount.toLocaleString()} SKU 발주 · 수량 ${preview.backordersOnly.qty.toLocaleString()}`,
+            `${preview.backordersOnly.orderedSkuCount.toLocaleString()} of ${preview.backordersOnly.skuCount.toLocaleString()} SKUs ordered · Qty ${preview.backordersOnly.qty.toLocaleString()}`,
+          )}
+        </div>
+      ) : null}
+      <ShortfallPanel shortfalls={preview.shortfalls} />
       {overCapacity ? (
         <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
           {pick(
@@ -3531,7 +3678,7 @@ function FixedTargetDialog({
               `Calculates Con. Qty using a fixed inventory target of ${targetDays} days.`,
             )}
           </div>
-          <CapacityModePanel mode={capacityMode} onChange={onCapacityModeChange} preview={preview} />
+          <CapacityModePanel mode={capacityMode} onChange={onCapacityModeChange} preview={preview} fixedTargetDays={targetDays} />
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>{pick("취소", "Cancel")}</Button>
@@ -3554,6 +3701,11 @@ function Backfill3Dialog({
   capacityMode,
   preview,
   onCapacityModeChange,
+  plans,
+  saveFailed,
+  onSavePlan,
+  onDeletePlan,
+  onLoadPlan,
   onOpenChange,
   onApply,
 }: {
@@ -3568,12 +3720,21 @@ function Backfill3Dialog({
   capacityMode: CapacityMode;
   preview: TargetOrderPreview;
   onCapacityModeChange: (mode: CapacityMode) => void;
+  plans: SavedTargetPlan[];
+  saveFailed: boolean;
+  onSavePlan: (name: string) => void;
+  onDeletePlan: (name: string) => void;
+  onLoadPlan: (name: string) => void;
   onOpenChange: (open: boolean) => void;
   onApply: () => void;
 }) {
   const { pick } = useI18n();
   const [validationMessage, setValidationMessage] = useState("");
   const [selectedGroup, setSelectedGroup] = useState<TargetTierGroup | null>(null);
+  const [selectedPlan, setSelectedPlan] = useState("");
+  const activePlan = plans.some((plan) => plan.name === selectedPlan) ? selectedPlan : "";
+  // Fit mode orders every SKU at this share of its target days.
+  const appliedScale = capacityMode === "fit" ? preview.targetScale : 1;
   const activeGroup: TargetTierGroup = groups.some((item) => item.group === selectedGroup)
     ? (selectedGroup as TargetTierGroup)
     : groups[0]?.group ?? "other";
@@ -3582,6 +3743,9 @@ function Backfill3Dialog({
   const sortedTiers = tiers
     .map((tier, originalIndex) => ({ ...tier, originalIndex }))
     .sort((a, b) => b.minSales - a.minSales);
+  const lowestIndex = lowestTierIndex(tiers);
+  const lowestTier = lowestIndex >= 0 ? tiers[lowestIndex] : null;
+  const TIER_GRID = "1.2fr 84px 84px 78px 122px 32px";
 
   function handleApply() {
     for (const { group } of groups) {
@@ -3604,7 +3768,7 @@ function Backfill3Dialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent style={{ maxWidth: 640 }}>
+      <DialogContent style={{ maxWidth: 720, maxHeight: "92vh", overflowY: "auto" }}>
         <DialogHeader>
           <DialogTitle>{pick("자동 발주 목표일수", "Automatic order target days")}</DialogTitle>
         </DialogHeader>
@@ -3615,6 +3779,56 @@ function Backfill3Dialog({
             {pick("일평균 판매량 구간별 목표 재고일수를 설정합니다.", "Set target inventory days by average daily sales range.")}
           </div>
           <CapacityModePanel mode={capacityMode} onChange={onCapacityModeChange} preview={preview} />
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, fontSize: 12, color: "#5A5750" }}>
+            <strong style={{ color: "#2A2825" }}>{pick("저장된 플랜", "Saved plans")}</strong>
+            <select
+              value={activePlan}
+              aria-label={pick("저장된 플랜", "Saved plans")}
+              onChange={(event) => {
+                const name = event.target.value;
+                setSelectedPlan(name);
+                setValidationMessage("");
+                if (name) onLoadPlan(name);
+              }}
+              style={{ height: 28, minWidth: 150, border: "1px solid #D8D6CE", borderRadius: 4, padding: "0 6px", fontSize: 12, background: "#fff" }}
+            >
+              <option value="">{plans.length > 0 ? pick("플랜 선택…", "Choose a plan…") : pick("저장된 플랜 없음", "No saved plans")}</option>
+              {plans.map((plan) => <option key={plan.name} value={plan.name}>{plan.name}</option>)}
+            </select>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                const name = window.prompt(
+                  pick("플랜 이름을 입력하세요. 같은 이름이 있으면 덮어씁니다.", "Name this plan. An existing plan of the same name is replaced."),
+                  activePlan,
+                )?.trim();
+                if (!name) return;
+                onSavePlan(name);
+                setSelectedPlan(name);
+              }}
+            >
+              {pick("현재 값을 플랜으로 저장", "Save as plan")}
+            </Button>
+            {activePlan ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  if (!window.confirm(pick(`"${activePlan}" 플랜을 삭제할까요?`, `Delete the plan "${activePlan}"?`))) return;
+                  onDeletePlan(activePlan);
+                  setSelectedPlan("");
+                }}
+              >
+                {pick("플랜 삭제", "Delete plan")}
+              </Button>
+            ) : null}
+            <span style={{ color: saveFailed ? "#A31B1B" : "#7A766F" }}>
+              {saveFailed
+                ? pick("설정을 저장하지 못했습니다. 이 브라우저에만 남아 있습니다.", "Could not save. The values are kept in this browser only.")
+                : pick("입력한 값은 자동으로 기억됩니다.", "The values you enter are remembered automatically.")}
+            </span>
+          </div>
           {groups.length > 1 ? (
             <div role="tablist" style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
               {groups.map(({ group, skuCount }) => {
@@ -3662,10 +3876,11 @@ function Backfill3Dialog({
               <strong style={{ color: "#1A1917" }}>{groupBreakdown.total.cbm.toFixed(2)} CBM</strong>
             </div>
           ) : null}
-          <div style={{ display: "grid", gridTemplateColumns: "1.2fr 84px 84px 132px 32px", gap: 8, fontSize: 12, fontWeight: 700, color: "#5A5750" }}>
+          <div style={{ display: "grid", gridTemplateColumns: TIER_GRID, gap: 8, fontSize: 12, fontWeight: 700, color: "#5A5750" }}>
             <span>{pick("판매량 구간", "Sales range")}</span>
             <span>{pick("최소 판매량", "Minimum sales")}</span>
             <span>{pick("목표일수", "Target days")}</span>
+            <span title={pick("이번 계산에 실제로 적용되는 목표일수", "The target days this calculation actually orders to")}>{pick("적용일수", "Applied days")}</span>
             <span>{pick("SKU / CBM", "SKUs / CBM")}</span>
             <span />
           </div>
@@ -3673,9 +3888,12 @@ function Backfill3Dialog({
             const upperSales = index === 0 ? null : sortedTiers[index - 1].minSales;
             const rangeLabel = salesRangeLabel(tier.minSales, upperSales, pick);
             const tierStats = groupBreakdown?.tiers[tier.originalIndex] ?? emptyBreakdownCell();
+            const backordersOnly = tier.originalIndex === lowestIndex && tier.backordersOnly === true;
+            const appliedDays = tier.targetDays * appliedScale;
+            const lowered = !backordersOnly && appliedScale < 0.995 && tier.targetDays > 0;
 
             return (
-            <div key={tier.originalIndex} style={{ display: "grid", gridTemplateColumns: "1.2fr 84px 84px 132px 32px", gap: 8, alignItems: "center" }}>
+            <div key={tier.originalIndex} style={{ display: "grid", gridTemplateColumns: TIER_GRID, gap: 8, alignItems: "center" }}>
               <div
                 style={{
                   minHeight: 32,
@@ -3692,28 +3910,46 @@ function Backfill3Dialog({
               >
                 {rangeLabel}
               </div>
-              <input
-                type="number"
-                min={0}
-                step={0.1}
+              <DraftNumberInput
                 value={tier.minSales}
-                onChange={(event) => {
+                step="any"
+                aria-label={pick(`${rangeLabel} 최소 판매량`, `Minimum sales, ${rangeLabel}`)}
+                onCommit={(minSales) => {
                   setValidationMessage("");
-                  onTierChange(activeGroup, tier.originalIndex, { minSales: Math.max(0, Number(event.target.value) || 0) });
+                  onTierChange(activeGroup, tier.originalIndex, { minSales });
                 }}
-                style={{ height: 32, border: "1px solid #D8D6CE", borderRadius: 4, padding: "4px 8px", fontSize: 13 }}
+                style={{ height: 32, minWidth: 0, border: "1px solid #D8D6CE", borderRadius: 4, padding: "4px 8px", fontSize: 13 }}
               />
-              <input
-                type="number"
-                min={1}
-                max={365}
+              <DraftNumberInput
                 value={tier.targetDays}
-                onChange={(event) => {
+                max={MAX_TARGET_DAYS}
+                disabled={backordersOnly}
+                aria-label={pick(`${rangeLabel} 목표일수`, `Target days, ${rangeLabel}`)}
+                onCommit={(targetDays) => {
                   setValidationMessage("");
-                  onTierChange(activeGroup, tier.originalIndex, { targetDays: Math.max(1, Number(event.target.value) || 1) });
+                  onTierChange(activeGroup, tier.originalIndex, { targetDays });
                 }}
-                style={{ height: 32, border: "1px solid #D8D6CE", borderRadius: 4, padding: "4px 8px", fontSize: 13 }}
+                style={{
+                  height: 32, minWidth: 0, border: "1px solid #D8D6CE", borderRadius: 4, padding: "4px 8px", fontSize: 13,
+                  background: backordersOnly ? "#F5F4EF" : "#fff", color: backordersOnly ? "#A8A49E" : undefined,
+                }}
               />
+              <div
+                title={lowered
+                  ? pick(
+                    `용량에 맞추느라 ${formatTargetDays(tier.targetDays)}일의 약 ${Math.round(appliedScale * 100)}%로 낮췄습니다.`,
+                    `Lowered to about ${Math.round(appliedScale * 100)}% of ${formatTargetDays(tier.targetDays)} days to fit the container.`,
+                  )
+                  : undefined}
+                style={{ fontSize: 12, lineHeight: 1.3, fontVariantNumeric: "tabular-nums", color: lowered ? "#1D4ED8" : "#2A2825" }}
+              >
+                <div style={{ fontWeight: 700 }}>
+                  {backordersOnly
+                    ? pick("백오더만", "Back orders")
+                    : pick(`${formatTargetDays(appliedDays)}일`, `${formatTargetDays(appliedDays)} days`)}
+                </div>
+                {lowered ? <div>{Math.round(appliedScale * 100)}%</div> : null}
+              </div>
               <div
                 title={pick(
                   `이 구간 SKU ${tierStats.skuCount}개 중 ${tierStats.orderedSkuCount}개 발주, 수량 ${tierStats.qty.toLocaleString()}`,
@@ -3759,6 +3995,31 @@ function Backfill3Dialog({
             </div>
             );
           })}
+          {lowestTier ? (
+            <label style={{ display: "flex", alignItems: "flex-start", gap: 8, border: "1px solid #E6E2D9", borderRadius: 6, background: "#FAFAF7", padding: "8px 10px", fontSize: 12, color: "#5A5750", cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={lowestTier.backordersOnly === true}
+                onChange={(event) => {
+                  setValidationMessage("");
+                  onTierChange(activeGroup, lowestIndex, { backordersOnly: event.target.checked });
+                }}
+                style={{ marginTop: 2 }}
+              />
+              <span>
+                <strong style={{ display: "block", color: "#1A1917" }}>
+                  {pick(
+                    `가장 낮은 구간(${salesRangeLabel(lowestTier.minSales, sortedTiers.length > 1 ? sortedTiers[sortedTiers.length - 2].minSales : null, pick)})은 실제 백오더만 발주`,
+                    `Genuine back orders only for the lowest range (${salesRangeLabel(lowestTier.minSales, sortedTiers.length > 1 ? sortedTiers[sortedTiers.length - 2].minSales : null, pick)})`,
+                  )}
+                </strong>
+                {pick(
+                  "Back 열의 백오더 중 앞선 컨테이너로 채워지지 않은 수량만 발주합니다. 예상 판매로 쌓인 백오더는 제외하고, 실제 백오더가 없는 SKU는 재고일수가 0이어도 발주하지 않습니다. 목표일수를 0으로 두고 이 옵션을 끄면 예상 판매로 쌓인 백오더까지 발주합니다.",
+                  "Orders only the Back column's quantity that earlier containers do not cover. Back orders built up from estimated sales are left out, and a SKU with no genuine back order is not ordered even at 0 inventory life. With this off, a target of 0 days orders the estimated back orders as well.",
+                )}
+              </span>
+            </label>
+          ) : null}
           <div>
             <Button
               variant="outline"
@@ -4124,20 +4385,18 @@ function ContainerGroupHeader(
                 className="h-[24px] w-[108px] rounded border border-white/30 bg-transparent px-2 text-[11px] font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
               />
             </label>
-            <input
-              type="number"
+            <DraftNumberInput
               value={targetDays}
+              max={MAX_TARGET_DAYS}
               disabled={!props.qtyEditable}
-              onChange={(e) => setTargetDays(Math.max(1, Number(e.target.value)))}
+              onCommit={setTargetDays}
+              title="목표 INV Life (일)"
+              style={{ colorScheme: "dark" }}
+              className="w-[52px] rounded border border-blue-400/50 bg-blue-900/30 px-1.5 py-1 text-[11px] font-bold text-white text-center"
               onClick={(e) => e.stopPropagation()}
               onMouseDown={(e) => e.stopPropagation()}
               onKeyDown={(e) => e.stopPropagation()}
               onKeyUp={(e) => e.stopPropagation()}
-              min={1}
-              max={365}
-              title="목표 INV Life (일)"
-              style={{ colorScheme: "dark" }}
-              className="w-[52px] rounded border border-blue-400/50 bg-blue-900/30 px-1.5 py-1 text-[11px] font-bold text-white text-center"
             />
             <button
               onClick={(event) => {
@@ -4459,7 +4718,15 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
   } | null>(null);
   const [fixedTargetCapacityMode, setFixedTargetCapacityMode] = useState<CapacityMode>("fit");
   const [backfill3Dialog, setBackfill3Dialog] = useState<{ container: ContainerMeta; containerIndex: number } | null>(null);
-  const [backfill3Tiers, setBackfill3Tiers] = useState<TargetTierSettings>(DEFAULT_TARGET_TIER_SETTINGS);
+  const {
+    settings: backfill3Tiers,
+    plans: backfill3Plans,
+    saveFailed: backfill3SaveFailed,
+    setSettings: setBackfill3Tiers,
+    savePlan: saveBackfill3Plan,
+    deletePlan: deleteBackfill3Plan,
+    loadPlan: loadBackfill3Plan,
+  } = useAutoOrderTargets();
   const [backfill3CapacityMode, setBackfill3CapacityMode] = useState<CapacityMode>("fit");
 
   useEffect(() => {
@@ -7389,10 +7656,21 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
     });
   }, [categoryFilter, rowsInDisplayOrder]);
 
+  const autoOrderRowsWithoutCbm = useCallback((): DemandRow[] => {
+    const checked = checkedBaseCategories(categoryFilter);
+    return rowsInDisplayOrder().filter((row) => {
+      const cat = (row.category_code ?? "").toLowerCase();
+      return checked.some((c) => c === cat)
+        && isAutoOrderSalesStatus(row)
+        && (row.cbm_per_unit ?? 0) <= 0
+        && row.total_avg_curr > 0;
+    });
+  }, [categoryFilter, rowsInDisplayOrder]);
+
   const calculateTargetOrders = useCallback((
     container: ContainerMeta,
     containerIndex: number,
-    resolveTargetDays: (row: DemandRow) => number,
+    resolveTarget: (row: DemandRow) => ResolvedSalesTarget,
     capacityMode: CapacityMode,
   ): TargetOrderPreview => {
     const prevContainer = containers[containerIndex - 1];
@@ -7403,13 +7681,14 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
     const gapBeforeDays = Math.round(
       (new Date(container.eta).getTime() - new Date(prevContainer.eta).getTime()) / 86400000
     );
-    const existingQtyInContainer = (row: DemandRow) => {
-      const override = qtyOverrides.get(`${row.sku}::${container.name}`);
-      const cell = row.containers?.[container.name];
+    const qtyInContainer = (row: DemandRow, target: ContainerMeta) => {
+      const override = qtyOverrides.get(`${row.sku}::${target.name}`);
+      const cell = row.containers?.[target.name];
       const qty = override !== undefined ? override.inbound_qty ?? 0 : cell?.inbound_qty ?? 0;
       const cbmUnit = override?.cbm_unit ?? cell?.cbm_unit ?? row.cbm_per_unit ?? 0;
       return { qty, cbmUnit };
     };
+    const existingQtyInContainer = (row: DemandRow) => qtyInContainer(row, container);
 
     // The calculator owns the candidate SKUs' quantities in this container:
     // its result replaces whatever is there, including clearing it. Every
@@ -7426,20 +7705,57 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
       if (qty > 0) fixedCbm += qty * cbmUnit;
     }
 
+    const backordersOnly = { skuCount: 0, orderedSkuCount: 0, qty: 0 };
+    const backordersOnlySkus = new Set<string>();
     const candidates: TargetOrderCandidate[] = rows.map((row) => {
       const adjDaily = row.total_avg_curr * seasonFactor;
       const prev = chainMap.get(row.sku)?.get(prevContainer.name);
+      // Sets this container's own 1st / 2nd Row components make: inflow the
+      // grid adds to the master's Con. Qty, so it is not ordered again.
+      const looseSets = looseSetsOrdered(row.sku, container.name);
+      // What the grid's chain holds for this container before its own
+      // quantity, and the sales it then takes out of it (Est. Sales). The
+      // order has to cover both to leave the target inventory life as Carry
+      // over. This used to stop at 0 stock (max(0, carryover - gap sales)),
+      // so a SKU that sells out before the container lands was ordered its
+      // target days alone, and the grid took the sales on the way out of
+      // that: a 90-day target read 40 to 76 days (floor mats, 2026-12-04).
+      // Fabric 03 is unchanged, since its Est. Sales stop at the stock.
+      const prevCarryover = prev?.carryover ?? 0;
+      const beforeOwnQty = (prevCarryover > 0 ? prevCarryover : -(prev?.backorder ?? 0)) + looseSets;
+      const estimatedSales = sheetContainerEstimatedSales(
+        row.sku, gapBeforeDays, row.total_avg_curr ?? 0, seasonFactor, beforeOwnQty, looseSets,
+      );
+      // Replacing Soon SKUs are fixed at their registered inventory life,
+      // whatever the fixed target or sales-range target would give.
+      const target: ResolvedSalesTarget = row.replacing_soon_days != null
+        ? { targetDays: row.replacing_soon_days, backordersOnly: false }
+        : resolveTarget(row);
+      let fixedNeed: number | null = null;
+      if (target.backordersOnly) {
+        // Genuine back orders: the recorded ones (the Back column), less what
+        // earlier containers and this container's loose sets already bring.
+        // With stock on hand the grid counts a recorded back order as
+        // covered, so nothing is owed. Nothing estimated sales build up.
+        const onHand = (row.total_stock ?? 0) + (row.back ?? 0);
+        let owed = onHand > 0 ? 0 : Math.max(0, -(row.back ?? 0));
+        for (const earlier of containers.slice(1, containerIndex)) {
+          owed -= qtyInContainer(row, earlier).qty + looseSetsOrdered(row.sku, earlier.name);
+        }
+        fixedNeed = Math.max(0, owed - looseSets);
+        backordersOnly.skuCount += 1;
+        backordersOnlySkus.add(row.sku);
+      }
       return {
         key: row.sku,
         adjDaily,
-        // Replacing Soon SKUs are fixed at their registered inventory life,
-        // whatever the fixed target or sales-range target would give.
-        targetDays: row.replacing_soon_days ?? resolveTargetDays(row),
-        backorder: prev?.backorder ?? 0,
-        remainingAtArrival: Math.max(0, (prev?.carryover ?? 0) - adjDaily * gapBeforeDays),
+        targetDays: target.targetDays,
+        backorder: 0,
+        remainingAtArrival: beforeOwnQty - estimatedSales,
         moq: row.moq ?? 1,
         step: row.order_multiple ?? 1,
         cbmUnit: row.cbm_per_unit ?? 0,
+        fixedNeed,
       };
     });
     const plan = planTargetOrders(
@@ -7449,24 +7765,55 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
 
     const orders: TargetOrder[] = [];
     const clears: DemandRow[] = [];
+    const shortfalls: TargetShortfall[] = [];
     let replacedSkuCount = 0;
     const replacingSoon = { skuCount: 0, orderedSkuCount: 0, qty: 0, cbm: 0 };
-    for (const row of rows) {
+    rows.forEach((row, index) => {
       const qty = plan.qtyByKey.get(row.sku) ?? 0;
       const cbmUnit = row.cbm_per_unit ?? 0;
       const hadQty = existingQtyInContainer(row).qty > 0;
       if (hadQty) replacedSkuCount += 1;
       if (row.replacing_soon_days != null) replacingSoon.skuCount += 1;
+      const reason = plan.shortfallByKey.get(row.sku);
+      if (reason) {
+        const candidate = candidates[index];
+        shortfalls.push({
+          sku: row.sku,
+          reason,
+          avgDaily: row.total_avg_curr ?? 0,
+          targetDays: backordersOnlySkus.has(row.sku) ? Number.NaN : candidate.targetDays,
+          plannedDays: candidate.adjDaily > 0
+            ? Math.max(0, candidate.remainingAtArrival + qty) / candidate.adjDaily
+            : null,
+          qty,
+        });
+      }
       if (qty <= 0) {
         if (hadQty) clears.push(row);
-        continue;
+        return;
       }
       orders.push({ row, qty, cbmUnit });
+      if (backordersOnlySkus.has(row.sku)) {
+        backordersOnly.orderedSkuCount += 1;
+        backordersOnly.qty += qty;
+      }
       if (row.replacing_soon_days != null) {
         replacingSoon.orderedSkuCount += 1;
         replacingSoon.qty += qty;
         replacingSoon.cbm += qty * cbmUnit;
       }
+    });
+    // A SKU with no CBM per unit cannot be placed in a container at all, so
+    // it never was a candidate. Listed, because it looks like a missed order.
+    for (const row of autoOrderRowsWithoutCbm()) {
+      shortfalls.push({
+        sku: row.sku,
+        reason: "no_cbm",
+        avgDaily: row.total_avg_curr ?? 0,
+        targetDays: row.replacing_soon_days ?? resolveTarget(row).targetDays,
+        plannedDays: null,
+        qty: 0,
+      });
     }
 
     const totalQty = orders.reduce((sum, order) => sum + order.qty, 0);
@@ -7486,8 +7833,10 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
       requiredCbm: fixedCbm + plan.required.cbm,
       targetScale: plan.targetScale,
       replacingSoon,
+      backordersOnly,
+      shortfalls,
     };
-  }, [chainMap, containers, data.rows, qtyOverrides, seasonalFactors, targetCandidateRows]);
+  }, [autoOrderRowsWithoutCbm, chainMap, containers, data.rows, qtyOverrides, seasonalFactors, targetCandidateRows]);
 
   const applyTargetOrders = useCallback((container: ContainerMeta, preview: TargetOrderPreview): void => {
     if (!canEditPlanning) return;
@@ -7529,7 +7878,7 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
   ): void => {
     applyTargetOrders(
       container,
-      calculateTargetOrders(container, containerIndex, () => targetDays, capacityMode),
+      calculateTargetOrders(container, containerIndex, () => ({ targetDays, backordersOnly: false }), capacityMode),
     );
   }, [applyTargetOrders, calculateTargetOrders]);
 
@@ -7544,7 +7893,7 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
       calculateTargetOrders(
         container,
         containerIndex,
-        (row) => targetDaysForAverage(row.total_avg_curr ?? 0, tiers[targetTierGroupForRow(row)]),
+        (row) => salesTargetForAverage(row.total_avg_curr ?? 0, tiers[targetTierGroupForRow(row)]),
         capacityMode,
       ),
     );
@@ -7557,7 +7906,7 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
     return calculateTargetOrders(
       fixedTargetDialog.container,
       fixedTargetDialog.containerIndex,
-      () => fixedTargetDialog.targetDays,
+      () => ({ targetDays: fixedTargetDialog.targetDays, backordersOnly: false }),
       fixedTargetCapacityMode,
     );
   }, [calculateTargetOrders, fixedTargetCapacityMode, fixedTargetDialog]);
@@ -7569,7 +7918,7 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
     return calculateTargetOrders(
       backfill3Dialog.container,
       backfill3Dialog.containerIndex,
-      (row) => targetDaysForAverage(row.total_avg_curr ?? 0, backfill3Tiers[targetTierGroupForRow(row)]),
+      (row) => salesTargetForAverage(row.total_avg_curr ?? 0, backfill3Tiers[targetTierGroupForRow(row)]),
       backfill3CapacityMode,
     );
   }, [backfill3CapacityMode, backfill3Dialog, backfill3Tiers, calculateTargetOrders]);
@@ -9252,6 +9601,11 @@ autoFilling3: autoFillingContainers3.has(container.name),
       capacityMode={backfill3CapacityMode}
       preview={backfill3Preview}
       onCapacityModeChange={setBackfill3CapacityMode}
+      plans={backfill3Plans}
+      saveFailed={backfill3SaveFailed}
+      onSavePlan={saveBackfill3Plan}
+      onDeletePlan={deleteBackfill3Plan}
+      onLoadPlan={loadBackfill3Plan}
       onTierChange={(group, index, patch) => {
         setBackfill3Tiers((current) => ({
           ...current,
@@ -9259,7 +9613,13 @@ autoFilling3: autoFillingContainers3.has(container.name),
         }));
       }}
       onAddTier={(group) => {
-        setBackfill3Tiers((current) => ({ ...current, [group]: [...current[group], { minSales: 0, targetDays: 60 }] }));
+        // The new range goes above the others, so the lowest one keeps its
+        // settings (0 minimum, back orders only) instead of being duplicated.
+        setBackfill3Tiers((current) => {
+          const highest = Math.max(0, ...current[group].map((tier) => tier.minSales));
+          const targetDays = Math.max(60, ...current[group].map((tier) => tier.targetDays));
+          return { ...current, [group]: [...current[group], { minSales: highest + 1, targetDays }] };
+        });
       }}
       onRemoveTier={(group, index) => {
         setBackfill3Tiers((current) => current[group].length <= 1

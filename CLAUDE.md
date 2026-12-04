@@ -287,6 +287,38 @@ current × seasonal factor, the planning team's sheet formula (2026-12-03):
 - The chain is computed in three places (`computeContainerChain`, the grid's own copy in
   `ag-demand-planning-grid.tsx`, and `getDashboardData`); all three call this one function.
 
+### Automatic orders: what the target-days calculation orders
+
+The grid's two target-days buttons (fixed target, and target by sales range) plan through
+`calculateTargetOrders` in `ag-demand-planning-grid.tsx` and
+`src/lib/planning/target-order-plan.ts` (planning team, 2026-12-04).
+
+- **The order covers the sales expected before the container lands.** Need = target days
+  x daily rate, less what the grid's chain holds before the container's own quantity, plus
+  the Est. Sales the chain then takes out of it (`sheetContainerEstimatedSales`, the same
+  function the chain calls). It used to stop at 0 stock (`max(0, carryover - gap sales)`),
+  so a SKU that sells out before arrival was ordered its target days alone and the grid
+  took the gap sales out of that: a 90-day floor mat target read 40 to 76 days. Fabric 03
+  is unchanged, because its Est. Sales stop at the stock.
+- **Short on CBM, a need is rounded to the nearest MOQ.** Every SKU's target days are
+  lowered by the same share; a lowered need of at least half the MOQ orders the MOQ, less
+  orders nothing, and capacity left goes to the highest sellers first. It used to skip
+  every need below the MOQ, so an out-of-stock SKU needing 6 of an MOQ of 9 got nothing
+  while faster SKUs were filled past theirs. Do not go back to rounding every need up: a
+  Seat Cover container has about 1,100 SKUs selling 0.03 a day.
+- **A target of 0 days orders the back orders only**, estimated ones included. The lowest
+  sales range can be set to genuine back orders only: the Back column's quantity that
+  earlier containers do not cover, nothing from estimated sales, MOQ still applied.
+- **A floor mat is decided by its Floor Mat Type alone** (`isAutoOrderSalesStatus`): 1+2
+  Set and 3rd Row are ordered, 1+2+3 Set and 1st / 2nd Row are not. Floor mats also carry
+  Sales Status Custom / Original, which used to let the others in.
+- **The sales ranges are saved per user** (`fc_user_preferences`, key
+  `planning-auto-order-targets`, with named plans; `use-auto-order-targets.ts`). They are
+  the user's, not the tab's, so every tab reads the same ones.
+- The dialog lists the SKUs left below target with the reason (`shortfalls`).
+- The first button (the optimizer, `calcOrderQty`) is a different calculation and was not
+  changed.
+
 ### A sold-out Fixed Size SKU keeps the sales it had before
 
 `fc_products.fixed_size` (the `Fixed Size` column on SKU Master, O or blank; planning team,

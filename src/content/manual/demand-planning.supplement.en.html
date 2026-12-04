@@ -226,8 +226,10 @@
     <tr><td class="label">Target-day groups</td><td>Configure sales tiers separately for groups such as Seat Cover Original/Custom, Car Cover fabric 03/15, and Floor Mat 1+2 Set/3rd Row.</td></tr>
     <tr><td class="label">Eligible SKUs</td><td>Active Original/Custom SKUs are the normal candidates. For Floor Mat, only Types <strong>1+2 Set</strong> and <strong>3rd Row</strong> are automatic; 1+2+3 Set and 1st/2nd Row remain manual.</td></tr>
     <tr><td class="label">No capacity limit</td><td>Calculates the full quantity and CBM required by the configured target days.</td></tr>
-    <tr><td class="label">Fit to container CBM</td><td>Lowers every candidate's target days by the same share instead of filling in display order. A reduced need below MOQ is skipped; remaining space is assigned by demand, highest first.</td></tr>
-    <tr><td class="label">Preview</td><td>Review replaced quantities, retained non-candidate quantities, required CBM, allocated CBM, and the achieved target percentage before applying.</td></tr>
+    <tr><td class="label">Fit to container CBM</td><td>Lowers every candidate's target days by the same share instead of filling in display order. A reduced need of at least half the MOQ orders the MOQ and less is skipped; remaining space is assigned by demand, highest first. Each sales range shows the target days actually applied.</td></tr>
+    <tr><td class="label">Target of 0 days / back orders only</td><td>A range set to 0 days orders its back orders only, including those built up from estimated sales. Ticking <strong>Genuine back orders only</strong> on the lowest range orders just the Back column's quantity that earlier containers do not cover.</td></tr>
+    <tr><td class="label">Saved values and plans</td><td>The ranges you enter are remembered per user. <strong>Save as plan</strong> keeps the current ranges under a name to load again later.</td></tr>
+    <tr><td class="label">Preview</td><td>Review replaced quantities, retained non-candidate quantities, required CBM, allocated CBM, and the achieved target percentage before applying. SKUs that stay below their target are listed with the reason.</td></tr>
   </table>
 
   <h3 class="sub">Replacing Soon badge</h3>

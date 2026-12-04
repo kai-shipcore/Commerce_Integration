@@ -14,6 +14,12 @@ export const UserPreferencesService = {
     return preferences;
   },
 
+  /** Same shape as getPreferences, holding only `key` (empty when it is not stored). */
+  async getPreference(userId: string, key: string): Promise<Record<string, unknown>> {
+    const row = await UserPreferencesRepository.getOne(userId, key);
+    return row ? { [row.key]: row.value } : {};
+  },
+
   async savePreferences(userId: string, rawPreferences: unknown): Promise<void> {
     if (!rawPreferences || typeof rawPreferences !== "object") {
       throw new ValidationError("Invalid body");

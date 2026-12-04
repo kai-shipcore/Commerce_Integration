@@ -21,6 +21,15 @@ export const UserPreferencesRepository = {
     return result.rows;
   },
 
+  /** One preference, for a caller that would otherwise pull the whole (large) set. */
+  async getOne(userId: string, key: string): Promise<PreferenceRow | null> {
+    const result = await getPrimaryPool().query<PreferenceRow>(
+      `SELECT key, value FROM shipcore.fc_user_preferences WHERE user_id = $1 AND key = $2`,
+      [userId, key],
+    );
+    return result.rows[0] ?? null;
+  },
+
   async upsertMany(userId: string, entries: [string, unknown][]): Promise<void> {
     if (entries.length === 0) return;
 

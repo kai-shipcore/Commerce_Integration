@@ -22,6 +22,16 @@ describe("isAutoOrderSalesStatus", () => {
     expect(isAutoOrderSalesStatus({ sales_status: "Hold", floor_mat_type: "2nd Row" })).toBe(false);
   });
 
+  it("decides a floor mat by its type alone, whatever its Sales Status", () => {
+    for (const status of ["Original", "Custom"] as const) {
+      expect(isAutoOrderSalesStatus({ sales_status: status, floor_mat_type: "1+2+3 Set" }), status).toBe(false);
+      expect(isAutoOrderSalesStatus({ sales_status: status, floor_mat_type: "1st Row" }), status).toBe(false);
+      expect(isAutoOrderSalesStatus({ sales_status: status, floor_mat_type: "2nd Row" }), status).toBe(false);
+    }
+    expect(isAutoOrderSalesStatus({ sales_status: "Hold", floor_mat_type: "1+2 Set" })).toBe(true);
+    expect(isAutoOrderSalesStatus({ sales_status: "Original", floor_mat_type: null })).toBe(true);
+  });
+
   it("leaves Part, SWC, Hold, Discontinued and TBD for manual entry", () => {
     for (const status of ["Part", "SWC", "Hold", "Discontinued", "TBD"] as const) {
       expect(isAutoOrderSalesStatus({ sales_status: status }), status).toBe(false);

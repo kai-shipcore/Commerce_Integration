@@ -26,6 +26,18 @@ describe("targetOrderQty", () => {
     expect(targetOrderQty(sku("A", { remainingAtArrival: 1000 }))).toBe(0);
     expect(targetOrderQty(sku("A", { targetDays: 0 }))).toBe(0);
     expect(targetOrderQty(sku("A", { targetDays: Number.NaN }))).toBe(0);
+    expect(targetOrderQty(sku("A", { targetDays: -1, backorder: 5 }))).toBe(0);
+  });
+
+  it("covers back orders alone at a target of 0 days", () => {
+    expect(targetOrderQty(sku("A", { targetDays: 0, backorder: 7 }))).toBe(7);
+  });
+
+  it("orders the sales expected before arrival on top, when they outrun the stock", () => {
+    // 0.22 a day, 90-day target = 20. Nine more units sell before the
+    // container lands than there is stock for: the grid takes those out of
+    // the container, so 20 alone would leave 11 (50 days), not 90.
+    expect(targetOrderQty(sku("A", { adjDaily: 0.22, targetDays: 90, remainingAtArrival: -9 }))).toBe(29);
   });
 });
 
@@ -69,7 +81,7 @@ describe("planTargetOrders", () => {
     expect(cbm).toBeLessThanOrEqual(100 + 1e-9);
   });
 
-  it("skips needs below MOQ when short, instead of spending the container on rounded-up slow sellers", () => {
+  it("rounds the needs of a short plan to the nearest MOQ, instead of spending the container on rounded-up slow sellers", () => {
     // 100 empty SKUs with MOQ 50 at 0.1 CBM. Rounded up to MOQ, any positive
     // target puts all of them in at 500 CBM against 80 available, which used
     // to collapse the scale to 0 and hand out MOQs only.
@@ -79,13 +91,54 @@ describe("planTargetOrders", () => {
     const quantities = candidates.map((candidate) => plan.qtyByKey.get(candidate.key) ?? 0);
     const cbm = quantities.reduce((sum, qty) => sum + qty * 0.1, 0);
 
-    expect(plan.targetScale).toBeGreaterThan(0.5);
+    expect(plan.targetScale).toBeGreaterThan(0.2);
     expect(cbm).toBeLessThanOrEqual(80 + 1e-9);
     expect(cbm).toBeGreaterThan(70);
     expect(quantities.filter((qty) => qty > 0).every((qty) => qty >= 50)).toBe(true);
-    // The fastest seller gets more than a bare MOQ; the slow half gets nothing.
-    expect(quantities[99]).toBeGreaterThan(50);
+    // The fastest sellers are in; the slow half gets nothing.
+    expect(quantities[99]).toBeGreaterThanOrEqual(50);
     expect(quantities.slice(0, 50).every((qty) => qty === 0)).toBe(true);
+  });
+
+  it("orders the MOQ for a lowered need of at least half of it, and says why the others are short", () => {
+    // Video case: out of stock, 0.2 a day, 60-day target, MOQ 9. At about half
+    // the target the need is 6: it used to get nothing while FAST was filled.
+    const plan = planTargetOrders([
+      sku("FAST", { adjDaily: 5, targetDays: 60, moq: 9, cbmUnit: 0.03 }),   // 300 units, 9 CBM
+      sku("MID", { adjDaily: 0.2, targetDays: 60, moq: 9, cbmUnit: 0.03 }),  // 12 units
+      sku("SLOW", { adjDaily: 0.05, targetDays: 60, moq: 9, cbmUnit: 0.03 }), // 3 units
+    ], 5);
+    expect(plan.qtyByKey.get("MID")).toBe(9);
+    expect(plan.qtyByKey.get("SLOW")).toBe(0);
+    expect(plan.qtyByKey.get("FAST")).toBeGreaterThan(9);
+    expect(plan.qtyByKey.get("FAST")).toBeLessThan(300);
+    expect(plan.shortfallByKey.get("FAST")).toBe("capacity_reduced");
+    expect(plan.shortfallByKey.get("SLOW")).toBe("below_moq");
+    expect(plan.shortfallByKey.has("MID")).toBe(true);
+  });
+
+  it("tells a SKU already at the lowered target from one skipped for its MOQ", () => {
+    const plan = planTargetOrders([
+      sku("FAST", { adjDaily: 10, targetDays: 60 }),                         // 600 units, 60 CBM
+      sku("STOCKED", { adjDaily: 1, targetDays: 60, remainingAtArrival: 50 }), // 10 short of 60 days
+    ], 20);
+    expect(plan.qtyByKey.get("STOCKED")).toBe(0);
+    expect(plan.shortfallByKey.get("STOCKED")).toBe("capacity_covered");
+  });
+
+  it("reports no shortfall when the full target fits", () => {
+    expect(planTargetOrders([sku("A"), sku("B")], null).shortfallByKey.size).toBe(0);
+  });
+
+  it("orders a fixed need whatever the scale, rounded up to MOQ", () => {
+    const plan = planTargetOrders([
+      sku("BO", { adjDaily: 0.01, targetDays: 0, moq: 9, fixedNeed: 2, cbmUnit: 0.1 }),
+      sku("NONE", { adjDaily: 0.01, targetDays: 0, moq: 9, fixedNeed: 0, cbmUnit: 0.1, remainingAtArrival: -30 }),
+      sku("BIG", { adjDaily: 10, targetDays: 60, cbmUnit: 0.1 }),
+    ], 10);
+    expect(plan.qtyByKey.get("BO")).toBe(9);
+    expect(plan.qtyByKey.get("NONE")).toBe(0);
+    expect(plan.qtyByKey.get("BIG")).toBeGreaterThan(0);
   });
 
   it("rounds remaining needs up to MOQ, highest demand first, once every need at or above MOQ fits", () => {
