@@ -120,6 +120,18 @@ try {
   await page.getByRole("button", { name: "Formula columns", exact: true }).click();
   await target.click();
   await page.keyboard.type("=");
+  const quantityButton = page.locator('[row-id="CA-SC-10-F-10-GR-1TO"] [col-id="TEST-CON::inb_qty"] button');
+  await expect(bar).toHaveValue("=");
+  await quantityButton.click();
+  await expect(bar).toHaveValue(/^=[A-Z]+2$/);
+  await expect(bar).toBeFocused();
+  await page.keyboard.type("+");
+  await ownSource.click();
+  await expect(bar).toHaveValue(/^=[A-Z]+2\+[A-Z]+1$/);
+  await page.keyboard.press("Enter");
+  await expect(target).toHaveText("10");
+  await target.click();
+  await page.keyboard.type("=");
   await ownSource.click();
   await bar.pressSequentially("*117.6-");
   const firstRow = page.locator('[row-id="CA-SC-10-F-10-BK-1TO"]');

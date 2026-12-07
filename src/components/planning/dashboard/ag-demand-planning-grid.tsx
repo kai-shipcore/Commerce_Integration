@@ -9025,11 +9025,11 @@ autoFilling3: autoFillingContainers3.has(container.name),
       onMouseDownCapture={(event) => {
         formulaReferenceClickRef.current = false;
         if (event.button !== 0 || !(event.target instanceof Element)) return;
-        // Keep the editor focused until click can distinguish a reference
-        // from a range drag. The grid still receives the mousedown for dragging.
+        // Cell values such as Con. Qty render as buttons. Keep the formula
+        // focused through mousedown so click can insert their address.
         if (!event.shiftKey && !event.ctrlKey && !event.metaKey
           && formulaBarRef.current?.isPicking() && event.target.closest(".ag-cell[col-id]")
-          && !event.target.closest("input, textarea, select, button")) {
+          && !event.target.closest("input, textarea, select")) {
           event.preventDefault();
         }
       }}
@@ -9053,6 +9053,10 @@ autoFilling3: autoFillingContainers3.has(container.name),
         if (formulaReferenceClickRef.current) {
           event.preventDefault();
           event.stopPropagation();
+        } else if (isFormulaId(field)) {
+          // AG dispatches its selection callbacks asynchronously. A typed "="
+          // immediately after this click must already target the clicked cell.
+          activeSelectedCellRef.current = { rowId: sku, columnId: field };
         }
       }}
       // Only taller-than-default rows wrap their text columns: at the default
