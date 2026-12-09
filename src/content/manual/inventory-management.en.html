@@ -1,0 +1,220 @@
+<section class="page-section" id="en-inventory-management">
+  <div class="section-header">
+    <div class="section-icon" style="background:#e0f2fe;font-size:28px">📦</div>
+    <div>
+      <div class="menu-path">Menu › Planning › Inventory Management</div>
+      <h2>Inventory Management</h2>
+      <p class="subtitle">A read-only page showing <b>every SKU</b> in SKU Master, active and inactive, with <b>how many units sit in each warehouse</b>.</p>
+    </div>
+  </div>
+
+  <div class="screenshot-box">
+    <img src="screenshots/inventory-management-01-overview-en.png" onerror="this.parentElement.innerHTML='<div class=\'screenshot-placeholder\'><div class=\'ph-icon\'>📦</div><p>Inventory Management, full screen</p></div>'" alt="Inventory Management, full screen">
+    <div class="screenshot-caption">▲ Inventory Management, full screen. From the top: title with the Available/On Hand switch and Excel Export, five summary counts, search and filters, and the stock list by SKU and warehouse.</div>
+  </div>
+
+  <h3>Why this page exists</h3>
+  <p>Demand Planning shows only the <b>active SKUs being planned</b>. That leaves some everyday questions without an easy answer:</p>
+  <div class="card-grid col2">
+    <div class="card">
+      <h4>🗃️ Stock left on discontinued or held SKUs</h4>
+      <p>“How many units of the SKUs we marked Discontinued are still in the warehouse?” “Which TBD SKUs hold enough stock that we need to decide soon?”</p>
+    </div>
+    <div class="card">
+      <h4>🏭 Stock split by warehouse</h4>
+      <p>“Is this SKU in the West (Fullerton and others) or the East (TTM)?”, compared in one table instead of SKU by SKU.</p>
+    </div>
+    <div class="card">
+      <h4>⚠️ Stock ShipHero no longer updates</h4>
+      <p>A product made inactive in ShipHero can still have units on the shelf. Those figures are shown in <b style="color:#c42b2b">red</b>.</p>
+    </div>
+    <div class="card">
+      <h4>🔗 Stock that comes from another SKU</h4>
+      <p>Demand Planning counts some SKUs' stock on another SKU's row. Here the note under the SKU says <b>which SKU and how many units</b>.</p>
+    </div>
+  </div>
+
+  <div class="callout tip">
+    <span class="callout-icon">💡</span>
+    <div><b>This page is read-only.</b> To change a SKU's status (DP Status) or Sales Status, edit it in <a href="/forecast/planning/sku-master">SKU Master</a>, then reload this page.</div>
+  </div>
+
+  <h3>Terms to know first</h3>
+  <table class="feat-table">
+    <tr><th style="width:190px">Term</th><th>Plain meaning</th></tr>
+    <tr><td class="label">On Hand</td><td>Units <b>physically on the shelf</b>.</td></tr>
+    <tr><td class="label">Available</td><td>On-hand units less those already tied to orders: <b>what can be sold now</b>. Usually equal to or lower than On Hand.</td></tr>
+    <tr><td class="label">DP Status</td><td>The SKU Master status in <b>Demand Pilot</b> (this app). <span style="color:#1a7f3c;font-weight:700">Active</span> SKUs appear on Demand Planning; <b>Inactive</b> ones do not.</td></tr>
+    <tr><td class="label">ShipHero</td><td>Whether the warehouse system (ShipHero) <b>still sends this SKU's quantities every day</b>. After more than 7 days without an update it shows <span style="color:#c42b2b;font-weight:700">Inactive</span>.</td></tr>
+    <tr><td class="label">Sales Status</td><td><b>In Production</b> (nothing set), <b>Hold</b>, <b>Discontinued</b>, <b>TBD</b>.</td></tr>
+    <tr><td class="label">Orig/Custom</td><td><b>Original</b> (standard product), <b>Custom</b> (made to fit), <b>Part</b>.</td></tr>
+    <tr><td class="label">Type</td><td>Product type code: CC (car cover), SC (seat cover), FM (floor mat), SWC (steering wheel cover), AC (accessory).</td></tr>
+  </table>
+
+  <h3 id="en-im-layout">Screen layout</h3>
+  <div class="screenshot-box">
+    <img src="screenshots/inventory-management-02-top-en.png" onerror="this.parentElement.innerHTML='<div class=\'screenshot-placeholder\'><div class=\'ph-icon\'>🧭</div><p>Top of the page: buttons, summary counts, filters</p></div>'" alt="Top of the page">
+    <div class="screenshot-caption">▲ Top of the page: the Available/On Hand switch and Excel Export at the top right, five summary counts, the search box, five filters and two checkboxes.</div>
+  </div>
+  <table class="feat-table">
+    <tr><th style="width:210px">Area</th><th>What it does</th></tr>
+    <tr><td class="label"><span class="btn-label">Available</span> / <span class="btn-label">On Hand</span></td><td>Shows every figure in the list as available or on-hand units. Starts on <b>Available</b>. <a href="#en-im-measure">More</a></td></tr>
+    <tr><td class="label"><span class="btn-label">Excel Export</span></td><td>Downloads every SKU matching the current filters. <a href="#en-im-export">More</a></td></tr>
+    <tr><td class="label">Five summary counts</td><td><b>All SKUs</b>, <b>Active in Demand Pilot</b>, <b>Inactive in Demand Pilot</b>, <b style="color:#c42b2b">Inactive in ShipHero</b>, <b style="color:#1a5cdb">With stock from another SKU</b>. They count everything, whatever the filters, and clicking them does not filter (use the filters below).</td></tr>
+    <tr><td class="label">Search box</td><td>Matches the SKU, the product name, and the <b>source SKUs</b> named under a SKU. Part of a code is enough.</td></tr>
+    <tr><td class="label">Five filters</td><td>Product Type · DP Status · ShipHero · Sales Status · Original/Custom, in any combination. <a href="#en-im-filter">More</a></td></tr>
+    <tr><td class="label">Two checkboxes</td><td><b>With stock only</b>, <b>Stock from another SKU only</b></td></tr>
+    <tr><td class="label">List and footer</td><td>200 SKUs per page. The footer shows the number of matching SKUs on the left and <span class="btn-label">Previous</span> · <span class="btn-label">Next</span> with the page number on the right.</td></tr>
+  </table>
+  <div class="callout info">
+    <span class="callout-icon">⏳</span>
+    <div><b>The first load takes a few seconds.</b> Stock for about 12,000 SKUs arrives in one go; after that, search, filters and sorting are instant. Wait until “Loading...” disappears.</div>
+  </div>
+
+  <h3 id="en-im-columns">Reading the list</h3>
+  <table class="feat-table">
+    <tr><th style="width:170px">Column</th><th>Meaning</th></tr>
+    <tr><td class="label">Type</td><td>Product type code (CC, SC, FM, SWC, AC)</td></tr>
+    <tr><td class="label">SKU</td><td>The master SKU. When another SKU's stock is involved, a <span style="color:#1a5cdb">blue</span> or <span style="color:#b45309">amber</span> note sits right under it (<a href="#en-im-sources">see below</a>).</td></tr>
+    <tr><td class="label">Product</td><td>The SKU Master product name. Hover to read a long one.</td></tr>
+    <tr><td class="label">DP Status</td><td><span style="display:inline-block;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:700;border:1px solid #b7e0c4;background:#eefaf1;color:#1a7f3c">Active</span> or <span style="display:inline-block;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:700;border:1px solid #e2dfd8;background:#f0eee9;color:#6b7280">Inactive</span>. An inactive SKU's row has a light grey background.</td></tr>
+    <tr><td class="label">ShipHero</td><td>Grey <b>Active</b> (still updated) or <span style="display:inline-block;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:700;border:1px solid #f1b8b8;background:#fdeeee;color:#c42b2b">Inactive</span> (updates stopped). Hover Inactive for the last update day.</td></tr>
+    <tr><td class="label">Sales Status</td><td>In Production in grey; Hold, Discontinued and TBD in <span style="color:#b45309;font-weight:700">amber</span>.</td></tr>
+    <tr><td class="label">Orig/Custom</td><td>Original, Custom, Part</td></tr>
+    <tr><td class="label">Seven warehouses + Total</td><td>Units per warehouse and their sum. Zeros are shown in light grey (table below).</td></tr>
+  </table>
+  <table class="feat-table">
+    <tr><th style="width:150px">Warehouse column</th><th style="width:120px">Region</th><th>Notes</th></tr>
+    <tr><td class="label">Fullerton</td><td>West</td><td rowspan="4">California warehouses.</td></tr>
+    <tr><td class="label">Canary</td><td>West</td></tr>
+    <tr><td class="label">Dream Trans</td><td>West</td></tr>
+    <tr><td class="label">Linkone</td><td>West</td></tr>
+    <tr><td class="label">TTM</td><td>East</td><td>TTM Group</td></tr>
+    <tr><td class="label">TTM Jeff.</td><td>East</td><td>TTM Group Jefferson</td></tr>
+    <tr><td class="label">Other</td><td>-</td><td>Stock under any other warehouse name, collected here so nothing is left out.</td></tr>
+  </table>
+  <p><b>Sorting:</b> click a column heading to sort; click again to reverse. Text columns start A to Z (▲); quantity columns start <b>largest first</b> (▼), using the measure currently selected. Clicking a far-right heading (such as Total) can scroll the list sideways; use the horizontal scrollbar to bring the SKU column back.</p>
+
+  <h3 id="en-im-measure">Switching Available and On Hand</h3>
+  <div class="screenshot-box">
+    <img src="screenshots/inventory-management-06-on-hand-en.png" onerror="this.parentElement.innerHTML='<div class=\'screenshot-placeholder\'><div class=\'ph-icon\'>🔁</div><p>On Hand selected</p></div>'" alt="On Hand selected">
+    <div class="screenshot-caption">▲ On Hand selected: the blue side is the active one.</div>
+  </div>
+  <ul>
+    <li><b>Available</b> (default): “Is there stock we can sell right now?”</li>
+    <li><b>On Hand</b>: “How many units are physically there?” (clearing discontinued stock, comparing with a count)</li>
+  </ul>
+  <p>Switching changes the warehouse columns, the total, the figures in brackets in the notes, and the sort. The Excel file always has <b>both</b>, whichever is selected.</p>
+
+  <h3 id="en-im-filter">Finding SKUs with search and filters</h3>
+  <table class="feat-table">
+    <tr><th style="width:200px">Filter</th><th>Values</th></tr>
+    <tr><td class="label">Product Type</td><td>All, AC, CC, FM, SC, SWC</td></tr>
+    <tr><td class="label">DP Status</td><td>All, DP: Active, DP: Inactive</td></tr>
+    <tr><td class="label">ShipHero</td><td>All, ShipHero: Active, ShipHero: Inactive</td></tr>
+    <tr><td class="label">Sales Status</td><td>All, In Production, Hold, Discontinued, TBD</td></tr>
+    <tr><td class="label">Original/Custom</td><td>All, Original, Custom, Part</td></tr>
+    <tr><td class="label">☐ With stock only</td><td>Keeps SKUs whose On Hand <b>or</b> Available is not zero. A row can therefore show 0 in the Available view (units on hand, none available); switch to On Hand to see them.</td></tr>
+    <tr><td class="label">☐ Stock from another SKU only</td><td>Keeps SKUs with a blue or amber note under them.</td></tr>
+  </table>
+  <p>Changing a filter returns to the first page. Once a value is chosen the box shows only the value (e.g. “Discontinued”), so if you lose track of what is filtered, reload the page to reset everything.</p>
+
+  <h3 id="en-im-usecase">Common tasks, step by step</h3>
+
+  <p><b>① Find discontinued SKUs that still hold stock</b></p>
+  <div class="steps">
+    <div class="step">
+      <div class="step-num">1</div>
+      <div><h4>Set Sales Status to Discontinued</h4><p>Only SKUs marked Discontinued remain.</p></div>
+    </div>
+    <div class="step">
+      <div class="step-num">2</div>
+      <div><h4>Tick ☑ With stock only</h4><p>Only SKUs with at least one unit somewhere remain.</p></div>
+    </div>
+    <div class="step">
+      <div class="step-num">3</div>
+      <div><h4>Click the Total heading</h4><p>The SKUs with the most stock come first. For physical units, switch to <span class="btn-label">On Hand</span>.</p></div>
+    </div>
+    <div class="step">
+      <div class="step-num">4</div>
+      <div><h4>Export if needed</h4><p>Useful for sharing a clearance plan.</p></div>
+    </div>
+  </div>
+  <div class="screenshot-box">
+    <img src="screenshots/inventory-management-05-discontinued-en.png" onerror="this.parentElement.innerHTML='<div class=\'screenshot-placeholder\'><div class=\'ph-icon\'>🗃️</div><p>Discontinued SKUs with stock</p></div>'" alt="Discontinued SKUs with stock">
+    <div class="screenshot-caption">▲ Sales Status = Discontinued, ☑ With stock only, Total descending. The footer shows how many SKUs match. A row with an Available total of 0, like the last one, has units on hand only.</div>
+  </div>
+  <div class="callout warn">
+    <span class="callout-icon">⚠️</span>
+    <div>A discontinued SKU whose DP Status is <b>Active</b> still appears on Demand Planning. If it is no longer being planned, agree with the team on setting it Inactive in SKU Master.</div>
+  </div>
+
+  <p><b>② Check stock on TBD SKUs</b>: Sales Status = <b>TBD</b>, ☑ With stock only. Decide first on the TBD SKUs holding the most stock.</p>
+  <p><b>③ Find stock in one warehouse</b>: click that warehouse's heading (e.g. <b>TTM</b>) to list the SKUs with the most stock there first. Combine with the Product Type filter.</p>
+  <p><b>④ Check stock on products dropped from ShipHero</b>: see “Red figures” below.</p>
+
+  <h3 id="en-im-red">Red figures: stock ShipHero stopped updating</h3>
+  <p>Warehouse stock is refreshed from ShipHero every day. When a product is <b>made inactive or deleted</b> in ShipHero, its SKU stops being updated and keeps <b>the quantity from the last day it was received</b>. Those quantities are <b style="color:#c42b2b">red</b>, and the ShipHero column shows <span style="display:inline-block;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:700;border:1px solid #f1b8b8;background:#fdeeee;color:#c42b2b">Inactive</span>.</p>
+  <div class="screenshot-box">
+    <img src="screenshots/inventory-management-03-shiphero-inactive-en.png" onerror="this.parentElement.innerHTML='<div class=\'screenshot-placeholder\'><div class=\'ph-icon\'>🟥</div><p>SKUs inactive in ShipHero</p></div>'" alt="SKUs inactive in ShipHero">
+    <div class="screenshot-caption">▲ ShipHero = Inactive, ☑ With stock only. Figures from warehouses that stopped updating are red (zeros in faded red). Some SKUs, like CA-FM-80-FM13274, are still updated at one warehouse (TTM Jeff. 41) and stopped at the others.</div>
+  </div>
+  <ul>
+    <li><b>When does a figure turn red?</b> When it is <b>more than 7 days older</b> than the most recent update anywhere in the stock data. An update a day or two late does not turn anything red.</li>
+    <li><b>Last update day:</b> hover a red figure or the Inactive badge to see “ShipHero has not updated this SKU since …”.</li>
+    <li><b>Check it, do not write it off.</b> A product inactive in ShipHero often still has units on the shelf. <code>CA-NP-01-BK</code> stopped updating on 2026-10-20, and a month later ShipHero still showed the same 196 at Fullerton. These figures therefore <b>stay in the numbers</b>, here and on Demand Planning.</li>
+    <li><b>What this page cannot tell:</b> whether the product is <b>inactive or deleted</b> in ShipHero, or <b>at which warehouse</b> it is inactive. The data does not say. Check ShipHero for the exact state.</li>
+  </ul>
+
+  <h3 id="en-im-sources">Notes under a SKU: stock from another SKU</h3>
+  <table class="feat-table">
+    <tr><th style="width:250px">Note</th><th>Meaning</th><th style="width:230px">In this row's figures?</th></tr>
+    <tr><td class="label" style="color:#b45309">Demand Planning also adds <code>(old SKU) (35)</code></td><td>A renamed car cover. The factory now makes only the new SKU (<b>TN → TNS</b>, colour <b>BKGR → BKLG</b>), but stock remains on the old one. Demand Planning <b>adds</b> the old SKU's stock onto the new SKU's row. Only when both SKUs are Active.</td><td><b>No.</b> The old SKU shows its own stock on its own row, so the note is information only; the same units are not counted twice.</td></tr>
+    <tr><td class="label" style="color:#1a5cdb">Includes stock from <code>(source SKU) (12)</code></td><td>One of two fixed pairs managed as a single SKU: <code>CC-CP-07-N-GR</code> → <code>CC-CP-03-M-GR-1TO</code>, <code>C-SJ-GR-7</code> → <code>CC-CS-03-J-GR-1TO</code>. Shown only while the source SKU holds stock.</td><td><b>Yes.</b> The source's stock is in this row's warehouse figures, which are shown in <span style="color:#1a5cdb;font-weight:700">blue</span>; hover for each source's units. The source SKU's own row shows 0.</td></tr>
+  </table>
+  <div class="screenshot-box">
+    <img src="screenshots/inventory-management-04-other-sku-en.png" onerror="this.parentElement.innerHTML='<div class=\'screenshot-placeholder\'><div class=\'ph-icon\'>🔗</div><p>SKUs with stock from another SKU</p></div>'" alt="SKUs with stock from another SKU">
+    <div class="screenshot-caption">▲ ☑ Stock from another SKU only. E.g. under CC-CC-15-BMZ301-BKLG-STR: “Demand Planning also adds CC-CC-15-BMZ301-BKGR-STR (35)”. This row's TTM 11 and TTM Jeff. 8 do not include those 35; Demand Planning adds them together.</div>
+  </div>
+  <p>Searching for the <b>old or source SKU</b> also brings up the row that receives its stock. When a warehouse figure is both stale and from a source SKU, <b>red wins</b>, so a stopped update is noticed first.</p>
+
+  <h3 id="en-im-export">Excel Export</h3>
+  <p><span class="btn-label">Excel Export</span> saves every SKU matching the current filters and search, <b>across all pages</b> (not just the 200 on screen), as <code>Inventory Management.xlsx</code>. It holds more than the screen does.</p>
+  <table class="feat-table">
+    <tr><th style="width:250px">Column</th><th>Contents</th></tr>
+    <tr><td class="label">Product Type · SKU · Product Name</td><td>Type, SKU, product name</td></tr>
+    <tr><td class="label">DP Status · ShipHero</td><td>active / inactive</td></tr>
+    <tr><td class="label">ShipHero last update</td><td>Warehouses that stopped updating and their last day, e.g. <code>Fullerton 2026-10-20</code></td></tr>
+    <tr><td class="label">Sales Status · Original/Custom</td><td>Sales status, product kind</td></tr>
+    <tr><td class="label">(warehouse) On Hand · (warehouse) Available</td><td>Both measures for each of the seven warehouses, whatever is selected on screen</td></tr>
+    <tr><td class="label">Total On Hand · Total Available</td><td>Totals</td></tr>
+    <tr><td class="label">Includes stock from</td><td>The blue note: source SKUs and their on-hand / available units</td></tr>
+    <tr><td class="label">Demand Planning adds from</td><td>The amber note: old SKUs Demand Planning adds, with their on-hand / available units</td></tr>
+  </table>
+
+  <h3 id="en-im-dp">Why the figures differ from Demand Planning</h3>
+  <table class="feat-table">
+    <tr><th style="width:230px">Difference</th><th>Explanation</th></tr>
+    <tr><td class="label">When the figures are from</td><td>This page reads warehouse stock <b>live</b> every time it opens, so it closely matches ShipHero. Demand Planning shows what was stored at the <b>last Sync</b>; stock that moved since then differs.</td></tr>
+    <tr><td class="label">Which SKUs</td><td>Demand Planning shows DP Active SKUs only. This page shows inactive ones too.</td></tr>
+    <tr><td class="label">How stock is combined</td><td>Stock on an old SKU in an amber note is added onto the new SKU on Demand Planning, but stays on its own row here.</td></tr>
+  </table>
+
+  <h3>When a warning appears</h3>
+  <table class="feat-table">
+    <tr><th style="width:330px">Message</th><th>Meaning and what to do</th></tr>
+    <tr><td class="label" style="color:#8a5300">The warehouse stock feed could not be read. Quantities are shown as 0.</td><td>The SKU list loaded, but the stock data did not. <b>Zeros shown now do not mean out of stock.</b> Use the page for statuses only, and reload later before judging stock. Tell the development team if it persists.</td></tr>
+    <tr><td class="label" style="color:#c42b2b">Failed to load inventory.</td><td>The list itself did not load. Reload, and tell the development team if it persists.</td></tr>
+    <tr><td class="label">No SKUs match the current filter.</td><td>No SKU matches the filter combination. Set filters back to All or untick the checkboxes.</td></tr>
+  </table>
+
+  <h3>FAQ</h3>
+  <table class="feat-table">
+    <tr><th style="width:300px">Question</th><th>Answer</th></tr>
+    <tr><td class="label">Can I change a status here?</td><td>No, the page is read-only. DP Status and Sales Status are changed in SKU Master.</td></tr>
+    <tr><td class="label">“With stock only” is on, but a row shows 0.</td><td>It has units on hand and none available. Switch to On Hand.</td></tr>
+    <tr><td class="label">Can I trust a red figure?</td><td>It is the quantity on the last day received. The units are probably still there, but confirm the current count in ShipHero or with the warehouse.</td></tr>
+    <tr><td class="label">Clicking a summary count does nothing.</td><td>The counts are totals only. To filter, use the filters (e.g. ShipHero → ShipHero: Inactive).</td></tr>
+    <tr><td class="label">I cannot see this menu.</td><td>It needs permission to view Demand Planning. Ask an administrator.</td></tr>
+  </table>
+</section>

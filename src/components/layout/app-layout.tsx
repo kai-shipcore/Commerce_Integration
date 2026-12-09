@@ -160,13 +160,14 @@ export function AppLayout({ children }: AppLayoutProps) {
       .sort((left, right) => right.href.length - left.href.length)[0] ?? null;
   }, [appPathname]);
   const manualHref = useMemo(() => {
-    const menuId = matchedItem && MANUAL_DOC_BY_MENU_ID[matchedItem.id] ? matchedItem.id : DEFAULT_MANUAL_MENU_ID;
+    const topic = matchedItem?.id ?? (appPathname === "/settings" ? "settings" : DEFAULT_MANUAL_MENU_ID);
+    const menuId = MANUAL_DOC_BY_MENU_ID[topic] ? topic : DEFAULT_MANUAL_MENU_ID;
     const anchor = menuId === "sku-forecasts"
-      ? SKU_FORECAST_SECTION_ANCHOR_BY_TAB[searchParams.get("tab") ?? "sales"]
+      ? (SKU_FORECAST_SECTION_ANCHOR_BY_TAB[searchParams.get("tab") ?? "sales"] ?? "sp-analysis")
       : undefined;
 
-    return withBasePath(`/manual/${menuId}?lang=${locale}${anchor ? `#${anchor}` : ""}`);
-  }, [locale, matchedItem, searchParams]);
+    return withBasePath(`/manual/${menuId}?lang=${locale}${anchor ? `#${locale === "en" ? "en-" : ""}${anchor}` : ""}`);
+  }, [appPathname, locale, matchedItem, searchParams]);
 
   useEffect(() => {
     let cancelled = false;

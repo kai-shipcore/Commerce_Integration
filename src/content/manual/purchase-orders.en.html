@@ -1,0 +1,12 @@
+<section class="page-section">
+  <h2>Purchase Orders</h2>
+  <p>Search by PO, SKU or factory, then select an order on the left. The Pending filter includes orders under review and approved orders awaiting dispatch.</p>
+  <h3>Create a PO</h3>
+  <p>Choose + Add PO, enter the PO number, order date, ETA and factory, then review the destination, manager and memo. Add at least one master SKU with a positive quantity. Use + Add for more lines. The shortage autofill, import and template buttons on this form currently have no action.</p>
+  <h3>Check master data and load</h3>
+  <p>Leaving the SKU field looks up MOQ and unit CBM. Leaving either edited reference field attempts to update SKU Master immediately, even before the PO is saved. Review units, volume, estimated containers and load rate. The simulation uses 67.5 m³ per container and displays an 80–95% recommended load.</p>
+  <h3>Review, approve and dispatch</h3>
+  <p>Save a draft or use Save &amp; Request Review. An approver can approve a draft directly or approve or reject a pending request. After approval, Send to Factory records the sent status. Sent orders lock SKU editing.</p>
+  <h3>Resubmit a rejected PO</h3>
+  <p>Rejecting a pending or approved PO returns it to Draft. Correct the quantities or ETA and request review again. The server accepts approve, reject and send-to-factory actions from planner, admin and dev roles. The controls also depend on Container Planning status permission.</p>
+</section>

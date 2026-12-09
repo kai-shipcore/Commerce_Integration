@@ -1,9 +1,9 @@
-  <h3 id="sku-master-floor-mat-sets">④ Manage Floor Mat Set Links</h3>
+  <h3 id="en-sku-master-floor-mat-sets">Manage Floor Mat Set Links</h3>
   <p>A finished Floor Mat set SKU can be different from the loose 1st Row, 2nd Row, and 3rd Row SKUs kept in inventory. Use set links to record <strong>which component SKUs belong to each finished set</strong>. Demand Planning uses these links to calculate Floor Mat set stock and available pairs.</p>
 
   <div class="callout info"><span class="callout-icon">💡</span><div><b>Quick workflow:</b> Filter Product to <strong>Floor Mat</strong> → find the set SKU → click <span class="btn-label">Edit</span> → enter Type and set links → click <span class="btn-label">Done</span>.</div></div>
 
-  <h3 class="sub">1. Choose the Type first</h3>
+  <h3 class="sub">1. Choose the Floor Mat Type first</h3>
   <table class="feat-table">
     <tr><th style="width:170px">Type</th><th>Meaning</th><th>Use it for</th></tr>
     <tr><td class="label">1+2 Set</td><td>A finished set with rows 1 and 2</td><td>The Master Set SKU sold as a 1st + 2nd Row set</td></tr>
@@ -20,7 +20,7 @@
     <div class="step"><div class="step-num">2</div><div><h4>Enter the 1st and 2nd Row SKUs</h4><p>Enter the <strong>1st Row (Front) SKU</strong>, then the <strong>2nd Row (Rear) SKU</strong> when the set has one. A 2nd Row link requires a 1st Row link.</p></div></div>
     <div class="step"><div class="step-num">3</div><div><h4>Choose Pre-Order availability</h4><p>Set <strong>1~2 Row Pre-Order?</strong> to Yes or No. Leave it as <strong>—</strong> when it has not been decided.</p></div></div>
     <div class="step"><div class="step-num">4</div><div><h4>Add 3rd Row SKUs when needed</h4><p>Click <span class="btn-label">+ Add 3rd Row SKU</span>, then enter the SKU and its Pre-Order value. Add more than one when needed, use ↑ and ↓ to reorder them, and ✕ to remove one.</p></div></div>
-    <div class="step"><div class="step-num">5</div><div><h4>Enter old set SKUs</h4><p>Enter any previous set SKUs in <strong>Old Set SKU</strong>, one per line. They are used when old set inventory must be included in the current set calculation.</p></div></div>
+    <div class="step"><div class="step-num">5</div><div><h4>Enter old set SKUs</h4><p>Enter any previous set SKUs in <strong>Old Set SKU</strong>, one per line. Use these to identify the former set codes.</p></div></div>
     <div class="step"><div class="step-num">6</div><div><h4>Save</h4><p>Review the links and click <span class="btn-label">Done</span>. The saved set summary appears below the row.</p></div></div>
   </div>
 
@@ -38,7 +38,7 @@
   <p>Use <span class="btn-label">Excel Import</span> → <span class="btn-label">Download Template</span> to maintain Floor Mat links together with CBM, MOQ, and the other SKU Master values.</p>
   <table class="feat-table">
     <tr><th style="width:190px">Excel column</th><th>How to enter it</th></tr>
-    <tr><td class="label">Type</td><td>Use <code>1+2 Set</code>, <code>1+2+3 Set</code>, <code>1st Row</code>, <code>2nd Row</code>, or <code>3rd Row</code>.</td></tr>
+    <tr><td class="label">Floor Mat Type</td><td>Use <code>1+2 Set</code>, <code>1+2+3 Set</code>, <code>1st Row</code>, <code>2nd Row</code>, or <code>3rd Row</code>.</td></tr>
     <tr><td class="label">1st Row SKU</td><td>Enter one 1st Row component SKU.</td></tr>
     <tr><td class="label">2nd Row SKU</td><td>Enter one 2nd Row component SKU, or leave it blank when there is none.</td></tr>
     <tr><td class="label">3rd Row SKU</td><td>Separate several values with <code>|</code> or line breaks, for example <code>SKU-A|SKU-B</code>.</td></tr>
@@ -49,53 +49,14 @@
   <div class="callout warn"><span class="callout-icon">⚠️</span><div><b>3rd Row order matters.</b> If 3rd Row SKU is <code>SKU-A|SKU-B</code>, the first 3 Pre-Order value belongs to SKU-A and the second belongs to SKU-B. When the counts do not match, that row's 3rd Row Pre-Order values are skipped and a warning appears in the preview; the row's other valid changes can still be applied.</div></div>
   <div class="callout info"><span class="callout-icon">🔎</span><div><b>Review before applying:</b> Choosing a file does not save immediately. Check Type, <strong>Set Links</strong>, and unknown linked-SKU warnings in the change preview, then click <span class="btn-label">Confirm &amp; Apply</span>.</div></div>
 
-  <h3 id="sku-master-toolbar">⑤ Search, Filters, and CSV Export</h3>
-  <p>Use the top toolbar to find SKUs quickly and save the current result set for review or bulk maintenance.</p>
-  <table class="feat-table">
-    <tr><th style="width:180px">Feature</th><th>How to use it</th><th>What to know</th></tr>
-    <tr><td class="label">SKU Search</td><td>Enter any part of a Master SKU. The list refreshes automatically after a short delay.</td><td><span class="btn-label">Reset</span> clears the search and returns to page 1.</td></tr>
-    <tr><td class="label">Product, Status, Type</td><td>Combine product group, active status, and sales type filters to narrow the list.</td><td>The default status is <strong>Active</strong>. Select <strong>All Status</strong> or <strong>Inactive</strong> when a retired SKU is missing.</td></tr>
-    <tr><td class="label">Download CSV</td><td>Exports <strong>all rows</strong> matching the current search and filters, not only the visible page.</td><td>The file contains product, Master SKU, product name, category, status, CBM, MOQ, order multiple, case quantity, and weight.</td></tr>
-  </table>
-  <div class="callout tip"><span class="callout-icon">💡</span><div><b>Can the export be imported again?</b> Yes. It contains the Master SKU, CBM, MOQ, and Order Multiple columns recognized by Excel Import. Extra columns are ignored. Sales Type is not currently included in the CSV export.</div></div>
-
-  <h3 id="sku-master-inventory-sync">⑥ Sync Inventory — Refresh the SKU List</h3>
-  <p><span class="btn-label">Sync Inventory</span> reads Master SKUs from <code>ecommerce_data.coverland_inventory_by_warehouse</code> and adds or updates records in <code>shipcore.fc_products</code>. SKU Master edit permission is required.</p>
-  <div class="steps">
-    <div class="step"><div class="step-num">1</div><div><h4>Start the sync</h4><p>Make sure no one is in the middle of a bulk edit, then click <span class="btn-label">Sync Inventory</span>.</p></div></div>
-    <div class="step"><div class="step-num">2</div><div><h4>Collect and normalize SKUs</h4><p>Blank and duplicate SKUs are removed, SKU formatting is normalized, and defaults for new SKUs are inferred from their SKU pattern.</p></div></div>
-    <div class="step"><div class="step-num">3</div><div><h4>Insert or refresh</h4><p>Missing SKUs are inserted. Existing rows have blank product/category details filled in and are set to <strong>Active</strong>.</p></div></div>
-    <div class="step"><div class="step-num">4</div><div><h4>Review the result</h4><p>Check the synchronized count in the completion message. The list reloads automatically.</p></div></div>
-  </div>
-  <table class="feat-table">
-    <tr><th style="width:220px">Data</th><th>Sync behavior</th></tr>
-    <tr><td class="label">New SKU</td><td>Inserted as Active with inferred product group, CBM, MOQ, order multiple, case quantity, and weight defaults.</td></tr>
-    <tr><td class="label">Existing CBM/MOQ/Multiple</td><td><strong>Preserved.</strong> Inventory sync does not overwrite maintained planning values.</td></tr>
-    <tr><td class="label">Existing Sales Type</td><td><strong>Preserved.</strong> Sales Type is not supplied by the inventory source.</td></tr>
-    <tr><td class="label">Existing Status</td><td>Set to <strong>Active</strong> when the SKU still exists in the external inventory list.</td></tr>
-    <tr><td class="label">SKU absent from source</td><td>Not automatically deleted or deactivated; the existing SKU Master row remains.</td></tr>
-  </table>
-  <div class="callout warn"><span class="callout-icon">⚠️</span><div><b>Inactive SKU warning:</b> An inactive SKU that still exists in the inventory source can become active again after synchronization. Review <strong>All Status</strong> after the sync.</div></div>
-
-  <h3 id="sku-master-excel-import">⑦ Excel/CSV Import — Update Reference Values in Bulk</h3>
-  <p><span class="btn-label">Excel Import</span> adds or updates <strong>CBM, MOQ, and Order Multiple</strong> for many SKUs. It accepts <code>.xlsx</code>, <code>.xls</code>, and <code>.csv</code> files and requires SKU Master edit permission.</p>
-  <div class="steps">
-    <div class="step"><div class="step-num">1</div><div><h4>Prepare a template</h4><p>Download the template or prepare headers in an existing file. <strong>Master SKU</strong> is required, with at least one valid CBM, MOQ, or Order Multiple value.</p></div></div>
-    <div class="step"><div class="step-num">2</div><div><h4>Choose a file</h4><p>Select the Excel or CSV file. Master SKUs are uppercased and normalized to the internal SKU format.</p></div></div>
-    <div class="step"><div class="step-num">3</div><div><h4>Review the preview</h4><p>Check the <strong>New, Updated, and Unchanged</strong> counts and each field's <strong>current → new</strong> value. Nothing has been written yet.</p></div></div>
-    <div class="step"><div class="step-num">4</div><div><h4>Confirm and apply</h4><p>Click <span class="btn-label">Confirm &amp; Apply</span>. Unchanged rows are skipped, and the final inserted/updated counts are shown.</p></div></div>
-  </div>
-  <table class="feat-table">
-    <tr><th style="width:180px">Column</th><th>Validation</th><th>Blank cell behavior</th></tr>
-    <tr><td class="label">Master SKU</td><td>Required; use a SKU containing a hyphen (<code>-</code>).</td><td>The row is skipped.</td></tr>
-    <tr><td class="label">CBM</td><td>A number greater than zero. The first number can be read from cells containing commas or units.</td><td>The current value is retained for an existing SKU.</td></tr>
-    <tr><td class="label">MOQ</td><td>An integer of at least 1.</td><td>The current value is retained for an existing SKU.</td></tr>
-    <tr><td class="label">Order Multiple</td><td>An integer of at least 1.</td><td>The current value is retained for an existing SKU.</td></tr>
-  </table>
-  <div class="callout info"><span class="callout-icon">🧾</span><div><b>When importing a new SKU:</b> Missing reference values are filled with defaults inferred from the SKU pattern. Product details, case quantity, and weight are also created. Always verify the preview's final values.</div></div>
-  <div class="callout warn"><span class="callout-icon">⚠️</span><div><b>Duplicates and multiple sheets:</b> Only one row is used for a duplicate SKU. With duplicate SKUs across sheets, sheet priority and CBM precision may determine which row wins. For critical imports, keep one row per SKU in a single template sheet.</div></div>
-
-  <h3 id="sku-master-price-history">⑧ Price History — Review Factory-specific Effective Prices</h3>
+  <h3>Export the filtered records</h3>
+  <p>Download CSV includes all rows matching the current search and filters. It includes status, sales status, floor mat type, fixed size, unit CBM, MOQ, order multiple, case quantity, weight and set links.</p>
+  <h3>Confirm an inventory sync</h3>
+  <p>Sync Inventory first displays its effects. Run Sync imports new master SKUs, updates product details and marks existing SKUs present in the external inventory list Active. Manual sales status, floor mat type and set links are retained. Physical stock quantities stay as recorded. The shared Demand Planning sync only adds missing master records.</p>
+  <h3>Import Excel or CSV changes</h3>
+  <p>Use Excel Import to download the template or select .xlsx, .xls or .csv. Enter the required Master SKU and the fields to change. Unit CBM must be positive, MOQ and Order Multiple are integers of at least one, Status accepts active/inactive and Sales Status accepts Hold/Discontinued/TBD. Use O to enable Fixed Size and X to clear it. Empty value fields retain their current values. Use the six link columns described above for sets.</p>
+  <p>Review New, Updated and Unchanged counts and compare the previous and proposed field values. When a SKU is repeated across sheets, sheet priority matters. Check missing-component warnings and third-row preorder counts, then choose Confirm &amp; Apply.</p>
+  <h3 id="en-sku-master-price-history">Price History — Review Factory-specific Effective Prices</h3>
   <p>Click <span class="btn-label">Price</span> or click a row while it is not being edited to open the right-side drawer. The feature is visible only to users with <strong>Invoice Price Control read permission</strong>.</p>
   <table class="feat-table">
     <tr><th style="width:190px">Area</th><th>How it works</th></tr>
@@ -108,11 +69,11 @@
   </table>
   <div class="callout tip"><span class="callout-icon">💡</span><div><b>No Price button?</b> Ask an administrator to check <strong>Invoice Price Control → Read</strong>. Create, edit, and delete actions are also shown independently according to permission.</div></div>
 
-  <h3 id="sku-master-troubleshooting">⑨ Troubleshooting</h3>
+  <h3 id="en-sku-master-troubleshooting">Troubleshooting</h3>
   <table class="feat-table">
     <tr><th style="width:240px">Symptom</th><th>What to check</th></tr>
     <tr><td class="label">A SKU is missing</td><td>Change the default Active filter to <strong>All Status</strong>, then clear search, product, and sales type filters.</td></tr>
-    <tr><td class="label">Import preview is empty</td><td>Confirm a Master SKU header, a hyphenated SKU, and at least one valid CBM, MOQ, or Order Multiple value.</td></tr>
+    <tr><td class="label">Import preview is empty</td><td>Confirm a Master SKU header, a hyphenated SKU, and at least one supported update field.</td></tr>
     <tr><td class="label">Some file values were ignored</td><td>Blank cells preserve current values. CBM must be positive; MOQ and Order Multiple must be integers of at least 1.</td></tr>
     <tr><td class="label">Inventory sync fails</td><td>Check SKU Master edit permission and the lookup database configuration. Send the message shown at the bottom of the screen to an administrator.</td></tr>
     <tr><td class="label">An edited value reverted</td><td>The row returns to its previous values when saving fails. Check permissions and values, then save again.</td></tr>

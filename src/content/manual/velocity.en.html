@@ -22,7 +22,7 @@
     <tr><th style="width:190px">Control</th><th>How to use it</th></tr>
     <tr><td class="label">Item</td><td>Select one product family. The table layout changes automatically for that product.</td></tr>
     <tr><td class="label">Channels</td><td>Select several channels at once. <span class="btn-label">All</span> selects or clears all eight channels.</td></tr>
-    <tr><td class="label">Mode</td><td><strong>Sales</strong> shows regular sales, <strong>TTM</strong> shows TTM-classified orders, and <strong>Pre-Order</strong> shows preorder demand.</td></tr>
+    <tr><td class="label">Mode</td><td><strong>Sales</strong> includes preorders, <strong>TTM</strong> shows TTM-classified orders, and <strong>Pre-Order</strong> shows preorder demand.</td></tr>
     <tr><td class="label">Period / Custom</td><td>Use rolling day windows or exact start and end dates. Up to five periods can be compared.</td></tr>
     <tr><td class="label">Order date basis</td><td>Every total is aggregated on the <strong>UTC</strong> order date. There is no timezone setting, and Demand Planning uses the same basis.</td></tr>
     <tr><td class="label">Last synced</td><td>When the displayed snapshot was last refreshed from source orders.</td></tr>
@@ -39,9 +39,9 @@
   <h3>Understanding Modes</h3>
   <table class="feat-table">
     <tr><th style="width:160px">Mode</th><th>Included data</th><th>Best use</th></tr>
-    <tr><td class="label">Sales</td><td>Orders classified as regular sales</td><td>Review recent demand for inventory planning</td></tr>
+    <tr><td class="label">Sales</td><td>Sales units including preorders</td><td>Review recent demand for inventory planning</td></tr>
     <tr><td class="label">TTM</td><td>Orders classified as TTM</td><td>Compare TTM demand separately from regular sales</td></tr>
-    <tr><td class="label">Pre-Order</td><td>Preorders and, where applicable, TTM preorders</td><td>Review reserved demand not treated as regular sales</td></tr>
+    <tr><td class="label">Pre-Order</td><td>Preorders and, where applicable, TTM preorders</td><td>Review preorder demand within sales</td></tr>
   </table>
   <div class="callout warn"><span class="callout-icon">⚠️</span><div><b>Avoid accidental double counting:</b> Sales, TTM, and Pre-Order are different classifications. Do not add them together without confirming the business meaning.</div></div>
 
@@ -98,10 +98,12 @@
   <table class="feat-table">
     <tr><th style="width:210px">Symptom</th><th>What to check</th></tr>
     <tr><td class="label">No table</td><td>Make sure at least one channel is selected.</td></tr>
-    <tr><td class="label">Expected order is missing</td><td>Check product, channel, mode, period, and UTC/LA basis. Default windows exclude the latest two days.</td></tr>
+    <tr><td class="label">Expected order is missing</td><td>Check product, channel, mode, period, and UTC order date. Default windows exclude the latest two days.</td></tr>
     <tr><td class="label">No Custom columns</td><td>Custom columns are shown only for Seat Cover.</td></tr>
     <tr><td class="label">Data looks old</td><td>Check Last synced and run <span class="btn-label">Sync</span> if you have permission.</td></tr>
     <tr><td class="label">Sync already in progress</td><td>Another user may be syncing. Wait briefly and try again.</td></tr>
-    <tr><td class="label">Date totals differ</td><td>Totals use the UTC order date, so an order placed after 5pm Los Angeles time counts on the next day.</td></tr>
+    <tr><td class="label">Date totals differ</td><td>Totals use the UTC order date, so use the date after converting the order timestamp to UTC.</td></tr>
   </table>
+  <h3>Inspect FBA web SKUs and renamed products</h3>
+  <p>Select Amazon FBA USA or Canada and choose Web SKU to see FBA sales by listing. Master SKU view can include other channels. Sales includes preorders, so adding Pre-Order to Sales double counts them. When Sync can read Workbench SKU history it moves sales from former codes to the current code. If the history is unavailable, the sync uses the codes on the orders.</p>
 </section>

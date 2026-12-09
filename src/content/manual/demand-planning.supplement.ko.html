@@ -44,7 +44,7 @@
     <tr><th style="width:180px">설정</th><th>동작</th></tr>
     <tr>
       <td class="label">자동 계산</td>
-      <td>기본 설정입니다. Seat Cover(SC), Car Cover(CC), Floor Mat(FM) 각각의 최근 90일 판매량을 사용해 <code>마켓 판매량 ÷ Shopify 판매량</code> 비중을 Sync할 때마다 새로 계산합니다. 자동값은 입력란에 연한 회색으로 표시됩니다.</td>
+      <td>기본 설정입니다. Seat Cover(SC), Car Cover(CC), Floor Mat(FM), Steering Wheel Cover(SWC) 각각의 최근 90일 판매량을 사용해 <code>마켓 판매량 ÷ Shopify 판매량</code> 비중을 Sync할 때마다 새로 계산합니다. 자동값은 입력란에 연한 회색으로 표시됩니다.</td>
     </tr>
     <tr>
       <td class="label">수동 입력</td>
@@ -251,22 +251,34 @@
   <p><span class="btn-label">Sync</span>는 화면만 새로 고치는 버튼이 아닙니다. 최신 판매·재고 데이터를 가져오고 Demand Planning 계산을 다시 만드는 백그라운드 작업입니다. 버튼을 누르면 먼저 실행 작업과 주의사항이 나오므로 내용을 확인한 뒤 <strong>확인 후 Sync 시작</strong>을 누르세요.</p>
 
   <ol>
-    <li><span class="btn-label">Sync</span>를 누르고 확인 화면의 작업 범위를 읽습니다.</li>
+    <li><span class="btn-label">Sync</span>를 누르고 확인 화면의 작업 범위를 읽습니다. 이 단계에서는 아직 아무것도 실행되지 않으므로, 망설여지면 <span class="btn-label">취소</span>를 누르면 됩니다.</li>
     <li><strong>확인 후 Sync 시작</strong>을 누릅니다. 보통 3~5분이 걸리며 데이터 양이나 다른 동기화 작업에 따라 더 오래 걸릴 수 있습니다.</li>
     <li>완료되면 대시보드가 새 결과로 다시 로드됩니다. 기다리는 동안 페이지를 이동하거나 브라우저를 닫아도 서버의 작업은 취소되지 않습니다.</li>
     <li>나중에 결과를 확인하려면 <span class="btn-label">동기화 이력</span>을 엽니다.</li>
   </ol>
 
+  <div class="screenshot-box">
+    <img src="screenshots/dp-sync-confirm.png" onerror="this.parentElement.innerHTML='<div class='screenshot-placeholder'><div class='ph-icon'>🔄</div><p>Sync 확인 창</p></div>'" alt="Sync 확인 창" style="max-width:520px">
+    <div class="screenshot-caption">▲ Sync 확인 창 — 실행할 작업 여섯 가지와 시작 전 주의사항. <strong>확인 후 Sync 시작</strong>을 눌러야 실제로 시작됩니다.</div>
+  </div>
   <table class="feat-table">
     <tr><th style="width:200px">Sync가 갱신하는 항목</th><th>쉬운 설명</th></tr>
     <tr><td class="label">판매 스냅샷</td><td>최신 Link·Custom 판매 데이터를 가져와 기간별 판매량과 일평균 판매량을 다시 계산합니다.</td></tr>
     <tr><td class="label">재고와 Transit</td><td>창고별 재고를 갱신하고 Transit 재고를 전체 대조하여 누락되거나 어긋난 값을 보정합니다.</td></tr>
     <tr><td class="label">OOS와 손실 수요</td><td>품절 기간, 최근 90일 품절 일수, 품절로 놓친 예상 수요를 다시 계산합니다.</td></tr>
     <tr><td class="label">Master SKU</td><td>판매·재고에는 있지만 SKU Master에 없는 SKU만 보완합니다. 이미 있는 SKU의 활성/비활성 설정은 바꾸지 않습니다.</td></tr>
-    <tr><td class="label">Container와 화면 캐시</td><td>Container 정보를 Workbench System과 맞추고, 이전 화면 캐시를 비워 새 결과가 보이게 합니다.</td></tr>
+    <tr><td class="label">활성 SKU 행</td><td>SKU Master에서 Active인데 아직 재고도 판매도 없는 SKU(예: 첫 컨테이너를 기다리는 신상품)도 0으로 된 행을 만들어 그리드에 보이게 합니다. 그래서 SKU를 Active로 바꾼 뒤에는 <strong>다음 Sync 후</strong> 그리드에 나타납니다.</td></tr>
+    <tr><td class="label">Container → Workbench</td><td>Final·Shipped·Complete 상태의 컨테이너(상태, 도착 창고, ETA, 품목)를 Workbench로 보냅니다. Draft는 보내지 않습니다. 결과 읽는 법은 ㉕를 보세요.</td></tr>
+    <tr><td class="label">판매율 → Workbench</td><td>통계 계산이 성공하면, 활성 SKU마다 이 화면의 <strong>T.Avg 현재</strong>(하루 평균 판매량)를 Workbench로 보냅니다. 선주문 팀이 이 값을 씁니다.</td></tr>
+    <tr><td class="label">화면 캐시</td><td>이전 화면 캐시를 비워 새 결과가 보이게 합니다.</td></tr>
   </table>
+  <div class="callout warn"><span class="callout-icon">⚠️</span><div><b>Sync는 다른 시스템에도 영향을 줍니다.</b> Workbench의 컨테이너 정보는 Sync 때마다 이 화면 기준으로 <strong>덮어써집니다</strong>. Workbench에서 직접 고친 상태·ETA·품목은 다음 Sync에서 사라지니, 컨테이너 정보는 이 시스템(컨테이너 계획)에서 고치세요.</div></div>
 
   <h3 class="sub">동기화 이력 읽는 법</h3>
+  <div class="screenshot-box">
+    <img src="screenshots/dp-sync-history.png" onerror="this.parentElement.innerHTML='<div class='screenshot-placeholder'><div class='ph-icon'>🕘</div><p>동기화 이력</p></div>'" alt="동기화 이력">
+    <div class="screenshot-caption">▲ 동기화 이력 — 왼쪽 목록에서 실행을 고르면 오른쪽에 처리 건수와 각 숫자의 뜻이 나옵니다. (예시 화면의 요청자 주소는 가렸습니다.)</div>
+  </div>
   <p><span class="btn-label">동기화 이력</span>에는 최근 작업이 최신순으로 표시됩니다. 상태 필터로 필요한 작업만 볼 수 있고, 행을 선택하면 Job ID, Correlation ID, 시작·완료 시각, 처리 건수와 오류 원문을 자세히 볼 수 있습니다. 시각은 로스앤젤레스 시간 기준입니다.</p>
   <table class="feat-table">
     <tr><th style="width:160px">상태</th><th>뜻과 대응</th></tr>
@@ -278,3 +290,162 @@
 
   <div class="callout info"><span class="callout-icon">💡</span><div><b>Source가 다른 페이지여도 정상입니다.</b> Demand Planning, SKU Forecasts, OOS Impact의 Sync 버튼은 같은 공용 파이프라인을 실행합니다. Source는 작업을 시작한 페이지를 뜻합니다.</div></div>
   <div class="callout warn"><span class="callout-icon">⚠️</span><div><b>실패한 작업은 일부 단계까지 반영됐을 수 있습니다.</b> 전체 Sync는 하나의 트랜잭션이 아닙니다. Error를 확인하고 다시 Sync하면 현재 원천 데이터 기준으로 전체 계산을 다시 맞춥니다. 이력 화면이 열려 있는 동안 상태가 바뀌었다면 <strong>새로고침</strong>을 눌러 최신 상태를 확인하세요.</div></div>
+
+  <h3 id="dp-plan-tabs">⑲ 계획 탭 — Live와 복사한 탭</h3>
+  <p>화면 맨 아래에 탭 줄이 있습니다. 엑셀의 시트 탭과 비슷합니다. 가장 왼쪽의 <strong>Live</strong>는 실제 계획이고, 그 오른쪽 탭들은 Live를 복사해 만든 <strong>연습장</strong>입니다. "이 SKU를 FM05 대신 FM06에 넣으면 어떻게 될까?" 같은 시나리오를 실제 계획을 건드리지 않고 시험할 때 씁니다.</p>
+  <div class="screenshot-box">
+    <img src="screenshots/dp-tabs.png" onerror="this.parentElement.innerHTML='<div class=\'screenshot-placeholder\'><div class=\'ph-icon\'>🗂️</div><p>계획 탭</p></div>'" alt="계획 탭">
+    <div class="screenshot-caption">▲ 계획 탭 줄 — 초록 점이 붙은 Live가 실제 계획입니다. 사람 아이콘은 팀에 공유된 탭, 자물쇠는 수정이 잠긴 탭입니다. 맨 오른쪽 <strong>Live 복사</strong>로 새 탭을 만듭니다.</div>
+  </div>
+  <table class="feat-table">
+    <tr><th style="width:170px">탭</th><th>여기서 고치면</th></tr>
+    <tr><td class="label">Live</td><td>컨테이너 계획에 <strong>바로</strong> 반영됩니다. 다른 사람과 Workbench(다음 Sync 때)가 보는 진짜 수량입니다.</td></tr>
+    <tr><td class="label">복사한 탭</td><td>그 탭 안에만 저장됩니다. 실제 계획과 Workbench에는 아무 영향이 없습니다. 실제로 쓰려면 <strong>Live에 반영</strong>해야 합니다.</td></tr>
+  </table>
+
+  <h4 style="margin-top:18px">새 탭 만들고 관리하기</h4>
+  <div class="steps">
+    <div class="step"><div class="step-num">1</div><div><h4>Live 복사</h4><p>탭 줄 오른쪽 끝의 <span class="btn-label">Live 복사</span>를 누르면 지금 Live의 수량과 ETA를 그대로 담은 새 탭이 생깁니다. Draft 컨테이너의 수량도 복사됩니다.</p></div></div>
+    <div class="step"><div class="step-num">2</div><div><h4>탭 메뉴 열기</h4><p>선택한 탭 이름 옆의 메뉴 버튼을 누르면 <strong>이름 변경</strong>, <strong>복사본 만들기</strong>, <strong>팀에 공유 / 공유 해제</strong>, <strong>수정 잠금 / 잠금 해제</strong>, <strong>Live에 반영…</strong>, <strong>탭 삭제</strong>가 나옵니다. 탭을 드래그하면 순서를 바꿀 수 있습니다.</p></div></div>
+    <div class="step"><div class="step-num">3</div><div><h4>필요하면 공유</h4><p>새 탭은 <strong>만든 사람에게만</strong> 보입니다. 팀원과 함께 보려면 <strong>팀에 공유</strong>를 누르세요. 공유 설정은 탭 주인만 바꿀 수 있습니다.</p></div></div>
+    <div class="step"><div class="step-num">4</div><div><h4>필요하면 잠금</h4><p>공유한 탭을 다른 사람이 실수로 고치지 않게 하려면 <strong>수정 잠금</strong>을 겁니다. 잠근 사람, 탭 주인, 관리자만 고칠 수 있고 다른 사람에게는 잠금 안내가 표시됩니다.</p></div></div>
+  </div>
+
+  <div class="callout info"><span class="callout-icon">🧊</span><div><b>복사한 탭은 복사한 순간의 수량과 ETA를 그대로 간직합니다.</b> 그 뒤 Live에서 수량이나 ETA가 바뀌어도 탭은 따라가지 않습니다. 컨테이너 <strong>상태</strong>(Draft→Shipped 등)만 Live를 따릅니다. 복사 이후 Live에 새로 생긴 컨테이너는 Live의 값으로 보입니다. 탭의 컨테이너 열은 탭에 저장된 ETA 순서로 놓입니다.</div></div>
+
+  <h4 style="margin-top:18px">탭의 계획을 실제 계획(Live)에 반영하기</h4>
+  <ol>
+    <li>반영할 탭을 선택하고 탭 메뉴에서 <strong>Live에 반영…</strong>을 누릅니다.</li>
+    <li>창에 탭과 Live의 차이가 컨테이너·SKU별로 나옵니다. 구분 칸의 <strong>추가</strong>는 Live에 없던 수량, <strong>변경</strong>은 숫자가 다른 수량, <strong>제외</strong>는 탭에서 뺀 수량입니다.</li>
+    <li><strong>수량</strong>은 처음부터 모두 체크되어 있습니다. 반영하지 않을 줄만 체크를 풉니다.</li>
+    <li><strong>ETA도 반영</strong>은 처음에 꺼져 있습니다. 복사 후 Live에서 날짜를 바꿨다면 그 차이도 여기 나오므로, 무심코 켜면 Live의 새 날짜가 옛 날짜로 돌아갑니다. 정말 바꿀 ETA만 체크하세요.</li>
+    <li>하단의 <span class="btn-label">N건 반영</span>을 누르면 체크한 항목만 Live에 저장됩니다. Draft 컨테이너의 수량도 반영되고, 컨테이너 계획의 패킹 리스트에도 들어갑니다.</li>
+  </ol>
+  <div class="callout warn"><span class="callout-icon">⚠️</span><div><b>반영 후 Workbench는 다음 Sync 때 바뀝니다.</b> 반영하면 화면은 Live를 다시 읽어 바로 보여 주지만, Sync는 실행하지 않습니다. Workbench에 바로 보내야 한다면 반영 후 Sync를 실행하세요. Live 반영과 T.Avg 수동 입력에는 수요 계획 <strong>생성 권한</strong>이 필요합니다.</div></div>
+
+  <h3 id="dp-container-scope">⑳ 컨테이너가 보이는 제품군과 CBM 합계</h3>
+  <p>컨테이너마다 <strong>제품 유형</strong>(CC 카커버, SC 시트커버, SWC 핸들커버, FM 플로어매트, AC 액세서리)이 정해져 있습니다. 컨테이너 열은 지금 보고 있는 제품군에 해당하는 것만 나옵니다. 예를 들어 Seat Cover 화면에서는 SC로 지정한 컨테이너만 보입니다.</p>
+  <table class="feat-table">
+    <tr><th style="width:200px">상황</th><th>이렇게 됩니다</th></tr>
+    <tr><td class="label">제품 유형을 지정하지 않은 컨테이너</td><td>모든 제품군 화면에 보입니다. 컨테이너 계획 목록에서 <code>No product type</code>으로 표시되니, 거기서 유형을 지정하면 정리됩니다.</td></tr>
+    <tr><td class="label">컨테이너에 SKU를 추가</td><td>그 SKU의 제품 유형이 컨테이너에 자동으로 추가됩니다. SKU가 들어 있는 유형은 해제할 수 없습니다. 숨기고 싶다면 먼저 그 SKU를 컨테이너에서 빼야 합니다.</td></tr>
+    <tr><td class="label">컨테이너가 너무 많음</td><td>⊞ 컬럼 → 컨테이너 표시에서 이름을 검색해 필요한 것만 체크하세요.</td></tr>
+  </table>
+  <h4 style="margin-top:18px">CBM 합계는 왜 필터를 걸어도 그대로인가요?</h4>
+  <p>컨테이너 헤더의 초록 합계 줄 중 <strong>CBM 합계</strong>는 "이 컨테이너에 실제로 실린 부피"입니다. 그래서 검색·필터·제품군과 관계없이 항상 <strong>컨테이너 전체</strong>(다른 제품군의 활성 SKU 포함)를 더합니다. SKU 하나만 검색해도 CBM 합계는 바뀌지 않습니다. 반면 Con. Qty, Rem. Qty, Open Ord, Avail, Carry 합계는 <strong>지금 보이는 행만</strong> 더합니다.</p>
+  <div class="callout tip"><span class="callout-icon">💡</span><div><b>예:</b> 컨테이너에 시트커버 60 CBM과 카커버 15 CBM이 실려 있으면, Seat Cover 화면에서도 CBM 합계는 75입니다. 이 컨테이너에 여유가 얼마나 남았는지 판단할 때 그대로 쓰면 됩니다. 단, SKU Master에서 <strong>비활성</strong>인 SKU는 그리드에 없으므로 합계에서도 빠집니다. 컨테이너 계획에서 비활성 SKU를 추가하면 경고가 뜹니다.</div></div>
+
+  <h3 id="dp-floor-mat-qty">㉑ 플로어 매트 — 세트 계산과 Con. Qty / Rem. Qty</h3>
+  <h4>세트는 이렇게 셉니다</h4>
+  <ul>
+    <li><strong>1열(Front)만 쓰는 세트</strong>는 그 부품을 이 세트만 쓰면 부품 1개 = 1세트로 계산합니다. 다른 세트와 같은 부품을 나눠 쓰면 이 세트의 페어링 칸은 비워 둡니다.</li>
+    <li>같은 위치의 부품을 여러 기본 세트가 함께 쓰면 Front·Rear·3rd Row 칸에 색이 표시됩니다.</li>
+    <li>기본 세트와 끝이 <code>-C</code>인 변형은 <strong>한 세트</strong>로 셉니다.</li>
+    <li>세트 조립에는 Fullerton, Dream Trans, 동부(TTM 두 곳) 재고를 쓰고, 같은 창고 안에서 먼저 짝을 맞춥니다.</li>
+    <li>과거 기준일(As of)에는 창고별 재고가 없어 세트 계산을 하지 않습니다.</li>
+  </ul>
+  <h4 style="margin-top:18px">Con. Qty와 Rem. Qty는 무엇이 다른가요?</h4>
+  <p>플로어 매트 컨테이너에는 수량 칸이 두 개입니다. <strong>Con. Qty</strong>는 이번에 새로 생산하는 수량, <strong>Rem. Qty</strong>는 공장에 남아 있던 잔여·착오 재고 중 이 컨테이너에 실기로 한 수량입니다.</p>
+  <div class="callout info"><span class="callout-icon">🧮</span><div><b>예:</b> 이 컨테이너에 30개를 싣는데 5개는 잔여 재고에서 쓴다면 Con. Qty 25, Rem. Qty 5로 보입니다. CBM과 입고 계산은 합계 30을 씁니다. 잔여분은 아직 안 쓴 것부터 배정되고, Con. Qty를 지워도 이미 배정한 잔여분 5는 남습니다. 아직 배정하지 않은 잔여 수량은 <strong>가용 재고</strong> 페이지에서 확인합니다.</div></div>
+  <div class="callout tip"><span class="callout-icon">📏</span><div><b>플로어 매트의 T.Avg는 서부 판매만 씁니다.</b> 플로어 매트에는 FBA·동부 판매가 없어 T.Avg = West 평균입니다. Floor Mat만 볼 때는 East FBM Sales, FBA Sales, East Avg, FBA Avg 컬럼이 자동으로 빠집니다.</div></div>
+
+  <h3 id="dp-sales-rate">㉒ 판매율(T.Avg)은 어떻게 정해지나요?</h3>
+  <p><strong>T.Avg 현재</strong>는 "이 SKU가 하루에 몇 개 팔리는가"이며, 발주 수량·품절 예상일·Workbench 판매율이 모두 이 값을 씁니다. 아래 순서로 정해집니다.</p>
+  <div class="steps">
+    <div class="step"><div class="step-num">1</div><div><h4>기간별 판매량을 센다</h4><p>최근 90·60·30·15·7일 판매량을 지역별(West, East FBM, FBA)로 셉니다. 기간은 <strong>오늘(LA 날짜) − 2일</strong>에서 끝납니다. 주문일은 UTC 날짜로 묶고, 품절 중 받은 선주문(Pre-order)도 판매로 셉니다.</p></div></div>
+    <div class="step"><div class="step-num">2</div><div><h4>가중 평균을 낸다</h4><p>⚙ 환경 설정의 기간별 가중치(기본 90일 15%, 60일 20%, 30일 30%, 15일 20%, 7일 15%)로 하루 평균을 냅니다. West·East·FBA를 더한 것이 T.Avg입니다(플로어 매트는 West만).</p></div></div>
+    <div class="step"><div class="step-num">3</div><div><h4>참조 판매량과 비교한다</h4><p>참조 규칙(파란 <code>30%</code> 표시)이 있으면, 기간·지역마다 "자기 판매량"과 "참조 SKU 판매량 × 비율" 중 <strong>큰 값</strong>을 씁니다.</p></div></div>
+    <div class="step"><div class="step-num">4</div><div><h4>하한과 고정값을 적용한다</h4><p>최소 판매량 페이지의 하한, Fixed Size 고정값(㉓) 중 더 높은 값이 계산값보다 크면 그 값을 씁니다. 마지막으로 T.Avg 현재 칸에 <strong>직접 쓴 값</strong>이 있으면 그것이 모든 것보다 우선합니다.</p></div></div>
+  </div>
+  <table class="feat-table">
+    <tr><th style="width:200px">참조 판매량에서 알아둘 점</th><th>설명</th></tr>
+    <tr><td class="label">어디서 정하나</td><td><strong>최소 판매량</strong> 페이지에서 색상 규칙(예: Fabric 03 BK → GR의 30%)이나 SKU별 참조로 정합니다. SKU별 참조가 색상 규칙보다 우선합니다.</td></tr>
+    <tr><td class="label">참조 SKU가 그리드에 있어야 함</td><td>참조 SKU가 비활성이거나 지금 필터에 걸려 화면에 없으면 참조 값은 0으로 취급됩니다.</td></tr>
+    <tr><td class="label">연쇄 참조 없음</td><td>참조 SKU의 판매량은 그 SKU 자신의 실적만 씁니다. 참조의 참조는 따라가지 않습니다.</td></tr>
+    <tr><td class="label">Velocity 화면과 다른 이유</td><td>참조는 이 화면에서만 적용됩니다. Velocity에서 0개인 SKU가 여기서 15개로 보이면 참조 규칙 때문입니다.</td></tr>
+  </table>
+  <h4 style="margin-top:18px">예상 판매(Est. Sales)와 백오더</h4>
+  <p>컨테이너마다 <strong>Est. Sales = 앞 컨테이너부터 이 컨테이너 도착까지의 일수 × T.Avg 현재 × 그 달의 시즌 지수</strong>입니다.</p>
+  <ul>
+    <li><strong>카커버 Fabric 03</strong>은 재고가 있는 만큼만 팔린다고 보고, 이 컨테이너 도착 전 재고를 넘지 않습니다. 그래서 Back Order가 항상 0입니다.</li>
+    <li><strong>카커버 Fabric 15와 그 밖의 제품</strong>(시트커버, 핸들커버, 플로어 매트)은 재고가 없어도 위 계산대로 팔린다고 봅니다. 재고가 모자라는 만큼 Back Order로 쌓이고, 자동 발주는 다음 컨테이너에서 그만큼 더 주문합니다.</li>
+  </ul>
+
+  <h3 id="dp-sales-hold">㉓ Fixed Size 판매율 고정 — 품절 때문에 판매율이 꺼지지 않게</h3>
+  <p>품절이 되면 팔 물건이 없어 최근 판매량이 떨어지고, 그대로 두면 T.Avg가 낮아져 다음 발주가 줄어드는 악순환이 생깁니다. 사이즈가 바뀌지 않는 <strong>Fixed Size</strong> 상품(SKU Master의 Fixed Size가 O)은 이를 막기 위해 품절 직전의 판매율을 자동으로 고정합니다. 예전에는 최소 판매량 페이지에서 손으로 하던 일입니다.</p>
+  <table class="feat-table">
+    <tr><th style="width:200px">언제</th><th>무슨 일이 일어나나</th></tr>
+    <tr><td class="label">고정 시작</td><td>LA 기준 <strong>하루의 첫 Sync</strong>에서, 재고가 0(운송 중 재고는 제외)이고 계산 판매율이 전날보다 낮으면 전날 값으로 고정합니다.</td></tr>
+    <tr><td class="label">고정 해제</td><td>계산 판매율이 고정값 이상으로 돌아오면 바로 계산값이 보이고, 다음 날 첫 Sync에서 고정 기록이 지워집니다.</td></tr>
+    <tr><td class="label">같은 날 두 번째 Sync</td><td>아무것도 바꾸지 않습니다. 판단은 하루에 한 번입니다.</td></tr>
+    <tr><td class="label">Fixed Size 해제</td><td>SKU Master에서 체크를 풀면 즉시 고정이 끝납니다.</td></tr>
+  </table>
+  <table class="feat-table">
+    <tr><th style="width:200px">T.Avg 현재 칸의 색</th><th>뜻</th></tr>
+    <tr><td class="label" style="background:#f87171">빨강</td><td>고정 중이고 아직 품절입니다.</td></tr>
+    <tr><td class="label" style="background:#fb923c">주황</td><td>재입고 후 1주째, 판매율이 아직 회복되지 않았습니다.</td></tr>
+    <tr><td class="label" style="background:#fde047">노랑</td><td>재입고 후 2주째</td></tr>
+    <tr><td class="label" style="background:#4ade80">초록</td><td>재입고 후 3주째</td></tr>
+    <tr><td class="label" style="background:#60a5fa">파랑</td><td>재입고 후 4주째</td></tr>
+    <tr><td class="label" style="background:#818cf8">남색</td><td>재입고 후 5주째</td></tr>
+    <tr><td class="label" style="background:#c084fc">보라</td><td>재입고 후 6주 이상. 재고가 있는데도 오래 회복되지 않으니 판매 상황을 확인해 보세요.</td></tr>
+  </table>
+  <ul>
+    <li>색이 칠해진 칸에 마우스를 올리면 <code>세일즈 고정: … (시작일부터) / 실제 계산값 → 고정값</code>이 보입니다.</li>
+    <li>최소 판매량 하한이 고정값보다 높으면 하한이 쓰이고, 이때는 색이 칠해지지 않습니다. T.Avg를 직접 입력한 경우도 마찬가지입니다.</li>
+    <li>과거 기준일(As of) 화면에는 적용되지 않습니다.</li>
+  </ul>
+
+  <h3 id="dp-conditional-format">㉔ 수식 입력 요령 · 조건부 서식 · 판매 유형 정렬</h3>
+  <h4>수식 입력 요령</h4>
+  <ul>
+    <li>계산 컬럼(⑬)에서 수식을 입력하는 중에 그리드의 칸을 클릭하면 그 칸 주소가 수식에 들어갑니다. Con. Qty 칸을 눌러도 수량 편집이 아니라 참조가 들어갑니다.</li>
+    <li>여러 칸을 선택하고 수식을 적용하면 모든 칸에 들어가고, 복사한 계산 결과를 Con. Qty 칸에 붙여넣을 수도 있습니다. 붙여넣기 전에 선택 범위를 꼭 확인하세요.</li>
+  </ul>
+  <h4 style="margin-top:18px">조건부 서식 — 조건에 맞는 칸만 자동으로 색칠</h4>
+  <div class="screenshot-box">
+    <img src="screenshots/dp-conditional-formatting.png" onerror="this.parentElement.innerHTML='<div class=\'screenshot-placeholder\'><div class=\'ph-icon\'>🎨</div><p>조건부 서식</p></div>'" alt="조건부 서식" style="max-width:420px">
+    <div class="screenshot-caption">▲ 조건부 서식 패널 — 기본 규칙 "카커버 SKU": Qty/Ctn이 2인 행의 모든 컨테이너 CBM을 연한 빨강으로 표시합니다.</div>
+  </div>
+  <ol>
+    <li>색칠할 셀이나 전체 컬럼을 먼저 선택한 뒤 도구 모음의 <span class="btn-label">조건부 서식</span>을 누릅니다. 화면 오른쪽에 패널이 열립니다.</li>
+    <li><span class="btn-label">+ 규칙 추가</span>를 누르고 항목을 채웁니다.
+      <ul>
+        <li><strong>적용 범위:</strong> 색을 칠할 곳입니다. 현재 선택 영역, 특정 컬럼, 모든 컨테이너의 CBM 중에서 고릅니다.</li>
+        <li><strong>조건 기준 열:</strong> 조건을 검사할 열입니다. <em>서식을 적용할 셀</em>을 고르면 칠할 칸 자신의 값을 보고, 다른 열(예: Qty/Ctn)을 고르면 같은 행의 그 열 값을 봅니다.</li>
+        <li><strong>다음 조건일 때:</strong> 같음, 보다 큼, 사이 등 조건과 비교할 값을 넣습니다.</li>
+        <li><strong>서식 스타일:</strong> 굵게, 기울임, 밑줄, 취소선, 글자색, 채우기 색, 글자 크기. 미리보기 칸에서 결과를 확인합니다.</li>
+      </ul>
+    </li>
+    <li><span class="btn-label">완료</span>를 누르면 그리드에 바로 반영됩니다. 규칙의 <strong>사용</strong> 체크를 풀면 잠시 끌 수 있고, 🗑로 지웁니다.</li>
+  </ol>
+  <h4 style="margin-top:18px">판매 구분별 정렬</h4>
+  <p>아무 컬럼 헤더나 오른쪽 클릭해 <strong>판매 구분별 정렬 ▶</strong>을 고르면, Original 행과 Custom 행을 나눈 뒤 각각을 그 컬럼 값으로 정렬합니다. 예를 들어 T.Avg 현재에서 <code>Original ↓ · Custom ↓</code>를 고르면 Original 중 많이 팔리는 순, 그 아래에 Custom 중 많이 팔리는 순으로 놓입니다. 네 가지 조합(어느 쪽을 위로, 두 그룹 모두 오름/내림차순)을 고를 수 있습니다. Excel로 내려받으면 Master SKU에는 화면 표시(<code>30d</code>, <code>30%</code>)가 빠진 순수 SKU만 들어갑니다.</p>
+
+  <h3 id="dp-workbench-result">㉕ Workbench 전송 결과 읽기</h3>
+  <p>Sync는 마지막에 두 가지를 Workbench로 보냅니다. 끝나면 화면에 결과 알림이 뜨고, 나중에는 <span class="btn-label">동기화 이력</span>에서 실행을 골라 오른쪽 상세에서 다시 볼 수 있습니다. Workbench 연동 설정이 없는 환경에서는 전송을 건너뛰고 알림도 뜨지 않습니다.</p>
+  <table class="feat-table">
+    <tr><th style="width:170px">전송</th><th>보내는 것</th><th>보내지 못했을 때</th></tr>
+    <tr><td class="label">컨테이너</td><td>Final, Shipped, Complete 컨테이너의 상태·도착 창고·ETA·품목. Draft와 삭제한 컨테이너는 보내지 않습니다(삭제한 컨테이너는 Workbench에 그대로 남습니다).</td><td><strong>skipped</strong>: 도착 창고가 비었거나 Workbench에 없는 창고입니다. 컨테이너 계획에서 도착 창고를 고치세요.<br><strong>failed</strong>: 대부분 Workbench에 마스터 상품이 없는 SKU 때문입니다. 상세의 누락 SKU 목록을 Workbench 담당자에게 전달하세요.</td></tr>
+    <tr><td class="label">판매율</td><td>활성 SKU마다 T.Avg 현재(Custom 기준, 수동값·하한·참조·고정 모두 반영). 통계 계산이 실패하면 보내지 않고, Workbench는 마지막 값을 유지합니다.</td><td><strong>unknown</strong>: Workbench에 없는 SKU, <strong>draft</strong>: Workbench에서 아직 Draft인 상품입니다. 나머지 SKU는 정상 전송됩니다. 비활성으로 바꾼 SKU는 Workbench에 마지막 판매율이 남습니다.</td></tr>
+  </table>
+  <div class="callout tip"><span class="callout-icon">💡</span><div><b>예시 읽기:</b> 이력의 Result에 <code>Workbench 140 sent, 14 failed, 25 skipped (20 SKUs missing)</code>가 보이면, 컨테이너 140개는 전송됐고, 14개는 Workbench에 없는 SKU 20개 때문에 실패했으며, 25개는 도착 창고 문제로 건너뛰었다는 뜻입니다. 원인을 고친 뒤 다시 Sync하면 됩니다.</div></div>
+
+  <h3 id="dp-find-rows">㉖ SKU가 안 보일 때 체크리스트와 이전 상품 코드</h3>
+  <ol>
+    <li><strong>제품군</strong>: 맨 왼쪽 선택이 그 SKU의 제품군인지 확인합니다.</li>
+    <li><strong>필터</strong>: <span class="btn-label">필터 해제</span>에 빨간 숫자가 있으면 눌러서 풉니다(판매 유형, 상태, 검색, 컬럼 필터, SKU 필터).</li>
+    <li><strong>판매 0인 SKU</strong>: ⊞ 컬럼 → 옵션의 <strong>판매 0인 SKU 표시</strong>를 켭니다.</li>
+    <li><strong>SKU Master 상태</strong>: 비활성 SKU는 이 화면에 나오지 않습니다. 검토가 목적이라면 <strong>재고 관리</strong> 페이지에서 비활성·Discontinued SKU까지 볼 수 있습니다.</li>
+    <li><strong>방금 Active로 바꿈</strong>: 다음 Sync 후에 행이 생깁니다.</li>
+    <li><strong>컨테이너가 안 보임</strong>: ⊞ 컬럼 → 컨테이너 표시에서 숨겨졌는지, 컨테이너의 제품 유형이 지금 제품군과 맞는지(⑳) 확인합니다.</li>
+  </ol>
+  <p>직접 수정한 행은 필터 조건을 벗어나도 무엇을 고쳤는지 확인할 수 있게 잠시 남아 있습니다. 열 머리의 알파벳(A, B, C…)을 누르면 열 전체가 선택되고 Ctrl+C로 복사됩니다. 필터·숨김 같은 보기 변경도 Ctrl+Z로 되돌릴 수 있습니다.</p>
+  <h4 style="margin-top:18px">이전 상품 코드</h4>
+  <ul>
+    <li>SKU 형식이 <code>CA-제품-소재-…</code> 통합 형식으로 바뀌는 중이라, 카커버와 핸들커버는 <strong>예전 형식과 새 형식을 모두</strong> 읽습니다. 단종 상품은 예전 코드를 계속 씁니다.</li>
+    <li>ShipHero에서 SKU 이름을 바꾸면, 최근 120일 판매는 Sync 때 새 코드로 합쳐집니다.</li>
+    <li>카커버 <code>CSP</code>와 <code>CS</code>는 서로 다른 상품입니다. 교체된 핸들커버의 예전 재고를 현행 SKU에 중복으로 더하지 않습니다.</li>
+    <li>ShipHero가 더 이상 갱신하지 않는 재고는 마지막 값이 그대로 남습니다. 재고 숫자가 이상하면 <strong>재고 관리</strong> 페이지의 빨간 표시와 마지막 갱신일을 확인하세요.</li>
+  </ul>
+  <div class="callout info"><span class="callout-icon">🧭</span><div><b>값을 바꾸는 곳 정리:</b> SKU별 참조 판매량과 색상 규칙은 <strong>최소 판매량</strong>, 교체 목표일(<code>30d</code>)은 <strong>교체 예정 SKU</strong>, Fixed Size·판매 유형·Active 여부는 <strong>SKU Master</strong>, 컨테이너 제품 유형·도착 창고·품목은 <strong>컨테이너 계획</strong>에서 바꿉니다.</div></div>

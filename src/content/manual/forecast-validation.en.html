@@ -1,4 +1,4 @@
-<section class="page-section" id="forecast-validation">
+<section class="page-section" id="en-forecast-validation">
   <div class="section-header">
     <div class="section-icon" style="background:#ecfdf5;font-size:28px">🔎</div>
     <div>
@@ -58,7 +58,7 @@
     <li>Over-forecasting leaves inventory; under-forecasting loses sales. Equal-sized bias can therefore have different operating costs.</li>
   </ul>
 
-  <h3 id="fv-comparison">1. Model versus spreadsheet</h3>
+  <h3 id="en-fv-comparison">1. Model versus spreadsheet</h3>
   <p>The current model and V1 are scored on the same SKUs, weeks, and actual demand in fixed backtest windows.</p>
   <table class="feat-table">
     <tr><th style="width:230px">Element</th><th>How to read it</th></tr>
@@ -74,8 +74,8 @@
     <div><strong>Do not overstate the scope.</strong> Accuracy calculated on eligible SKUs is not automatically accuracy for every forecast SKU or the full catalogue. Read the next section with it.</div>
   </div>
 
-  <h3 id="fv-demand">2. How demand is shaped</h3>
-  <p>This is <strong>actual sales</strong> that establishes the scope of the accuracy claim. Select 26 weeks, 1 year (52 weeks), or 2 years (104 weeks) to refetch the chosen period.</p>
+  <h3 id="en-fv-demand">2. How demand is shaped</h3>
+  <p>This is <strong>actual sales</strong> that establishes the scope of the accuracy claim. Select 13 weeks, 26 weeks (default), 1 year (52 weeks), or 2 years (104 weeks) to refetch the chosen period.</p>
   <table class="feat-table">
     <tr><th style="width:230px">Element</th><th>How to read it</th></tr>
     <tr><td class="label">Forecast SKUs</td><td>Number and catalogue share receiving weekly forecasts.</td></tr>
@@ -87,7 +87,7 @@
     <tr><td class="label">Concentration table and summary</td><td>Shows demand carried by top SKU groups and the small core producing at least half of demand—the products that most influence pooled WAPE.</td></tr>
   </table>
 
-  <h3 id="fv-trajectory">3. Demand vs forecast</h3>
+  <h3 id="en-fv-trajectory">3. Demand vs forecast</h3>
   <p>Overlays stored live forecasts on weekly actuals to show <strong>when</strong> errors occurred and in which direction.</p>
   <table class="feat-table">
     <tr><th style="width:230px">Control</th><th>How to use it</th></tr>
@@ -107,7 +107,7 @@
     <div><strong>Do not use a sample-data line for accuracy decisions.</strong> It is a fabricated history used to review the UI before real current-model runs accumulate and is replaced automatically.</div>
   </div>
 
-  <h3 id="fv-live">4. Performance on forecasts actually served</h3>
+  <h3 id="en-fv-live">4. Performance on forecasts actually served</h3>
   <p>Scores forecasts that were issued before outcomes were known, using only weeks that have completed. Once enough history accumulates, this is stronger evidence than a development backtest.</p>
   <ul>
     <li>Runs are newest first, with run date, weeks scored, overall WAPE, bias, and SKU count.</li>
@@ -117,7 +117,7 @@
     <li>No runs or no completed weeks is a valid early state. The first score appears at least one week after the first stored run.</li>
   </ul>
 
-  <h3 id="fv-sku">5. SKU-level breakdown</h3>
+  <h3 id="en-fv-sku">5. SKU-level breakdown</h3>
   <p>This replaces the old “five best and five worst” lists. It tests whether improvement is broad or whether a few large wins carry the average.</p>
 
   <h3 class="sub">Set the scope</h3>
@@ -147,7 +147,7 @@
     <li><strong>SKU link:</strong> opens Action List detail. Investigate rows combining high volume, large regression, and a large recommendation first.</li>
   </ul>
 
-  <h3 id="fv-final">6. Final test window</h3>
+  <h3 id="en-fv-final">6. Final test window</h3>
   <p>A period quarantined throughout development. Repeatedly viewing and tuning against it would introduce optimism, so it is reserved for one adoption decision after development.</p>
   <ul>
     <li><strong>Not evaluated yet:</strong> the independent test is intentionally preserved; this is not an error.</li>
@@ -180,4 +180,6 @@
     <tr><td class="label">504 Gateway Timeout</td><td>Retry after a short wait. If repeated, inspect the FastAPI service and full-history database query logs.</td></tr>
     <tr><td class="label">SKU link does not open</td><td>Confirm the SKU remains forecastable and the user has Action List read permission.</td></tr>
   </table>
+  <h3>Read evaluation dates and the final test</h3>
+  <p>Pinned identifies the fixed evaluation snapshot and Live identifies current results. Compare the forecast’s training date, evaluation date and number of scored SKUs. A population-drift notice means the measured accuracy describes the earlier cohort. In Final test, compare the model, spreadsheet and 12-week moving average on the same held-out window and read whether their differences are distinguishable. An unavailable final-test result leaves that panel unevaluated.</p>
 </section>

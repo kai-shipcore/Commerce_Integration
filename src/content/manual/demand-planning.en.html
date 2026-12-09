@@ -9,27 +9,75 @@
     <div class="screenshot-caption">▲ Demand Planning combines SKU rows, pinned information, sales and inventory metrics, and container planning columns.</div>
   </div>
 
-  <h3 id="dp-quick-start">First Visit — Five-Step Quick Start</h3>
+  <h3 id="en-dp-quick-start">First Visit — Five-Step Quick Start</h3>
   <div class="steps">
-    <div class="step"><div class="step-num">1</div><div><h4>Choose the scope</h4><p>Select category, product, urgency, and As of date. Search for an SKU when needed.</p></div></div>
+    <div class="step"><div class="step-num">1</div><div><h4>Choose the scope</h4><p>On the far left, pick a <strong>product category</strong> (Seat Cover, Car Cover and so on). Narrow it further by <strong>sales type</strong> (Original, Custom…) or <strong>status</strong> (Critical, BackOrder…) if you need to. Type an SKU or a container name into the search box to find one.</p></div></div>
     <div class="step"><div class="step-num">2</div><div><h4>Show only useful columns</h4><p>Open <span class="btn-label">⊞ Columns ▾</span>, choose a preset or individual checkboxes, and click <span class="btn-label">Apply</span>.</p></div></div>
     <div class="step"><div class="step-num">3</div><div><h4>Narrow the rows</h4><p>Right-click a header and choose Sort or Filter. You can also record workflow states in Note and filter by those states.</p></div></div>
     <div class="step"><div class="step-num">4</div><div><h4>Review and edit</h4><p>Edit permitted values such as CBM, Note, ETA, and Con. Qty, then review the recalculated results.</p></div></div>
-    <div class="step"><div class="step-num">5</div><div><h4>Save pending quantities</h4><p>After automatic or manual quantity changes, review the pending state and click <span class="btn-label">Save</span>.</p></div></div>
+    <div class="step"><div class="step-num">5</div><div><h4>Save automatic results per container</h4><p>A number you type into a Con. Qty cell is saved as soon as you press Enter. Quantities filled in by the automatic order buttons (📅, 📊) are a <strong>draft</strong>: the container header shows a green <span class="btn-label">💾</span> (save) and a red <span class="btn-label">↺</span> (revert). Click 💾, check the changes in the confirmation box and approve to save. A draft is lost if you leave the page without saving.</p></div></div>
   </div>
 
-  <h3 id="dp-filters">① Top Toolbar and Data Scope</h3>
+  <h3 id="en-dp-filters">① Top Toolbar and Data Scope</h3>
+  <p>The single row at the top is the toolbar. <strong>The left half decides what you see</strong> (filters, search, columns, formatting); <strong>the right half decides which data you see</strong> (sync time, as-of date, export, Sync). On a narrow window the right half can be cut off, so keep the browser wide.</p>
+  <div class="screenshot-box">
+    <img src="screenshots/dp-toolbar-filters-en.png" onerror="this.parentElement.innerHTML='<div class='screenshot-placeholder'><div class='ph-icon'>🔎</div><p>Toolbar, left: filters</p></div>'" alt="Toolbar, left: filters" style="max-width:840px">
+    <div class="screenshot-caption">▲ Toolbar, left (1): category, sales type and status filters, Clear filters, search box</div>
+  </div>
+  <div class="screenshot-box">
+    <img src="screenshots/dp-toolbar-tools-en.png" onerror="this.parentElement.innerHTML='<div class='screenshot-placeholder'><div class='ph-icon'>🧰</div><p>Toolbar, left: tools</p></div>'" alt="Toolbar, left: tools" style="max-width:720px">
+    <div class="screenshot-caption">▲ Toolbar, left (2): Edit menu, Columns, text and fill, Conditional formatting, Settings (⚙), SKU count, Formula columns</div>
+  </div>
+  <div class="screenshot-box">
+    <img src="screenshots/dp-toolbar-right-en.png" style="max-width:640px" onerror="this.parentElement.innerHTML='<div class=\'screenshot-placeholder\'><div class=\'ph-icon\'>🔄</div><p>Toolbar, right</p></div>'" alt="Toolbar, right">
+    <div class="screenshot-caption">▲ Toolbar, right: last sync time, as-of date, Excel export, Custom/Link switch, Sync History, Sync</div>
+  </div>
+
+  <h4 style="margin-top:18px">Left: choose what you see</h4>
   <table class="feat-table">
     <tr><th style="width:190px">Control</th><th>How to Use It</th></tr>
-    <tr><td class="label">Category / Product / Urgency</td><td>Reduce the SKU scope. When several controls are active, only rows satisfying all active criteria are shown.</td></tr>
-    <tr><td class="label">Search</td><td>Enter an SKU or another supported text value. Clear the input to return to the full result.</td></tr>
-    <tr><td class="label">As of</td><td>Recomputes sales and stock for the selected date, along with S.O.D., inventory life and the start of the container chain. Transit stock, remaining/mistake and the container list stay at today's values, and the per-warehouse stock columns show as &mdash; because the inventory history keeps SKU totals only. Dates the history cannot answer in full cannot be selected. Confirm the analysis date before making decisions about a historical view.</td></tr>
-    <tr><td class="label">Sync</td><td>Reviews the work in a confirmation dialog, then starts a background sync. It normally takes 3–5 minutes; follow its status and result in <strong>Sync History</strong>. See section ⑱ below.</td></tr>
-    <tr><td class="label">Export / Import</td><td>Exports the current result or imports supported transit-stock data. Review the import preview and validation errors before applying it.</td></tr>
-    <tr><td class="label">Settings / SKU count</td><td>Settings is a separate button sized like the text and fill controls. The SKU count appears in its own area to the right and reflects active filters and visibility rules. Planning Settings opens at the same screen position as Column Settings.</td></tr>
+    <tr><td class="label">Category (e.g. Seat Cover)</td><td>Which product category's SKUs to show. You can pick several; <strong>All categories</strong> shows everything. Tick, then confirm with the button under the list. Container columns follow the category too (see ⑳).</td></tr>
+    <tr><td class="label">Sales type (All Types)</td><td>Filters by SKU Master's Sales Status: Original, Custom, Part, SWC, Hold, Discontinued, TBD. Pick any number; none picked means all.</td></tr>
+    <tr><td class="label">Floor Mat type</td><td>Appears only when <strong>Floor Mat</strong> is among the categories. Narrows floor mat rows by Floor Mat Type (1+2 Set, 1+2+3 Set, 3rd Row…) and leaves rows of other selected categories alone.</td></tr>
+    <tr><td class="label">Status (— All Status)</td><td>Filters by stock risk; the table below explains each choice. With several ticked, a row shows if it matches <strong>any</strong> of them.</td></tr>
+    <tr><td class="label">Clear filters</td><td>The red number is how many filters are on. Clicking it clears sales type, Floor Mat type, status, search text, column header filters and SKU filters in one go. <strong>The category stays.</strong> Ctrl+Z brings them back if you clicked by mistake.</td></tr>
+    <tr><td class="label">Search SKU / container</td><td>Type part of an SKU (e.g. <code>10-B-16</code>) or a container name to keep only matching rows. Clear it to go back.</td></tr>
+    <tr><td class="label">Edit ▾</td><td>Undo (Ctrl+Z), Redo (Ctrl+Y), Cut, Copy, Paste and Delete as menu items, for when you don't remember the shortcut.</td></tr>
+    <tr><td class="label">⊞ Columns ▾</td><td>Which columns and containers show, the freeze point, row height and more (⑥). The red badge, e.g. <code>32 hidden</code>, counts hidden columns.</td></tr>
+    <tr><td class="label">A / fill icons</td><td>Change the text format and background of the selected header, column or cells (⑤).</td></tr>
+    <tr><td class="label">Conditional formatting</td><td>Rules that colour matching cells automatically, such as "colour the CBM cells red when Qty/Ctn is 2" (㉔).</td></tr>
+    <tr><td class="label">⚙ Settings</td><td>Seasonal factors, sales-window weights and OOS marketplace weights (⑪). Applying them also runs a Sync.</td></tr>
+    <tr><td class="label">SKU count</td><td>How many SKUs pass the current filters and are on screen. It changes with every filter.</td></tr>
+    <tr><td class="label">Formula columns</td><td>Opens spreadsheet-style calculation columns with a formula per cell (⑬).</td></tr>
   </table>
 
-  <h3 id="dp-selection">② Selecting Headers, Entire Columns, and Cells</h3>
+  <h4 style="margin-top:18px">What the status choices mean</h4>
+  <div class="screenshot-box">
+    <img src="screenshots/dp-status-filter-en.png" onerror="this.parentElement.innerHTML='<div class=\'screenshot-placeholder\'><div class=\'ph-icon\'>🚦</div><p>Status filter</p></div>'" alt="Status filter" style="max-width:260px">
+    <div class="screenshot-caption">▲ Status filter: tick any number; each tick applies at once.</div>
+  </div>
+  <table class="feat-table">
+    <tr><th style="width:170px">Choice</th><th>Shows SKUs that…</th></tr>
+    <tr><td class="label">Critical</td><td>already have a back order (Back is negative), or are expected to sell out <strong>within 30 days</strong> on current stock. Look at these first.</td></tr>
+    <tr><td class="label">Warning</td><td>are expected to sell out in 31–60 days. Decide whether they go into the next container.</td></tr>
+    <tr><td class="label">BackOrder</td><td>have a negative Back: orders taken that could not ship for lack of stock.</td></tr>
+    <tr><td class="label">Overstock</td><td>have stock for <strong>more than 180 days</strong>. Candidates for ordering less or skipping a container.</td></tr>
+    <tr><td class="label">Replacing Soon</td><td>are registered on the <strong>Replacing Soon</strong> page because another SKU will replace them. These rows carry an orange mark such as <code>30d</code> next to the Master SKU (see ⑯). Opening the page with <code>?status=rs</code> turns this filter on.</td></tr>
+  </table>
+
+  <h4 style="margin-top:18px">Right: choose which data</h4>
+  <table class="feat-table">
+    <tr><th style="width:190px">Control</th><th>How to Use It</th></tr>
+    <tr><td class="label">Synced time · Sales time</td><td><code>Synced</code> is when the figures on this page were last computed (LA time). If a separate <code>Sales</code> time shows next to it, the sales data was pulled earlier than that. It happens when another Sync was running at the same time; the next Sync lines them up. Hover for the explanation.</td></tr>
+    <tr><td class="label">As of date</td><td>Pick a past date to recompute sales and stock as of that day. A note appears next to the date when it is not today, and <span class="btn-label">Today</span> brings you back. Transit stock, remaining/mistake and container quantities have no history, so they stay at today's values. See ⑭.</td></tr>
+    <tr><td class="label">Excel</td><td>Downloads the rows and columns on screen as an Excel file, filters and hidden columns included. On-screen marks next to the Master SKU (<code>30d</code>, <code>30%</code>) are left out. <strong>There is no Import on this page.</strong> Transit-stock files are uploaded on the <strong>Transit Stock</strong> page.</td></tr>
+    <tr><td class="label">Custom | Link</td><td>There are two ways order items are matched to a Master SKU (the Custom mapping and the Link mapping); this picks which one counts the sales. <strong>Custom</strong> is the default, and the sales rates sent to Workbench use Custom too. Stay on Custom unless you have a reason not to. Switching redraws the sales and average columns on that basis.</td></tr>
+    <tr><td class="label">Sync History</td><td>Past Sync runs with their results, errors and Workbench outcomes (⑱, ㉕).</td></tr>
+    <tr><td class="label">Sync</td><td>A server job that pulls the latest sales and stock and recomputes everything. A confirmation box comes first; nothing starts until you approve. It normally takes 3–5 minutes and <strong>also sends containers and sales rates to Workbench</strong>, so run it only when you need it (⑱).</td></tr>
+  </table>
+  <div class="callout info"><span class="callout-icon">💡</span><div><b>Opening the page does not run a Sync.</b> It only reads the result of the last Sync. If the data feels stale, check the <code>Synced</code> time and press Sync if needed. The row of tabs at the bottom of the screen (Live and copied tabs) is explained in ⑲.</div></div>
+
+  <h3 id="en-dp-selection">② Selecting Headers, Entire Columns, and Cells</h3>
   <p>The formatting target depends on where you select. Blue highlighting and the toolbar label—such as <code>1 selected header</code>, <code>2 entire columns</code>, or <code>8 selected cells</code>—identify the active target.</p>
   <table class="feat-table">
     <tr><th style="width:190px">Target</th><th style="width:230px">How to Select</th><th>Result</th></tr>
@@ -48,12 +96,15 @@
   </table>
   <div class="callout tip"><span class="callout-icon">💡</span><div><b>Example:</b> Click West, then Shift-click Total. Every displayed header from West through Total is selected. If you reorder columns, the range follows the current displayed order.</div></div>
 
-  <h3 id="dp-sort-filter-hide">③ Sort, Filter, and Hide Columns</h3>
+  <h3 id="en-dp-sort-filter-hide">③ Sort, Filter, and Hide Columns</h3>
   <p>Right-click a base-column or container sub-column header to open its menu.</p>
   <table class="feat-table">
     <tr><th style="width:180px">Menu Item</th><th>Behavior</th></tr>
     <tr><td class="label">Sort A → Z</td><td>Sorts text alphabetically and numbers or dates from lower to higher values.</td></tr>
     <tr><td class="label">Sort Z → A</td><td>Sorts text in reverse order and numbers or dates from higher to lower values.</td></tr>
+    <tr><td class="label">Sort by sales type ▶</td><td>Splits the rows into an Original block and a Custom block and sorts each by this column. Choose which block goes on top and the direction, e.g. <code>Original ↑ · Custom ↑</code>.</td></tr>
+    <tr><td class="label">Sort by color ▶</td><td>Brings cells with a chosen fill or text colour to the top, to gather rows you have marked with a colour.</td></tr>
+    <tr><td class="label">Filter by color ▶</td><td>Keeps only rows with the chosen fill or text colour.</td></tr>
     <tr><td class="label">Filter</td><td>Choose <strong>Filter by values</strong> or <strong>Filter by condition</strong>. Click <span class="btn-label">Apply</span> to commit the staged filter; <span class="btn-label">Cancel</span> preserves the current filter.</td></tr>
     <tr><td class="label">Hide column</td><td>Hides the column. If the right-clicked column belongs to the current multi-selection, all represented columns are hidden together. A container sub-column is hidden <strong>only in the selected container</strong>; same-named columns in other containers remain visible.</td></tr>
   </table>
@@ -66,7 +117,7 @@
   </ul>
   <div class="callout tip"><span class="callout-icon">↩️</span><div><b>Restore hidden columns:</b> A restore arrow is attached to the nearest real header at the hidden position. Hover to see hidden names, then click to restore the contiguous hidden run. To restore every hidden container and per-container sub-column at once, use <strong>Container Visibility › Show All</strong> and click <strong>Apply</strong>.</div></div>
 
-  <h3 id="dp-column-layout">④ Header Names, Order, and Width</h3>
+  <h3 id="en-dp-column-layout">④ Header Names, Order, and Width</h3>
   <table class="feat-table">
     <tr><th style="width:190px">Task</th><th>How</th><th>Persistence</th></tr>
     <tr><td class="label">Rename a header</td><td><strong>Double-click</strong> a leaf header or top group/container header and type in the wide editor. Enter saves; Esc cancels. Saving a blank name restores the default.</td><td>Per user</td></tr>
@@ -78,7 +129,7 @@
   <div class="callout tip"><span class="callout-icon">↔️</span><div><b>Container group layout:</b> header totals follow the live sub-column order. The thick left boundary is not tied to CBM; it automatically moves to whichever sub-column is currently leftmost in the container.</div></div>
   <div class="callout tip"><span class="callout-icon">🔗</span><div><b>Container headers:</b> double-click the container name to edit its custom name, or click the external-link icon beside it to open that container's planning details in a new tab.</div></div>
 
-  <h3 id="dp-formatting">⑤ Fill Color and Text Formatting</h3>
+  <h3 id="en-dp-formatting">⑤ Fill Color and Text Formatting</h3>
   <p>The <strong>Text formatting</strong> and <strong>Fill color</strong> icons between Column Settings and Planning Settings apply to the current selection. Confirm whether the current target is a header, an entire column, or cells.</p>
   <table class="feat-table">
     <tr><th style="width:180px">Current Selection</th><th>Fill Color</th><th>Font Size, Bold, and Text Color</th></tr>
@@ -94,7 +145,7 @@
   </ul>
   <div class="callout tip"><span class="callout-icon">🎨</span><div><b>Avoid formatting the wrong scope:</b> click the header title for header-only formatting, the thin top strip for an entire column, or a data cell for cell-only formatting. Check the target and count at the top of the popover.</div></div>
 
-  <h3 id="dp-column-settings">⑥ Column Settings and Resets</h3>
+  <h3 id="en-dp-column-settings">⑥ Column Settings and Resets</h3>
   <p><span class="btn-label">⊞ Columns ▾</span> contains Quick Preset, Options, SKU Filters, Freeze Column, Column Visibility, Container Visibility, and reset tools.</p>
   <div class="screenshot-box">
     <img src="screenshots/dp-columns-panel-en.png" onerror="this.parentElement.innerHTML='<div class=\'screenshot-placeholder\'><div class=\'ph-icon\'>⊞</div><p>Column Settings</p></div>'" alt="Column Settings">
@@ -103,10 +154,11 @@
   <table class="feat-table">
     <tr><th style="width:190px">Area</th><th>Description</th></tr>
     <tr><td class="label">Quick Preset</td><td>Choose <strong>All / Core / Compact</strong>, or toggle all container sub-columns.</td></tr>
-    <tr><td class="label">Options</td><td>Turn <strong>Show Zero-Sales SKUs</strong> on or off from the one-line option.</td></tr>
+    <tr><td class="label">Options</td><td>Turn <strong>Show Zero-Sales SKUs</strong> on or off. With it off, SKUs with no recent sales at all are hidden. If an SKU you are looking for is missing, check this first.</td></tr>
     <tr><td class="label">SKU Filters</td><td>Select multiple SKU-part values available in the current category. Different filter fields are combined with AND logic.</td></tr>
-    <tr><td class="label">Column Visibility</td><td>Use a group checkbox for the whole group, or expand it to choose individual columns. <code>5/6</code> means five of six columns are visible.</td></tr>
-    <tr><td class="label">Container Visibility</td><td>Show or hide Base, Shipped/Final/Draft groups, or individual containers. <strong>Show All</strong> restores both hidden containers and hidden per-container sub-columns.</td></tr>
+    <tr><td class="label">Row Height</td><td>The default height (px) of every row. To make particular rows taller, drag the bottom border of their <strong>#</strong> cell at the far left; with several rows selected, they change together.</td></tr>
+    <tr><td class="label">Column Visibility</td><td>Use a group checkbox for the whole group, or expand it to choose individual columns. <code>5/6</code> means five of six columns are visible. The <strong>Custom calculations</strong> group shows or hides formula columns (⑬); they stay as set here even with the formula editor closed.</td></tr>
+    <tr><td class="label">Container Visibility</td><td>Show or hide Base, Shipped/Final/Draft groups, or individual containers. With many containers, type part of a name into the search box above the list. <strong>Reset Order</strong> puts the container columns back in ETA order, and <strong>Show All</strong> restores both hidden containers and hidden per-container sub-columns.</td></tr>
   </table>
   <div class="callout info"><span class="callout-icon">✅</span><div><b>Preview, then confirm:</b> While you edit this popover, only the pending-change count updates. Click <span class="btn-label">Apply</span> to change the grid. <span class="btn-label">Cancel</span>, X, or clicking outside discards the draft and keeps the current settings.</div></div>
 
@@ -122,9 +174,9 @@
     <tr><td class="label">Reset All Column Settings</td><td>Restores widths, order, header/cell colors, and text formatting together. After confirmation it applies immediately and closes Column Settings automatically.</td></tr>
   </table>
 
-  <h3 id="dp-note-editing">⑦ Note and Cell Editing</h3>
-  <h4>Note — Per-SKU Workflow Tags and Notes</h4>
-  <p><strong>Note</strong> is immediately to the right of CBM. Enter free-form workflow states such as <code>Checked</code>, <code>Hold</code>, or <code>Recheck</code>, then select only <code>Checked</code> from Filter by values on the Note header.</p>
+  <h3 id="en-dp-note-editing">⑦ Note and Cell Editing</h3>
+  <h4>Note · Note 2 · Note 3 — Per-SKU Workflow Tags and Notes</h4>
+  <p>There are three note columns: <strong>Note, Note 2 and Note 3</strong>. Splitting them by purpose helps, for example a review state in Note (<code>Checked</code>, <code>Hold</code>, <code>Recheck</code>), a supplier reply in Note 2 and a next-container memo in Note 3, then picking only <code>Checked</code> from Filter by values on the header. All three are entered and saved the same way; hide the ones you don't use from ⊞ Columns.</p>
   <table class="feat-table">
     <tr><th style="width:180px">Action</th><th>How</th></tr>
     <tr><td class="label">Enter text</td><td>Edit the Note cell. Use <strong>Shift + Enter</strong> for a new line; use <strong>Enter</strong> or click outside to save.</td></tr>
@@ -132,6 +184,8 @@
     <tr><td class="label">Filter</td><td>Right-click Note → Filter → Filter by values, or use a text-contains condition.</td></tr>
     <tr><td class="label">Formatting</td><td>Note supports font size, bold, text color, and background color like other normal cells.</td></tr>
   </table>
+  <h4 style="margin-top:18px">Master SKU note: right-click for a longer note</h4>
+  <p><strong>Right-click</strong> a Master SKU cell to open a small window. Write a longer note about the SKU there and click <span class="btn-label">Save</span>. An SKU with a note shows a <strong>small orange triangle</strong> in the top-right corner of the cell. The same window has <span class="btn-label">Open in SKU Planning</span>, which opens that SKU's forecast page. Everyone sees this note too.</p>
 
   <h4 style="margin-top:18px">Other editable values</h4>
   <table class="feat-table">
@@ -142,18 +196,32 @@
   </table>
   <div class="callout warn"><span class="callout-icon">🔒</span><div>Read-only users can review, sort, and filter data, but editing CBM, Note, ETA, Con. Qty, and saving may be restricted.</div></div>
 
-  <h3 id="dp-containers">⑧ Container Planning and Auto Calculation</h3>
-  <p>Each container shows <strong>CBM first</strong>, followed by Con. Qty, remaining inventory, open orders, available quantity, estimated sales, backorder, carryover, Inv. Life, EST. SOD, and Plan SOD. Floor Mat adds sub-columns that explain how many sets can be assembled. Some are inputs; others are chained results based on the previous container and ETA.</p>
+  <h3 id="en-dp-containers">⑧ Container Planning and Auto Calculation</h3>
+  <p>Scroll the grid to the right and you reach the <strong>container column groups</strong> with dark navy headers, in ETA order. One group is one container. Each group shows <strong>CBM first</strong>, followed by Con. Qty, Rem. Qty, open orders, available quantity, estimated sales, back order, carryover, Inv. Life, EST. SOD and Plan SOD. Floor Mat adds sub-columns that explain how many sets can be assembled. Con. Qty (the blue cells) is the only value you type; everything else is chained from the previous container and the ETA.</p>
+  <div class="screenshot-box">
+    <img src="screenshots/dp-container-header-en.png" onerror="this.parentElement.innerHTML='<div class=\'screenshot-placeholder\'><div class=\'ph-icon\'>🚢</div><p>Container header</p></div>'" alt="Container header">
+    <div class="screenshot-caption">▲ Container header: name and shortcut, status (SHIPPED), ETA, target days (90) and the two automatic order buttons. The green figures underneath are each sub-column's total. This container has already shipped, so its automatic order buttons are greyed out.</div>
+  </div>
+  <table class="feat-table">
+    <tr><th style="width:180px">Header element</th><th>Description</th></tr>
+    <tr><td class="label">Name · ↗ icon</td><td>Double-click the name to give it a display name used on this page only. The ↗ icon opens the container's planning details in a new tab. Drag the name to move the whole group.</td></tr>
+    <tr><td class="label">Status badge</td><td>The container's planning status: <code>SHIPPED</code>, <code>FINAL</code> (packing confirmed) or <code>DRAFT</code>. The <strong>Base</strong> group at the front is not a container but today's stock baseline.</td></tr>
+    <tr><td class="label">ETA</td><td>Expected warehouse arrival. With permission, click it to change it; estimated sales, Inv. Life, EST. SOD and Plan SOD then recalculate.</td></tr>
+    <tr><td class="label">Target days (90)</td><td>"How many days of stock to have left after arrival". The 📅 button next to it uses this number.</td></tr>
+    <tr><td class="label">📅 Fixed target</td><td>Calculates a draft Con. Qty with the same target days for every eligible SKU. A preview opens first (⑯).</td></tr>
+    <tr><td class="label">📊 Target by sales range</td><td>Calculates with different target days per daily-sales range: longer for fast sellers, shorter for slow ones (⑯).</td></tr>
+    <tr><td class="label">💾 / ↺</td><td>Appear only while there are <strong>unsaved quantities</strong>, such as automatic results. 💾 shows the changes in a confirmation box and saves; ↺ goes back to the saved values.</td></tr>
+    <tr><td class="label">Green totals row</td><td>Each sub-column's total. The CBM total is the <strong>whole container</strong> whatever the filters; the other totals add the visible rows only (⑳).</td></tr>
+  </table>
+  <div class="callout warn"><span class="callout-icon">🔒</span><div><b>A SHIPPED container's quantities cannot change.</b> Once a container is on the ship, its Con. Qty cells and automatic order buttons are locked. Plan quantities only in containers that have not shipped (Draft, Final and so on). Users without edit permission see the same buttons greyed out.</div></div>
   <table class="feat-table">
     <tr><th style="width:180px">Feature</th><th>Description</th></tr>
-    <tr><td class="label">Fixed target 📅</td><td>Uses the target days in the header—90 by default—to calculate a Con. Qty draft for each SKU.</td></tr>
-    <tr><td class="label">Tiered target 📊</td><td>Applies different target days to different daily-sales tiers.</td></tr>
-    <tr><td class="label">Preview</td><td>Calculated values appear in the grid immediately but remain a draft. Review quantity, total CBM, and capacity warnings.</td></tr>
-    <tr><td class="label">Save / Reset</td><td><strong>Save</strong> commits pending quantities. <strong>Reset</strong> returns to the last saved values after a confirmation prompt.</td></tr>
-    <tr><td class="label">Container details</td><td>Use the container-header navigation action to open that container's planning details in a new tab.</td></tr>
+    <tr><td class="label">Preview</td><td>Automatic results appear in the grid immediately but stay a draft until saved. Review quantities, total CBM and over-capacity warnings.</td></tr>
+    <tr><td class="label">Typing a quantity</td><td>A quantity typed into a Con. Qty cell is saved on Enter, so it needs no 💾. If you change a few cells by hand after an automatic calculation, the last value you typed stays.</td></tr>
+    <tr><td class="label">Reset confirmation</td><td>↺ asks whether to reset the unsaved quantities to the saved database values. Approving discards that container's draft only; other containers keep theirs.</td></tr>
   </table>
 
-  <h3 id="dp-key-columns">⑨ Reading Key Columns</h3>
+  <h3 id="en-dp-key-columns">⑨ Reading Key Columns</h3>
   <table class="feat-table">
     <tr><th style="width:190px">Column</th><th>Meaning</th></tr>
     <tr><td class="label">Warehouses / West / East / Transit / Total</td><td>West is available inventory from Fullerton + Canary + Dream Trans + Linkone. East is TTM + TTM Jeff. Total is West + East + Transit. For a finished Floor Mat set, Total also includes Loose Sets On Hand.</td></tr>
@@ -164,7 +232,23 @@
     <tr><td class="label">Back Order / Carry over</td><td>Unfulfilled demand and inventory or shortage carried into the next stage.</td></tr>
   </table>
 
-  <h3 id="dp-preferences">⑩ Per-User Persistence and Troubleshooting</h3>
+  <h4 id="en-dp-row-marks" style="margin-top:18px">Marks next to the Master SKU and cell colours</h4>
+  <p>Small marks on a row tell you "this SKU is calculated under a special rule". Hover over a mark for details.</p>
+  <div class="screenshot-box">
+    <img src="screenshots/dp-replacing-soon-rows-en.png" onerror="this.parentElement.innerHTML='<div class=\'screenshot-placeholder\'><div class=\'ph-icon\'>🏷️</div><p>Marks next to the SKU</p></div>'" alt="Marks next to the SKU">
+    <div class="screenshot-caption">▲ Status filter set to Replacing Soon: the orange <code>30d</code> next to the Master SKU marks a Replacing Soon SKU, the blue <code>30%</code> an SKU on reference sales.</div>
+  </div>
+  <table class="feat-table">
+    <tr><th style="width:190px">Mark</th><th>Meaning</th><th>Where to change it</th></tr>
+    <tr><td class="label">Orange <code>30d</code></td><td>Another SKU will replace this one soon, so automatic orders fill its stock <strong>only up to the registered days (e.g. 30)</strong>. That is why its order looks smaller than others. Hover to see the replacement SKU and the note.</td><td>Replacing Soon page</td></tr>
+    <tr><td class="label">Blue <code>30%</code></td><td>The SKU is on <strong>reference sales</strong>: a new colour with no history is planned on a percent of another SKU's sales, e.g. seat cover <code>-IB</code> on 30% of <code>-BE</code>. Once its own sales are higher, its own figure is used (㉒).</td><td>Min Sales page</td></tr>
+    <tr><td class="label">Small orange triangle</td><td>There is an SKU note written by right-clicking the Master SKU (⑦).</td><td>Right-click the Master SKU</td></tr>
+    <tr><td class="label">Colour on T.Avg current</td><td>A Fixed Size product sold out and its sales rate is <strong>held at the pre-sell-out value</strong>. Red means still sold out; orange → yellow → green → blue → indigo → violet count the weeks since the restock (㉓).</td><td>Fixed Size on SKU Master</td></tr>
+    <tr><td class="label">Typed T.Avg current</td><td>A user with permission can type a number into T.Avg current; it then replaces the automatic value. Hover to see <code>Manual value (auto: …)</code> with the automatic figure. Clear the cell to go back to automatic.</td><td>In that cell</td></tr>
+    <tr><td class="label">Sales Status badge</td><td>SKU Master's sales type: Original, Custom, Hold, TBD and so on. Hold, TBD and Discontinued SKUs are not ordered automatically.</td><td>SKU Master</td></tr>
+  </table>
+
+  <h3 id="en-dp-preferences">⑩ Per-User Persistence and Troubleshooting</h3>
   <table class="feat-table">
     <tr><th style="width:210px">Saved Per User</th><th>Description</th></tr>
     <tr><td class="label">Column layout</td><td>Visibility, container visibility, freeze endpoint, order, and width</td></tr>
@@ -176,10 +260,12 @@
     <li><strong>A header did not sort:</strong> normal header click selects. Right-click and choose a sort command.</li>
     <li><strong>Formatting covered too much:</strong> check whether the popover target says header, entire column, or cells, then use the matching reset.</li>
     <li><strong>A date shows …:</strong> widen the header boundary or use <span class="btn-label">Reset Widths</span> to restore the recommended width.</li>
-    <li><strong>A Note or quantity did not save:</strong> verify edit permission, network connection, and save completion, then refresh.</li>
+    <li><strong>A Note or quantity did not save:</strong> verify edit permission, network connection, and save completion, then refresh. A SHIPPED container's quantities cannot change.</li>
+    <li><strong>Automatic quantities disappeared:</strong> a draft is not saved if you leave the page before clicking <span class="btn-label">💾</span> on the container header.</li>
+    <li><strong>An SKU is missing:</strong> go through the checklist in ㉖. The usual causes are the category selection, hidden zero-sales SKUs and a leftover filter.</li>
   </ul>
 
-  <h3 id="dp-planning-settings">⑪ Planning Settings</h3>
+  <h3 id="en-dp-planning-settings">⑪ Planning Settings</h3>
   <p>The separate Settings (⚙) button contains seasonal factors, sales-window weights, and OOS lost-demand marketplace weights. Its popover opens at the same position as Column Settings. Edits remain drafts until you click <span class="btn-label">Apply &amp; Sync</span>, which saves and recalculates the data.</p>
   <div class="screenshot-box">
     <img src="screenshots/dp-seasonal-factors-en.png" onerror="this.parentElement.innerHTML='<div class=\'screenshot-placeholder\'><div class=\'ph-icon\'>⚙</div><p>Planning Settings</p></div>'" alt="Planning Settings">

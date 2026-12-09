@@ -1,4 +1,4 @@
-  <h3 id="sku-master-floor-mat-sets">④ Floor Mat 세트 연결 관리</h3>
+  <h3 id="sku-master-floor-mat-sets">Floor Mat 세트 연결 관리</h3>
   <p>Floor Mat는 완성 세트 SKU와 실제 재고로 보관하는 1열·2열·3열 부품 SKU가 서로 다를 수 있습니다. 이 기능은 <strong>어떤 부품 SKU가 어떤 세트에 들어가는지</strong> 연결해 두는 기능입니다. 등록한 연결 정보는 Demand Planning의 Floor Mat 세트 재고와 페어 수 계산에 사용됩니다.</p>
 
   <div class="callout info">
@@ -6,7 +6,7 @@
     <div><b>가장 간단한 사용 순서:</b> 제품 필터에서 <strong>Floor Mat</strong> 선택 → 세트 SKU 검색 → <span class="btn-label">편집</span> → Type과 세트 연결 입력 → <span class="btn-label">완료</span>.</div>
   </div>
 
-  <h3 class="sub">1. Type 먼저 선택하기</h3>
+  <h3 class="sub">1. Floor Mat Type 먼저 선택하기</h3>
   <p>Floor Mat 행에서 <span class="btn-label">편집</span>을 누르면 Type에 아래 값을 선택할 수 있습니다. Type은 해당 SKU가 완성 세트인지, 세트를 구성하는 부품인지 구분합니다.</p>
   <table class="feat-table">
     <tr><th style="width:170px">Type</th><th>뜻</th><th>언제 선택하나요?</th></tr>
@@ -24,7 +24,7 @@
     <div class="step"><div class="step-num">2</div><div><h4>1열과 2열 SKU 입력</h4><p><strong>1열(Front) SKU</strong>를 입력하고, 2열 부품이 있으면 <strong>2열(Rear) SKU</strong>도 입력합니다. 2열만 단독으로 연결할 수는 없으므로 2열을 입력했다면 1열도 반드시 입력해야 합니다.</p></div></div>
     <div class="step"><div class="step-num">3</div><div><h4>Pre-Order 가능 여부 선택</h4><p><strong>1~2열 Pre-Order 가능?</strong>에서 Yes 또는 No를 선택합니다. 아직 결정하지 않았다면 <strong>—</strong>로 비워 둘 수 있습니다.</p></div></div>
     <div class="step"><div class="step-num">4</div><div><h4>필요하면 3열 SKU 추가</h4><p><span class="btn-label">+ 3열 SKU 추가</span>를 누르고 SKU와 Pre-Order Yes/No를 입력합니다. 여러 개를 추가할 수 있으며 ↑·↓ 버튼으로 순서를 바꾸고 ✕로 삭제할 수 있습니다.</p></div></div>
-    <div class="step"><div class="step-num">5</div><div><h4>이전 세트 SKU 입력</h4><p>예전 세트 SKU가 있다면 <strong>이전 세트 SKU</strong> 칸에 한 줄에 하나씩 입력합니다. 과거 세트 재고를 현재 세트 계산에 연결할 때 사용됩니다.</p></div></div>
+    <div class="step"><div class="step-num">5</div><div><h4>이전 세트 SKU 입력</h4><p>예전 세트 SKU가 있다면 <strong>이전 세트 SKU</strong> 칸에 한 줄에 하나씩 입력합니다. 이전 상품 코드를 확인할 때 사용합니다.</p></div></div>
     <div class="step"><div class="step-num">6</div><div><h4>완료로 저장</h4><p>내용을 확인하고 행 오른쪽의 <span class="btn-label">완료</span>를 누릅니다. 저장 후 연결 내용이 행 아래에 요약되어 표시됩니다.</p></div></div>
   </div>
 
@@ -42,7 +42,7 @@
   <p><span class="btn-label">엑셀 가져오기</span> → <span class="btn-label">템플릿 다운로드</span>를 사용하면 기존 CBM·MOQ 항목과 함께 Floor Mat 세트 연결도 일괄 등록할 수 있습니다.</p>
   <table class="feat-table">
     <tr><th style="width:190px">엑셀 열</th><th>입력 방법</th></tr>
-    <tr><td class="label">Type</td><td><code>1+2 Set</code>, <code>1+2+3 Set</code>, <code>1st Row</code>, <code>2nd Row</code>, <code>3rd Row</code> 중 하나를 입력합니다.</td></tr>
+    <tr><td class="label">Floor Mat Type</td><td><code>1+2 Set</code>, <code>1+2+3 Set</code>, <code>1st Row</code>, <code>2nd Row</code>, <code>3rd Row</code> 중 하나를 입력합니다.</td></tr>
     <tr><td class="label">1st Row SKU</td><td>세트에 연결할 1열 부품 SKU 한 개를 입력합니다.</td></tr>
     <tr><td class="label">2nd Row SKU</td><td>세트에 연결할 2열 부품 SKU 한 개를 입력합니다. 2열이 없으면 비워 둡니다.</td></tr>
     <tr><td class="label">3rd Row SKU</td><td>여러 개면 한 셀에서 <code>|</code> 또는 줄바꿈으로 구분합니다. 예: <code>SKU-A|SKU-B</code></td></tr>
@@ -53,101 +53,14 @@
   <div class="callout warn"><span class="callout-icon">⚠️</span><div><b>3열 순서가 중요합니다.</b> 3rd Row SKU가 <code>SKU-A|SKU-B</code>이면 3 Pre-Order의 첫 번째 값은 SKU-A, 두 번째 값은 SKU-B에 적용됩니다. 개수가 맞지 않으면 해당 행의 3열 Pre-Order 값은 가져오지 않고 미리보기에 경고가 표시됩니다. 그 행의 다른 정상 값은 계속 반영할 수 있습니다.</div></div>
   <div class="callout info"><span class="callout-icon">🔎</span><div><b>적용 전 확인:</b> 파일을 선택해도 바로 저장되지 않습니다. 변경 미리보기에서 Type과 <strong>세트 연결</strong>, SKU Master에 없는 연결 SKU 경고를 확인한 뒤 <span class="btn-label">확인 후 적용</span>을 누르세요.</div></div>
 
-  <h3 id="sku-master-toolbar">⑤ 검색·필터·CSV 다운로드</h3>
-  <p>상단 도구 모음은 원하는 SKU를 빠르게 찾고, 현재 조회 조건에 맞는 목록을 파일로 보관할 때 사용합니다.</p>
-  <table class="feat-table">
-    <tr><th style="width:180px">기능</th><th>사용 방법</th><th>알아둘 점</th></tr>
-    <tr>
-      <td class="label">SKU 검색</td>
-      <td>Master SKU의 일부를 입력합니다. 입력 후 약간의 대기 시간을 두고 자동으로 다시 조회됩니다.</td>
-      <td><span class="btn-label">초기화</span>를 누르면 검색어가 지워지고 첫 페이지로 돌아갑니다.</td>
-    </tr>
-    <tr>
-      <td class="label">제품·상태·판매 유형</td>
-      <td>제품군(Car Cover, Floor Mat, Seat Cover, Accessories), 활성 상태, 판매 유형을 조합해 범위를 좁힙니다.</td>
-      <td>기본 상태 필터는 <strong>활성</strong>입니다. 비활성 SKU가 보이지 않으면 <strong>전체 상태</strong> 또는 <strong>비활성</strong>을 선택하세요.</td>
-    </tr>
-    <tr>
-      <td class="label">CSV 다운로드</td>
-      <td>현재 검색어와 제품·상태·판매 유형 필터에 맞는 <strong>전체 결과</strong>를 CSV로 저장합니다. 화면에 보이는 한 페이지만 저장하는 기능이 아닙니다.</td>
-      <td>파일명은 <code>sku-master-YYYY-MM-DD.csv</code>입니다. 제품, Master SKU, 제품명, 카테고리, 상태, CBM, MOQ, 주문 배수, Case Qty, 중량이 포함됩니다.</td>
-    </tr>
-  </table>
-  <div class="callout tip">
-    <span class="callout-icon">💡</span>
-    <div><b>CSV를 다시 가져올 수 있나요?</b> 다운로드한 CSV에는 엑셀 가져오기가 인식하는 <strong>Master SKU, CBM, MOQ, Order Multiple</strong> 열이 포함되어 있으므로 값을 수정한 뒤 다시 가져올 수 있습니다. 그 밖의 열은 가져오기에서 무시되며, 판매 유형은 현재 CSV 다운로드 대상이 아닙니다.</div>
-  </div>
-
-  <h3 id="sku-master-inventory-sync">⑥ 재고 동기화 — SKU 목록을 최신 상태로 맞추기</h3>
-  <p><span class="btn-label">재고 동기화</span>는 외부 재고 DB의 <code>ecommerce_data.coverland_inventory_by_warehouse</code>에서 Master SKU 목록을 읽어 SKU 마스터(<code>shipcore.fc_products</code>)에 추가하거나 기존 행을 정리합니다. SKU 기준 정보 편집 권한이 있는 사용자만 실행할 수 있습니다.</p>
-  <div class="steps">
-    <div class="step">
-      <div class="step-num">1</div>
-      <div><h4>실행 전 필수 값 확인</h4><p>대량 수정 중인 사용자가 없는지 확인하고 <span class="btn-label">재고 동기화</span>를 누릅니다. 동기화 중에는 버튼이 <strong>동기화 중...</strong>으로 바뀝니다.</p></div>
-    </div>
-    <div class="step">
-      <div class="step-num">2</div>
-      <div><h4>외부 재고 SKU 수집·정규화</h4><p>빈 SKU를 제외하고 중복을 제거합니다. SKU 표기를 내부 규칙에 맞게 정규화한 뒤 제품군과 신규 SKU의 기본 기준값을 추론합니다.</p></div>
-    </div>
-    <div class="step">
-      <div class="step-num">3</div>
-      <div><h4>신규 추가 또는 기존 갱신</h4><p>없는 SKU는 새로 추가합니다. 기존 SKU는 비어 있는 제품명·카테고리 정보를 보완하고 상태를 <strong>활성</strong>으로 맞춥니다.</p></div>
-    </div>
-    <div class="step">
-      <div class="step-num">4</div>
-      <div><h4>결과 확인</h4><p>완료 메시지의 동기화 건수를 확인합니다. 목록은 자동으로 다시 조회됩니다. 필요한 SKU를 검색해 CBM·MOQ·판매 유형을 점검하세요.</p></div>
-    </div>
-  </div>
-  <table class="feat-table">
-    <tr><th style="width:220px">항목</th><th>동기화 시 처리</th></tr>
-    <tr><td class="label">신규 SKU</td><td>SKU 패턴을 기준으로 제품군, CBM, MOQ, 주문 배수, Case Qty, 중량의 기본값을 만들어 활성 상태로 추가합니다.</td></tr>
-    <tr><td class="label">기존 CBM·MOQ·주문 배수</td><td><strong>유지됩니다.</strong> 사용자가 입력한 기준값을 재고 동기화가 덮어쓰지 않습니다.</td></tr>
-    <tr><td class="label">기존 판매 유형</td><td><strong>유지됩니다.</strong> 외부 재고 DB에서 판매 유형을 가져오지 않습니다.</td></tr>
-    <tr><td class="label">기존 상태</td><td>외부 재고 목록에 존재하면 <strong>활성</strong>으로 갱신됩니다.</td></tr>
-    <tr><td class="label">외부 목록에서 사라진 SKU</td><td>자동 삭제하거나 비활성화하지 않습니다. 기존 SKU 마스터 행이 그대로 남습니다.</td></tr>
-  </table>
-  <div class="callout warn">
-    <span class="callout-icon">⚠️</span>
-    <div><b>비활성 SKU 주의:</b> 외부 재고 목록에 남아 있는 비활성 SKU는 재고 동기화 후 다시 활성화될 수 있습니다. 동기화가 끝난 뒤 <strong>상태 = 전체 상태</strong>로 필터하여 의도한 상태인지 확인하세요.</div>
-  </div>
-
-  <h3 id="sku-master-excel-import">⑦ 엑셀/CSV 가져오기 — 기준값 일괄 반영</h3>
-  <p><span class="btn-label">엑셀 가져오기</span>는 여러 SKU의 <strong>CBM, MOQ, 주문 배수</strong>를 한 번에 추가·수정하는 기능입니다. <code>.xlsx</code>, <code>.xls</code>, <code>.csv</code> 파일을 지원하며, SKU 기준 정보 편집 권한이 필요합니다.</p>
-  <div class="steps">
-    <div class="step">
-      <div class="step-num">1</div>
-      <div><h4>템플릿 준비</h4><p>가져오기 창에서 <span class="btn-label">템플릿 다운로드</span>를 누르거나 기존 파일의 헤더를 준비합니다. <strong>Master SKU</strong>는 필수이며 <strong>CBM, MOQ, Order Multiple</strong> 중 하나 이상에 유효한 값이 있어야 합니다.</p></div>
-    </div>
-    <div class="step">
-      <div class="step-num">2</div>
-      <div><h4>파일 선택</h4><p><span class="btn-label">엑셀 / CSV 파일 선택</span>을 눌러 파일을 엽니다. Master SKU는 대문자로 정리되며 내부 SKU 정규화 규칙이 적용됩니다.</p></div>
-    </div>
-    <div class="step">
-      <div class="step-num">3</div>
-      <div><h4>변경 미리보기 검토</h4><p><strong>신규 추가·기존 수정·변경 없음</strong> 건수와 각 필드의 <strong>기존값 → 새 값</strong>을 확인합니다. 이 단계에서는 아직 DB에 반영되지 않습니다.</p></div>
-    </div>
-    <div class="step">
-      <div class="step-num">4</div>
-      <div><h4>확인 후 적용</h4><p>내용이 맞으면 <span class="btn-label">확인 후 적용</span>을 누릅니다. 변경 없는 행은 제외되고, 적용 완료 후 수정·추가 건수가 표시됩니다.</p></div>
-    </div>
-  </div>
-  <table class="feat-table">
-    <tr><th style="width:180px">열</th><th>입력 규칙</th><th>빈 셀 처리</th></tr>
-    <tr><td class="label">Master SKU</td><td>필수. 하이픈(<code>-</code>)이 포함된 SKU를 사용합니다.</td><td>행 전체를 건너뜁니다.</td></tr>
-    <tr><td class="label">CBM</td><td>0보다 큰 숫자. 쉼표나 단위가 포함된 셀도 첫 번째 숫자를 읽습니다.</td><td>기존 SKU는 현재 값을 유지합니다.</td></tr>
-    <tr><td class="label">MOQ</td><td>1 이상의 정수.</td><td>기존 SKU는 현재 값을 유지합니다.</td></tr>
-    <tr><td class="label">Order Multiple</td><td>1 이상의 정수.</td><td>기존 SKU는 현재 값을 유지합니다.</td></tr>
-  </table>
-  <div class="callout info">
-    <span class="callout-icon">🧾</span>
-    <div><b>새 SKU를 가져올 때:</b> 파일에 없는 기준값은 SKU 패턴으로 추론한 기본값으로 채워지며, 제품명·제품군·Case Qty·중량도 함께 생성됩니다. 미리보기에서 세 필드의 최종값을 반드시 확인하세요.</div>
-  </div>
-  <div class="callout warn">
-    <span class="callout-icon">⚠️</span>
-    <div><b>중복 SKU와 여러 시트:</b> 같은 SKU가 여러 번 있으면 한 행만 사용합니다. 여러 시트에 동일 SKU가 있으면 시스템의 시트 우선순위와 CBM 소수점 정밀도에 따라 선택될 수 있으므로, 중요한 일괄 작업은 템플릿의 한 시트에 SKU당 한 행만 두는 것이 가장 안전합니다.</div>
-  </div>
-
-  <h3 id="sku-master-price-history">⑧ 가격 이력 — 공장별 적용 단가 확인</h3>
+  <h3>필터 결과를 CSV로 내려받기</h3>
+  <p>CSV 다운로드는 현재 검색·필터 조건에 맞는 전체 행을 담습니다. Status, Sales Status, Floor Mat Type, Fixed Size, CBM, MOQ, 주문 배수, 케이스 수량, 중량과 세트 연결 정보를 확인할 수 있습니다.</p>
+  <h3>재고 동기화 확인</h3>
+  <p>재고 동기화를 누르면 영향 범위가 먼저 표시됩니다. 실행을 확인하면 외부 재고 목록의 신규 SKU를 추가하고 기존 상품 정보를 갱신하며 원본에 있는 SKU를 Active로 설정합니다. 수동 Sales Status, Floor Mat Type, 세트 연결은 보존됩니다. 실물 재고 수량은 바뀌지 않습니다. 반면 수요 계획 Sync에서는 마스터에 없는 SKU만 추가합니다.</p>
+  <h3>엑셀·CSV 일괄 수정</h3>
+  <p>Excel Import에서 템플릿을 받거나 .xlsx, .xls, .csv 파일을 선택합니다. Master SKU와 수정할 필드를 입력하세요. 단위 CBM은 양수, MOQ와 Order Multiple은 1 이상의 정수, Status는 active/inactive, Sales Status는 Hold/Discontinued/TBD입니다. Fixed Size는 O로 지정하고 X로 해제합니다. 빈 값은 기존 값을 유지합니다. 세트 연결은 위의 여섯 열을 사용합니다.</p>
+  <p>미리보기에서 신규·수정·동일 건수와 필드별 기존값·새 값을 확인합니다. 여러 시트에 같은 SKU가 있으면 시트 우선순위가 적용됩니다. 연결 SKU 경고와 3열 Pre-Order 개수를 확인한 뒤 확인 후 적용을 누르세요.</p>
+  <h3 id="sku-master-price-history">가격 이력 — 공장별 적용 단가 확인</h3>
   <p>행의 <span class="btn-label">가격 이력</span> 버튼 또는 편집 중이 아닌 행을 클릭하면 오른쪽 패널이 열립니다. 이 기능은 <strong>Invoice Price Control 조회 권한</strong>이 있는 사용자에게만 표시됩니다.</p>
   <table class="feat-table">
     <tr><th style="width:190px">영역</th><th>사용 방법</th></tr>
@@ -163,11 +76,11 @@
     <div><b>가격 버튼이 보이지 않을 때:</b> 오류가 아니라 권한 설정 때문일 수 있습니다. 관리자에게 <strong>Invoice Price Control → 조회</strong> 권한을 확인해 달라고 요청하세요. 추가·수정·삭제 버튼도 각각의 권한에 따라 따로 표시됩니다.</div>
   </div>
 
-  <h3 id="sku-master-troubleshooting">⑨ 자주 묻는 문제</h3>
+  <h3 id="sku-master-troubleshooting">자주 묻는 문제</h3>
   <table class="feat-table">
     <tr><th style="width:240px">증상</th><th>확인할 내용</th></tr>
     <tr><td class="label">찾는 SKU가 보이지 않음</td><td>기본 상태가 활성인지 확인하고 <strong>전체 상태</strong>로 바꿔 보세요. 검색어와 제품·판매 유형 필터도 초기화합니다.</td></tr>
-    <tr><td class="label">가져오기 미리보기가 비어 있음</td><td>헤더에 Master SKU가 있는지, SKU에 하이픈이 있는지, CBM/MOQ/Order Multiple 중 유효한 값이 하나 이상 있는지 확인합니다.</td></tr>
+    <tr><td class="label">가져오기 미리보기가 비어 있음</td><td>헤더에 Master SKU가 있는지, SKU에 하이픈이 있는지, 지원되는 수정 필드에 유효한 값이 하나 이상 있는지 확인합니다.</td></tr>
     <tr><td class="label">파일 값 일부가 반영되지 않음</td><td>빈 셀은 기존 값을 유지합니다. CBM은 0보다 커야 하고 MOQ·주문 배수는 1 이상의 정수여야 합니다.</td></tr>
     <tr><td class="label">재고 동기화 실패</td><td>SKU 기준 정보 편집 권한과 외부 조회 DB 연결 설정을 확인합니다. 계속 실패하면 화면 하단 오류 메시지를 관리자에게 전달하세요.</td></tr>
     <tr><td class="label">편집 후 값이 원래대로 돌아옴</td><td>저장 실패 시 화면은 편집 전 값으로 복원됩니다. 권한과 입력값을 확인한 뒤 다시 저장하세요.</td></tr>

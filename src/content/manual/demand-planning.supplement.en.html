@@ -1,5 +1,5 @@
 
-  <h3 id="dp-oos-90d">⑫ OOS (90D) — Recent Stockout Duration and Lost Demand</h3>
+  <h3 id="en-dp-oos-90d">⑫ OOS (90D) — Recent Stockout Duration and Lost Demand</h3>
   <p><strong>OOS (Out of Stock)</strong> means a period when inventory was unavailable and sales opportunities may have been missed. This group shows how long each SKU was out of stock during the trailing 90 days and the estimated marketplace demand lost during those periods.</p>
 
   <table class="feat-table">
@@ -44,7 +44,7 @@
     <tr><th style="width:180px">Setting</th><th>Behavior</th></tr>
     <tr>
       <td class="label">Auto</td>
-      <td>This is the default. For Seat Cover (SC), Car Cover (CC), and Floor Mat (FM), each marketplace ratio is recalculated on every Sync from trailing 90-day sales as <code>marketplace sales ÷ Shopify sales</code>. Auto values appear in light gray.</td>
+      <td>This is the default. For Seat Cover (SC), Car Cover (CC), Floor Mat (FM), and Steering Wheel Cover (SWC), each marketplace ratio is recalculated on every Sync from trailing 90-day sales as <code>marketplace sales ÷ Shopify sales</code>. Auto values appear in light gray.</td>
     </tr>
     <tr>
       <td class="label">Manual value</td>
@@ -70,7 +70,7 @@
     <div><b>If the columns are hidden:</b> Open <span class="btn-label">⊞ Columns ▾</span>, enable <strong>OOS Period</strong> and <strong>OOS Lost Demand</strong> under <strong>Column Visibility → OOS (90D)</strong>, then click <span class="btn-label">Apply</span> at the bottom.</div>
   </div>
 
-  <h3 id="dp-formula-columns">⑬ Formula Columns — Your Own Formulas per Cell</h3>
+  <h3 id="en-dp-formula-columns">⑬ Formula Columns — Your Own Formulas per Cell</h3>
   <p><span class="btn-label">Formula columns</span> are columns where you enter a formula in each cell. Put a formula in each cell and fill it down to apply the same calculation to many SKUs. Results are calculated <strong>only in this tab</strong>; order quantities, stock, and purchasing data are not changed.</p>
 
   <table class="feat-table">
@@ -158,7 +158,7 @@
     <div><b>Saved per tab.</b> Formula columns are saved for each tab, so a formula column created on a scenario tab appears only in that scenario. When Sync changes the data, the results are recalculated from the new data.</div>
   </div>
 
-  <h3 id="dp-as-of">⑭ As Of Date — Replaying a Past Date</h3>
+  <h3 id="en-dp-as-of">⑭ As Of Date — Replaying a Past Date</h3>
   <p>The date input at the top is the <strong>reference date</strong>. When you choose a past date, sales and stock are recalculated as of that date. S.O.D. and inventory life are also recalculated from that date. Use it to check which SKUs were at risk last week, or why a stock decision looked the way it did at that time.</p>
 
   <table class="feat-table">
@@ -193,7 +193,7 @@
     <div><strong>A past reference date is not a full snapshot of that time.</strong> Transit stock and the container plan are current values, so to reconstruct a past decision, check the container status from the time of the order separately.</div>
   </div>
 
-  <h3 id="dp-floor-mat-sets">⑮ Floor Mat Sets — Reading Loose Components as Finished Sets</h3>
+  <h3 id="en-dp-floor-mat-sets">⑮ Floor Mat Sets — Reading Loose Components as Finished Sets</h3>
   <p>A finished Floor Mat set may be stored as separate 1st Row (Front), 2nd Row (Rear), and 3rd Row components. The dashboard reads the links registered in SKU Master and calculates how many finished sets can be assembled now and after each incoming container.</p>
   <div class="callout info"><span class="callout-icon">💡</span><div><b>Start here:</b> Select <strong>Floor Mat</strong> at the top, then open <span class="btn-label">⊞ Columns ▾</span> and enable <strong>Floor Mat Sets</strong>. If every value is blank, check the Master Set's component links and Type in SKU Master.</div></div>
 
@@ -219,7 +219,7 @@
   <p><strong>FM02 1st/2nd, FM03 1st/2nd, and Pairs after FM02/FM03</strong> place the two frequently compared containers side by side on the Master row. They match the first incoming container whose name starts with FM02 or FM03 and go blank after that container leaves the incoming list.</p>
   <div class="callout warn"><span class="callout-icon">⚠️</span><div><b>Floor Mat Back Order rule:</b> 1st and 2nd Row components show only the live unfilled Back Order at each container stage, avoiding double counting the finished-set forecast. Finished sets, 3rd Row, and other products continue to accumulate shortages through the chain.</div></div>
 
-  <h3 id="dp-auto-order-updates">⑯ Automatic Ordering — Target Groups and Capacity Fitting</h3>
+  <h3 id="en-dp-auto-order-updates">⑯ Automatic Ordering — Target Groups and Capacity Fitting</h3>
   <p>Both Fixed Target 📅 and Sales-Tier Target 📊 <strong>replace the existing quantities of candidate SKUs</strong> instead of adding to them. Quantities for non-candidate SKUs remain and consume container capacity first.</p>
   <table class="feat-table">
     <tr><th style="width:210px">Item</th><th>Current behavior</th></tr>
@@ -235,7 +235,7 @@
   <h3 class="sub">Replacing Soon badge</h3>
   <p>A badge such as <strong>30d</strong> beside Master SKU is the fixed inventory-life target registered on the Replacing Soon page. All auto-order actions use that value instead of their normal target setting. Hover over the badge for the replacement SKU and note.</p>
 
-  <h3 id="dp-recent-column-behavior">⑰ Recent Columns and Layout Behavior</h3>
+  <h3 id="en-dp-recent-column-behavior">⑰ Recent Columns and Layout Behavior</h3>
   <table class="feat-table">
     <tr><th style="width:210px">Feature</th><th>What to know</th></tr>
     <tr><td class="label">Dream Trans / Linkone</td><td>Both warehouses are included in West. West = Fullerton + Canary + Dream Trans + Linkone; East = TTM + TTM Jeff.</td></tr>
@@ -245,26 +245,38 @@
     <tr><td class="label">IFCONTAINS</td><td>Use it in a Formula Column to branch on included text. Example: <code>=IFCONTAINS([sku],"-C-",1,0)</code></td></tr>
   </table>
 
-  <h3 id="dp-sync-history">⑱ Sync and Sync History — Checking Progress and Results</h3>
+  <h3 id="en-dp-sync-history">⑱ Sync and Sync History — Checking Progress and Results</h3>
   <p><span class="btn-label">Sync</span> does more than reload the screen. It starts a background job that pulls current sales and inventory data and rebuilds the Demand Planning calculations. Review the work and warnings in the confirmation dialog, then select <strong>Confirm and Start Sync</strong>.</p>
 
   <ol>
-    <li>Select <span class="btn-label">Sync</span> and review the listed work.</li>
+    <li>Select <span class="btn-label">Sync</span> and review the listed work. Nothing has run yet at this point; if in doubt, click <span class="btn-label">Cancel</span>.</li>
     <li>Select <strong>Confirm and Start Sync</strong>. A normal run takes 3–5 minutes, but data volume or another sync may make it longer.</li>
     <li>When it finishes, the dashboard reloads the new result. Navigating away or closing the browser does not cancel the server job.</li>
     <li>To check it later, open <span class="btn-label">Sync History</span>.</li>
   </ol>
 
+  <div class="screenshot-box">
+    <img src="screenshots/dp-sync-confirm-en.png" onerror="this.parentElement.innerHTML='<div class=\'screenshot-placeholder\'><div class=\'ph-icon\'>🔄</div><p>Sync confirmation</p></div>'" alt="Sync confirmation" style="max-width:520px">
+    <div class="screenshot-caption">▲ Sync confirmation: the six tasks and the notes before you start. Nothing starts until you click <strong>Confirm and Start Sync</strong>.</div>
+  </div>
   <table class="feat-table">
     <tr><th style="width:200px">What Sync refreshes</th><th>Plain-language explanation</th></tr>
     <tr><td class="label">Sales snapshots</td><td>Pulls current Link and Custom sales, then recalculates sales windows and daily averages.</td></tr>
     <tr><td class="label">Inventory and Transit</td><td>Refreshes warehouse inventory and fully reconciles Transit stock to repair missing or drifted values.</td></tr>
     <tr><td class="label">OOS and lost demand</td><td>Recalculates out-of-stock episodes, OOS days in the last 90 days, and estimated demand lost while out of stock.</td></tr>
     <tr><td class="label">Master SKU</td><td>Adds only SKUs found in sales or inventory that are missing from SKU Master. It does not change an existing SKU's active/inactive setting.</td></tr>
-    <tr><td class="label">Containers and cache</td><td>Synchronizes container information with Workbench System and clears the old dashboard cache.</td></tr>
+    <tr><td class="label">Active SKU rows</td><td>An SKU that is Active on SKU Master but has no stock and no sales yet (a new product waiting for its first container, say) gets a zero row so it is on the grid. An SKU set to Active therefore appears <strong>after the next Sync</strong>.</td></tr>
+    <tr><td class="label">Containers → Workbench</td><td>Sends Final, Shipped and Complete containers (status, destination, ETAs, items) to Workbench. Drafts are not sent. See ㉕ for reading the result.</td></tr>
+    <tr><td class="label">Sales rates → Workbench</td><td>After the stats refresh succeeds, sends each active SKU's <strong>T.Avg current</strong> (daily sales) from this page to Workbench, where the pre-order team uses it.</td></tr>
+    <tr><td class="label">Cache</td><td>Clears the old dashboard cache so the new result shows.</td></tr>
   </table>
+  <div class="callout warn"><span class="callout-icon">⚠️</span><div><b>Sync affects other systems too.</b> Workbench's container information is <strong>overwritten</strong> from this system on every Sync. A status, ETA or item edited directly in Workbench is lost at the next Sync, so change container information here (Container Planning).</div></div>
 
   <h3 class="sub">How to read Sync History</h3>
+  <div class="screenshot-box">
+    <img src="screenshots/dp-sync-history-en.png" onerror="this.parentElement.innerHTML='<div class=\'screenshot-placeholder\'><div class=\'ph-icon\'>🕘</div><p>Sync History</p></div>'" alt="Sync History">
+    <div class="screenshot-caption">▲ Sync History: pick a run on the left to see its counts, and what each number means, on the right. (Requester addresses are masked in this example.)</div>
+  </div>
   <p><span class="btn-label">Sync History</span> lists recent runs newest first. Filter by status, or select a row to see its Job ID, Correlation ID, start and finish times, processed counts, and full error. Times use the Los Angeles time zone.</p>
   <table class="feat-table">
     <tr><th style="width:160px">Status</th><th>Meaning and action</th></tr>
@@ -276,3 +288,162 @@
 
   <div class="callout info"><span class="callout-icon">💡</span><div><b>A different Source page is normal.</b> The Sync buttons on Demand Planning, SKU Forecasts, and OOS Impact run the same shared pipeline. Source identifies the page that started the run.</div></div>
   <div class="callout warn"><span class="callout-icon">⚠️</span><div><b>A failed run may have completed some steps.</b> The full Sync is not one transaction. After reviewing Error, run Sync again to rebuild everything from the current source data. If a status changed while the history dialog was open, select <strong>Refresh</strong> to load the latest state.</div></div>
+
+  <h3 id="en-dp-plan-tabs">⑲ Plan Tabs — Live and Copied Tabs</h3>
+  <p>A row of tabs runs along the bottom of the screen, much like sheet tabs in Excel. <strong>Live</strong> on the far left is the real plan; the tabs to its right are <strong>scratch copies</strong> made from Live. Use them to try a scenario such as "what if this SKU goes into FM06 instead of FM05?" without touching the real plan.</p>
+  <div class="screenshot-box">
+    <img src="screenshots/dp-tabs-en.png" onerror="this.parentElement.innerHTML='<div class=\'screenshot-placeholder\'><div class=\'ph-icon\'>🗂️</div><p>Plan tabs</p></div>'" alt="Plan tabs">
+    <div class="screenshot-caption">▲ Plan tabs: Live, with the green dot, is the real plan. A people icon marks a tab shared with the team, a padlock a tab locked for editing. <strong>Copy Live</strong> on the right makes a new tab.</div>
+  </div>
+  <table class="feat-table">
+    <tr><th style="width:170px">Tab</th><th>An edit here…</th></tr>
+    <tr><td class="label">Live</td><td>goes to Container Planning <strong>straight away</strong>. These are the real quantities colleagues see, and Workbench gets them at the next Sync.</td></tr>
+    <tr><td class="label">Copied tab</td><td>stays inside that tab. The real plan and Workbench are not affected. To use it for real, <strong>apply it to Live</strong>.</td></tr>
+  </table>
+
+  <h4 style="margin-top:18px">Make and manage a tab</h4>
+  <div class="steps">
+    <div class="step"><div class="step-num">1</div><div><h4>Copy Live</h4><p><span class="btn-label">Copy Live</span> at the right end of the tab row makes a new tab holding Live's current quantities and ETAs. Draft containers' quantities are copied too.</p></div></div>
+    <div class="step"><div class="step-num">2</div><div><h4>Open the tab menu</h4><p>The menu button next to the selected tab's name offers <strong>Rename</strong>, <strong>Duplicate</strong>, <strong>Share with the team / Stop sharing</strong>, <strong>Lock editing / Unlock editing</strong>, <strong>Apply to Live…</strong> and <strong>Delete tab</strong>. Drag a tab to reorder it.</p></div></div>
+    <div class="step"><div class="step-num">3</div><div><h4>Share if needed</h4><p>A new tab is visible <strong>only to the person who made it</strong>. Click <strong>Share with the team</strong> to let colleagues see it. Only the tab's owner can change its sharing.</p></div></div>
+    <div class="step"><div class="step-num">4</div><div><h4>Lock if needed</h4><p>To keep others from editing a shared tab by accident, use <strong>Lock editing</strong>. The person who locked it, the owner and admins can still edit; everyone else sees a locked notice.</p></div></div>
+  </div>
+
+  <div class="callout info"><span class="callout-icon">🧊</span><div><b>A copied tab keeps the quantities and ETAs it had when it was copied.</b> Later changes on Live do not reach it. Only the container <strong>status</strong> (Draft → Shipped and so on) follows Live. A container added to Live after the copy shows Live's values. The tab's container columns are ordered by the tab's own ETAs.</div></div>
+
+  <h4 style="margin-top:18px">Apply a tab's plan to the real plan (Live)</h4>
+  <ol>
+    <li>Select the tab and choose <strong>Apply to Live…</strong> from its menu.</li>
+    <li>The window lists the differences between the tab and Live by container and SKU. <strong>Added</strong> is a quantity Live does not have, <strong>Changed</strong> a different number, <strong>Removed</strong> a quantity taken out on the tab.</li>
+    <li><strong>Quantities</strong> start all ticked. Untick only the lines you don't want.</li>
+    <li><strong>Also apply ETAs</strong> starts off. If Live's dates changed after the copy, those differences are listed too, so ticking them all would set Live's newer dates back to the old ones. Tick only the ETAs you really mean to change.</li>
+    <li><span class="btn-label">Apply N changes</span> writes only the ticked items to Live. Draft containers' quantities are written too, and they reach Container Planning's packing list.</li>
+  </ol>
+  <div class="callout warn"><span class="callout-icon">⚠️</span><div><b>Workbench changes at the next Sync.</b> After applying, the page re-reads Live and shows it at once, but it does not run a Sync. If Workbench needs the change now, run a Sync afterwards. Applying to Live and typing a manual T.Avg need Demand Planning <strong>create permission</strong>.</div></div>
+
+  <h3 id="en-dp-container-scope">⑳ Which Categories Show a Container, and the CBM Total</h3>
+  <p>Every container has <strong>product types</strong> (CC car cover, SC seat cover, SWC steering wheel cover, FM floor mat, AC accessories). Only the containers for the category on screen appear as columns. On the Seat Cover view, for example, only containers set to SC show.</p>
+  <table class="feat-table">
+    <tr><th style="width:200px">Situation</th><th>What happens</th></tr>
+    <tr><td class="label">No product type set</td><td>The container shows on every category. Container Planning marks it <code>No product type</code>; set a type there to tidy it up.</td></tr>
+    <tr><td class="label">An SKU is added to a container</td><td>That SKU's product type is added to the container automatically. A type with SKUs in it cannot be unticked; to hide the container from that category, take the SKU out first.</td></tr>
+    <tr><td class="label">Too many containers</td><td>Use ⊞ Columns → Container Visibility, search by name and tick only the ones you need.</td></tr>
+  </table>
+  <h4 style="margin-top:18px">Why does the CBM total stay the same when I filter?</h4>
+  <p>In the green totals row on a container header, the <strong>CBM total</strong> is "the volume actually loaded in this container". It therefore always adds the <strong>whole container</strong>, Active SKUs of other categories included, whatever the search, filters or category. Searching for one SKU does not change it. The Con. Qty, Rem. Qty, Open Ord, Avail and Carry totals, on the other hand, add <strong>only the visible rows</strong>.</p>
+  <div class="callout tip"><span class="callout-icon">💡</span><div><b>Example:</b> a container with 60 CBM of seat covers and 15 CBM of car covers shows a CBM total of 75 on the Seat Cover view as well. Use it as is to judge how much room is left. SKUs that are <strong>inactive</strong> on SKU Master are not on the grid, so they are not in the total either; Container Planning warns when one is added.</div></div>
+
+  <h3 id="en-dp-floor-mat-qty">㉑ Floor Mats — Set Counting and Con. Qty / Rem. Qty</h3>
+  <h4>How sets are counted</h4>
+  <ul>
+    <li>A <strong>set that uses a front row only</strong> counts one part as one set while no other set uses that part. When another set shares it, this set's pairing cells stay blank.</li>
+    <li>When several base sets share the part in the same position, the Front, Rear and 3rd Row cells are coloured.</li>
+    <li>A base set and its variant ending in <code>-C</code> count as <strong>one set</strong>.</li>
+    <li>Sets are assembled from Fullerton, Dream Trans and the East (both TTM) stock, pairing within the same warehouse first.</li>
+    <li>On a past As of date there is no per-warehouse stock, so sets are not calculated.</li>
+  </ul>
+  <h4 style="margin-top:18px">What is the difference between Con. Qty and Rem. Qty?</h4>
+  <p>A floor mat container has two quantity cells. <strong>Con. Qty</strong> is new production for this container; <strong>Rem. Qty</strong> is remaining or mistake stock already at the factory that has been assigned to this container.</p>
+  <div class="callout info"><span class="callout-icon">🧮</span><div><b>Example:</b> 30 units go into this container and 5 of them come from remaining stock, so it shows Con. Qty 25 and Rem. Qty 5. CBM and arrival calculations use the total of 30. Remaining stock is assigned unused-first, and clearing Con. Qty leaves the 5 already assigned. Remaining stock not yet assigned is on the <strong>Available Stock</strong> page.</div></div>
+  <div class="callout tip"><span class="callout-icon">📏</span><div><b>A floor mat's T.Avg is its West sales alone.</b> Floor mats have no FBA or East sales, so T.Avg = the West average. On a Floor Mat only view, the East FBM Sales, FBA Sales, East Avg and FBA Avg columns drop out automatically.</div></div>
+
+  <h3 id="en-dp-sales-rate">㉒ How Is the Sales Rate (T.Avg) Decided?</h3>
+  <p><strong>T.Avg current</strong> is "how many of this SKU sell per day". Order quantities, sell-out dates and the Workbench sales rate all use it. It is decided in this order.</p>
+  <div class="steps">
+    <div class="step"><div class="step-num">1</div><div><h4>Count sales per window</h4><p>Sales for the last 90, 60, 30, 15 and 7 days are counted per region (West, East FBM, FBA). The windows end at <strong>today (LA date) − 2 days</strong>. Order dates are grouped on the UTC date, and pre-orders taken while out of stock count as sales.</p></div></div>
+    <div class="step"><div class="step-num">2</div><div><h4>Take a weighted average</h4><p>The window weights in ⚙ Settings (default 90 days 15%, 60 days 20%, 30 days 30%, 15 days 20%, 7 days 15%) turn them into a daily average. West + East + FBA is T.Avg (floor mats: West only).</p></div></div>
+    <div class="step"><div class="step-num">3</div><div><h4>Compare with reference sales</h4><p>With a reference rule (the blue <code>30%</code> mark), each window and region uses the <strong>higher</strong> of the SKU's own sales and "reference SKU's sales × percent".</p></div></div>
+    <div class="step"><div class="step-num">4</div><div><h4>Apply the floor and the hold</h4><p>If the Min Sales floor or a Fixed Size hold (㉓), whichever is higher, is above the calculated value, that value is used. Finally, a number <strong>typed</strong> into T.Avg current wins over everything.</p></div></div>
+  </div>
+  <table class="feat-table">
+    <tr><th style="width:200px">Reference sales: good to know</th><th>Description</th></tr>
+    <tr><td class="label">Where it is set</td><td>On the <strong>Min Sales</strong> page, as a colour rule (e.g. Fabric 03 BK on 30% of GR) or a per-SKU reference. A per-SKU reference wins over a colour rule.</td></tr>
+    <tr><td class="label">The reference must be on the grid</td><td>If the reference SKU is inactive or filtered off the screen, its value counts as 0.</td></tr>
+    <tr><td class="label">No chains</td><td>A reference SKU is read at its own sales only; a reference of a reference is not followed.</td></tr>
+    <tr><td class="label">Why Velocity differs</td><td>References apply on this page only. An SKU showing 0 on Velocity and 15 here is a reference rule at work.</td></tr>
+  </table>
+  <h4 style="margin-top:18px">Estimated sales (Est. Sales) and back orders</h4>
+  <p>For each container, <strong>Est. Sales = days from the previous container to this one's arrival × T.Avg current × that month's seasonal factor</strong>.</p>
+  <ul>
+    <li><strong>Car Cover Fabric 03</strong> only sells what is in stock, so it never exceeds the stock before this container. Its Back Order is always 0.</li>
+    <li><strong>Car Cover Fabric 15 and everything else</strong> (seat covers, steering wheel covers, floor mats) sells by the formula above, in stock or not. The shortfall builds up as Back Order, and automatic orders add it to the next container.</li>
+  </ul>
+
+  <h3 id="en-dp-sales-hold">㉓ Fixed Size Sales Hold — Keeping a Sell-out From Dragging the Rate Down</h3>
+  <p>A sold-out SKU has nothing to sell, so its recent sales drop. Left alone, T.Avg falls and the next order shrinks, which leads to another sell-out. For <strong>Fixed Size</strong> products (Fixed Size = O on SKU Master), whose size never changes, the sales rate from just before the sell-out is held automatically. The team used to do this by hand on the Min Sales page.</p>
+  <table class="feat-table">
+    <tr><th style="width:200px">When</th><th>What happens</th></tr>
+    <tr><td class="label">Hold starts</td><td>At the <strong>first Sync of the day</strong> (LA), if stock is 0 (transit stock excluded) and the calculated rate is below yesterday's, it is held at yesterday's value.</td></tr>
+    <tr><td class="label">Hold ends</td><td>As soon as the calculated rate is back at or above the held value, the calculated value shows; the next day's first Sync clears the stored hold.</td></tr>
+    <tr><td class="label">A second Sync the same day</td><td>Changes nothing. The judgement is made once a day.</td></tr>
+    <tr><td class="label">Fixed Size unticked</td><td>The hold ends at once.</td></tr>
+  </table>
+  <table class="feat-table">
+    <tr><th style="width:200px">Colour on T.Avg current</th><th>Meaning</th></tr>
+    <tr><td class="label" style="background:#f87171">Red</td><td>Held and still sold out.</td></tr>
+    <tr><td class="label" style="background:#fb923c">Orange</td><td>Week 1 after the restock; sales not recovered yet.</td></tr>
+    <tr><td class="label" style="background:#fde047">Yellow</td><td>Week 2 after the restock</td></tr>
+    <tr><td class="label" style="background:#4ade80">Green</td><td>Week 3 after the restock</td></tr>
+    <tr><td class="label" style="background:#60a5fa">Blue</td><td>Week 4 after the restock</td></tr>
+    <tr><td class="label" style="background:#818cf8">Indigo</td><td>Week 5 after the restock</td></tr>
+    <tr><td class="label" style="background:#c084fc">Violet</td><td>Week 6 or later. It has been in stock for a long time without recovering, so check what is happening to its sales.</td></tr>
+  </table>
+  <ul>
+    <li>Hover over a coloured cell to see <code>Sales held: … (since …) / Calculated → held at</code>.</li>
+    <li>If the Min Sales floor is higher than the held value, the floor is used and the cell is not coloured. The same applies to a typed T.Avg.</li>
+    <li>It does not apply to a past As of view.</li>
+  </ul>
+
+  <h3 id="en-dp-conditional-format">㉔ Formula Tips · Conditional Formatting · Sort by Sales Type</h3>
+  <h4>Formula tips</h4>
+  <ul>
+    <li>While typing a formula in a formula column (⑬), click a grid cell to put its address into the formula. Clicking a Con. Qty cell inserts a reference too, rather than editing the quantity.</li>
+    <li>Applying a formula with several cells selected fills all of them, and copied results can be pasted into Con. Qty cells. Check the selection before you paste.</li>
+  </ul>
+  <h4 style="margin-top:18px">Conditional formatting: colour matching cells automatically</h4>
+  <div class="screenshot-box">
+    <img src="screenshots/dp-conditional-formatting-en.png" onerror="this.parentElement.innerHTML='<div class=\'screenshot-placeholder\'><div class=\'ph-icon\'>🎨</div><p>Conditional formatting</p></div>'" alt="Conditional formatting" style="max-width:420px">
+    <div class="screenshot-caption">▲ Conditional formatting panel: the default rule "Car Cover SKUs" colours the CBM of every container light red on rows where Qty/Ctn is 2.</div>
+  </div>
+  <ol>
+    <li>Select the cells or whole columns to colour, then click <span class="btn-label">Conditional formatting</span> in the toolbar. A panel opens on the right.</li>
+    <li>Click <span class="btn-label">+ Add rule</span> and fill it in.
+      <ul>
+        <li><strong>Apply to range:</strong> where the colour goes: the current selection, a column, or the CBM for all containers.</li>
+        <li><strong>Column to check:</strong> the column the condition reads. <em>Cell being formatted</em> reads the coloured cell's own value; another column (e.g. Qty/Ctn) reads that column on the same row.</li>
+        <li><strong>Format cells if…:</strong> the condition (is equal to, greater than, between…) and the value to compare.</li>
+        <li><strong>Formatting style:</strong> bold, italic, underline, strikethrough, text colour, fill colour, font size. Check the result in the preview.</li>
+      </ul>
+    </li>
+    <li>Click <span class="btn-label">Done</span> and the grid updates. Untick <strong>Enabled</strong> to switch a rule off for a while; the 🗑 deletes it.</li>
+  </ol>
+  <h4 style="margin-top:18px">Sort by sales type</h4>
+  <p>Right-click any column header and choose <strong>Sort by sales type ▶</strong> to split the rows into Original and Custom and sort each by that column. On T.Avg current, for example, <code>Original ↓ · Custom ↓</code> lists Original from the best seller down, then Custom from the best seller down. Four combinations are offered (which block on top, both ascending or both descending). The Excel export holds the plain Master SKU, without on-screen marks (<code>30d</code>, <code>30%</code>).</p>
+
+  <h3 id="en-dp-workbench-result">㉕ Reading the Workbench Results</h3>
+  <p>At the end, Sync sends two things to Workbench. A notice shows the outcome when it finishes, and later you can pick the run in <span class="btn-label">Sync History</span> and read it in the detail pane on the right. Where the Workbench connection is not configured, both are skipped and no notice appears.</p>
+  <table class="feat-table">
+    <tr><th style="width:170px">Push</th><th>What it sends</th><th>When something is not sent</th></tr>
+    <tr><td class="label">Containers</td><td>Status, destination warehouse, ETAs and items of Final, Shipped and Complete containers. Drafts and deleted containers are not sent (a deleted container stays in Workbench).</td><td><strong>skipped</strong>: the destination is blank or a warehouse Workbench does not have. Fix the destination in Container Planning.<br><strong>failed</strong>: usually SKUs with no master product in Workbench. Pass the missing-SKU list in the detail pane to the Workbench owner.</td></tr>
+    <tr><td class="label">Sales rates</td><td>T.Avg current for every active SKU (Custom basis, with typed values, floors, references and holds applied). Nothing is sent if the stats refresh failed; Workbench keeps the last values.</td><td><strong>unknown</strong>: an SKU Workbench does not have; <strong>draft</strong>: a product still in draft in Workbench. The other SKUs are sent normally. An SKU made inactive keeps its last rate in Workbench.</td></tr>
+  </table>
+  <div class="callout tip"><span class="callout-icon">💡</span><div><b>Reading an example:</b> <code>Workbench 140 sent, 14 failed, 25 skipped (20 SKUs missing)</code> in the Result column means 140 containers were sent, 14 failed because of 20 SKUs Workbench does not have, and 25 were skipped over their destination. Fix the cause and Sync again.</div></div>
+
+  <h3 id="en-dp-find-rows">㉖ Checklist When an SKU Is Missing, and Old Product Codes</h3>
+  <ol>
+    <li><strong>Category:</strong> check that the selection on the far left is the SKU's category.</li>
+    <li><strong>Filters:</strong> if <span class="btn-label">Clear filters</span> shows a red number, click it (sales type, status, search, column filters, SKU filters).</li>
+    <li><strong>Zero-sales SKUs:</strong> turn on <strong>Show Zero-Sales SKUs</strong> under ⊞ Columns → Options.</li>
+    <li><strong>SKU Master status:</strong> inactive SKUs are not on this page. To review them, the <strong>Inventory Management</strong> page lists inactive and Discontinued SKUs too.</li>
+    <li><strong>Just set to Active:</strong> the row appears after the next Sync.</li>
+    <li><strong>A container is missing:</strong> check whether it is hidden under ⊞ Columns → Container Visibility, and whether its product types match the category on screen (⑳).</li>
+  </ol>
+  <p>A row you edited stays on screen for a while even if it no longer matches the filters, so you can check what you changed. Click a column letter (A, B, C…) to select the whole column and copy it with Ctrl+C. View changes such as filters and hidden columns can be undone with Ctrl+Z.</p>
+  <h4 style="margin-top:18px">Old product codes</h4>
+  <ul>
+    <li>SKUs are moving to the unified <code>CA-product-material-…</code> format, so car covers and steering wheel covers are read in <strong>both the old and the new format</strong>. Discontinued products keep their old code.</li>
+    <li>When an SKU is renamed in ShipHero, the last 120 days of sales are folded onto the new code at Sync.</li>
+    <li>Car cover <code>CSP</code> and <code>CS</code> are separate products. A replaced steering wheel cover's old stock is not added to the current SKU twice.</li>
+    <li>Stock ShipHero no longer updates keeps its last value. If a stock figure looks odd, check the red marks and last-update dates on the <strong>Inventory Management</strong> page.</li>
+  </ul>
+  <div class="callout info"><span class="callout-icon">🧭</span><div><b>Where to change what:</b> per-SKU reference sales and colour rules on <strong>Min Sales</strong>; the replacing target days (<code>30d</code>) on <strong>Replacing Soon</strong>; Fixed Size, sales type and Active on <strong>SKU Master</strong>; a container's product types, destination and items on <strong>Container Planning</strong>.</div></div>

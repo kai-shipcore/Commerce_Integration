@@ -1,0 +1,220 @@
+<section class="page-section" id="inventory-management">
+  <div class="section-header">
+    <div class="section-icon" style="background:#e0f2fe;font-size:28px">📦</div>
+    <div>
+      <div class="menu-path">메뉴 › 계획 › 재고 관리</div>
+      <h2>재고 관리 (Inventory Management)</h2>
+      <p class="subtitle">SKU 마스터에 있는 <b>모든 SKU</b>(활성·비활성)가 <b>어느 창고에 몇 개</b> 있는지 한 화면에서 보는 조회 전용 화면입니다.</p>
+    </div>
+  </div>
+
+  <div class="screenshot-box">
+    <img src="screenshots/inventory-management-01-overview.png" onerror="this.parentElement.innerHTML='<div class=\'screenshot-placeholder\'><div class=\'ph-icon\'>📦</div><p>재고 관리 전체 화면</p></div>'" alt="재고 관리 전체 화면">
+    <div class="screenshot-caption">▲ 재고 관리 전체 화면: 위에서부터 제목과 Available/On Hand 전환·엑셀 버튼, 요약 숫자 5개, 검색·필터, SKU별 창고 재고 목록</div>
+  </div>
+
+  <h3>이 화면은 왜 필요한가요?</h3>
+  <p>Demand Planning(수요 계획) 화면은 <b>지금 계획 중인 활성 SKU</b>만 보여 줍니다. 그래서 다음과 같은 질문에는 답하기 어렵습니다.</p>
+  <div class="card-grid col2">
+    <div class="card">
+      <h4>🗃️ 단종·보류 SKU의 남은 재고</h4>
+      <p>“단종(Discontinued)으로 바꾼 SKU가 창고에 아직 몇 개 남았지?”, “TBD(미정) SKU는 재고가 얼마나 있어서 결정이 급한가?” 같은 질문입니다.</p>
+    </div>
+    <div class="card">
+      <h4>🏭 창고별로 나눠 보기</h4>
+      <p>“이 SKU는 서부(Fullerton 등)와 동부(TTM) 중 어디에 있나?”를 SKU 하나하나 찾아보지 않고 표로 비교합니다.</p>
+    </div>
+    <div class="card">
+      <h4>⚠️ ShipHero가 더 이상 갱신하지 않는 재고</h4>
+      <p>ShipHero에서 비활성으로 바뀐 상품도 선반에는 물건이 남아 있을 수 있습니다. 그런 수량을 <b style="color:#c42b2b">빨간색</b>으로 따로 표시해 줍니다.</p>
+    </div>
+    <div class="card">
+      <h4>🔗 다른 SKU에서 넘어온 재고</h4>
+      <p>Demand Planning은 일부 SKU의 재고를 다른 SKU 줄에 합쳐서 계산합니다. 여기서는 <b>어느 SKU에서 몇 개가 왔는지</b>를 SKU 아래에 적어 줍니다.</p>
+    </div>
+  </div>
+
+  <div class="callout tip">
+    <span class="callout-icon">💡</span>
+    <div><b>이 화면은 보기 전용입니다.</b> 상태(DP Status)나 판매 상태(Sales Status)를 바꾸려면 <a href="/forecast/planning/sku-master">SKU 마스터</a>에서 수정하세요. 바꾼 뒤 이 화면을 새로 고침하면 반영됩니다.</div>
+  </div>
+
+  <h3>먼저 알아둘 용어</h3>
+  <table class="feat-table">
+    <tr><th style="width:190px">용어</th><th>쉬운 설명</th></tr>
+    <tr><td class="label">On Hand (보유)</td><td>창고 선반에 <b>실제로 있는 개수</b>입니다.</td></tr>
+    <tr><td class="label">Available (가용)</td><td>보유 수량 중 이미 주문에 묶인 수량을 빼고 <b>지금 새로 팔 수 있는 개수</b>입니다. 보통 On Hand보다 같거나 적습니다.</td></tr>
+    <tr><td class="label">DP Status</td><td><b>Demand Pilot</b>(이 프로그램)의 SKU 마스터 상태입니다. <span style="color:#1a7f3c;font-weight:700">Active</span>면 Demand Planning에 나오고, <b>Inactive</b>면 나오지 않습니다.</td></tr>
+    <tr><td class="label">ShipHero</td><td>창고 재고 시스템(ShipHero)이 이 SKU의 수량을 <b>매일 계속 보내 주는지</b>입니다. 7일 넘게 안 오면 <span style="color:#c42b2b;font-weight:700">Inactive</span>로 표시합니다.</td></tr>
+    <tr><td class="label">Sales Status</td><td>판매 상태입니다. <b>In Production</b>(생산 중, 따로 지정 안 함), <b>Hold</b>(보류), <b>Discontinued</b>(단종), <b>TBD</b>(미정).</td></tr>
+    <tr><td class="label">Orig/Custom</td><td>상품 구분입니다. <b>Original</b>(기본 상품), <b>Custom</b>(맞춤 상품), <b>Part</b>(부품).</td></tr>
+    <tr><td class="label">유형</td><td>제품 종류 코드입니다. CC(카 커버), SC(시트 커버), FM(플로어매트), SWC(핸들 커버), AC(액세서리).</td></tr>
+  </table>
+
+  <h3 id="im-layout">화면 구성</h3>
+  <div class="screenshot-box">
+    <img src="screenshots/inventory-management-02-top.png" onerror="this.parentElement.innerHTML='<div class=\'screenshot-placeholder\'><div class=\'ph-icon\'>🧭</div><p>화면 상단: 버튼, 요약 숫자, 필터</p></div>'" alt="화면 상단">
+    <div class="screenshot-caption">▲ 화면 상단: 오른쪽 위에 Available/On Hand 전환과 엑셀 내보내기, 그 아래 요약 숫자 5개, 검색창과 필터 5개, 체크박스 2개</div>
+  </div>
+  <table class="feat-table">
+    <tr><th style="width:210px">영역</th><th>하는 일</th></tr>
+    <tr><td class="label"><span class="btn-label">Available</span> / <span class="btn-label">On Hand</span></td><td>목록의 모든 숫자를 가용 수량으로 볼지 보유 수량으로 볼지 고릅니다. 처음에는 <b>Available</b>입니다. <a href="#im-measure">자세히</a></td></tr>
+    <tr><td class="label"><span class="btn-label">엑셀 내보내기</span></td><td>지금 필터에 맞는 SKU 전체를 엑셀로 받습니다. <a href="#im-export">자세히</a></td></tr>
+    <tr><td class="label">요약 숫자 5개</td><td><b>전체 SKU</b>, <b>Demand Pilot Active</b>, <b>Demand Pilot Inactive</b>, <b style="color:#c42b2b">ShipHero Inactive</b>, <b style="color:#1a5cdb">다른 SKU 재고 포함</b>의 개수입니다. 필터와 상관없이 전체 기준이며, 눌러도 걸러지지 않습니다(거르려면 아래 필터를 쓰세요).</td></tr>
+    <tr><td class="label">검색창</td><td>SKU, 제품명, 그리고 SKU 아래에 적힌 <b>출처 SKU</b>로도 찾습니다. 일부만 입력해도 됩니다.</td></tr>
+    <tr><td class="label">필터 5개</td><td>제품 유형 · DP Status · ShipHero · Sales Status · Original/Custom. 여러 개를 함께 걸 수 있습니다. <a href="#im-filter">자세히</a></td></tr>
+    <tr><td class="label">체크박스 2개</td><td><b>재고 있는 SKU만</b>, <b>다른 SKU 재고 포함만</b></td></tr>
+    <tr><td class="label">목록 · 아래쪽</td><td>한 페이지에 200개씩 보입니다. 맨 아래 왼쪽에 걸러진 SKU 수, 오른쪽에 <span class="btn-label">이전</span> · <span class="btn-label">다음</span>과 페이지 번호가 있습니다.</td></tr>
+  </table>
+  <div class="callout info">
+    <span class="callout-icon">⏳</span>
+    <div><b>처음 열 때 몇 초 걸립니다.</b> SKU 약 12,000개의 재고를 한 번에 불러온 뒤, 검색·필터·정렬은 화면 안에서 바로 처리합니다. “불러오는 중...”이 사라질 때까지 기다리세요.</div>
+  </div>
+
+  <h3 id="im-columns">목록 읽기</h3>
+  <table class="feat-table">
+    <tr><th style="width:170px">열</th><th>뜻</th></tr>
+    <tr><td class="label">유형</td><td>제품 종류 코드(CC, SC, FM, SWC, AC)</td></tr>
+    <tr><td class="label">SKU</td><td>마스터 SKU. 다른 SKU의 재고가 관련된 경우 SKU 바로 아래에 <span style="color:#1a5cdb">파란색</span> 또는 <span style="color:#b45309">주황색</span> 안내가 붙습니다(<a href="#im-sources">아래 설명</a>).</td></tr>
+    <tr><td class="label">제품명</td><td>SKU 마스터의 제품명. 길면 마우스를 올려 전체를 봅니다.</td></tr>
+    <tr><td class="label">DP Status</td><td><span style="display:inline-block;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:700;border:1px solid #b7e0c4;background:#eefaf1;color:#1a7f3c">Active</span> 또는 <span style="display:inline-block;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:700;border:1px solid #e2dfd8;background:#f0eee9;color:#6b7280">Inactive</span>. Inactive SKU는 줄 전체가 옅은 회색 배경입니다.</td></tr>
+    <tr><td class="label">ShipHero</td><td>회색 <b>Active</b>(정상 갱신 중) 또는 <span style="display:inline-block;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:700;border:1px solid #f1b8b8;background:#fdeeee;color:#c42b2b">Inactive</span>(갱신 중단). Inactive에 마우스를 올리면 마지막으로 갱신된 날짜가 나옵니다.</td></tr>
+    <tr><td class="label">Sales Status</td><td>In Production은 회색, Hold · Discontinued · TBD는 <span style="color:#b45309;font-weight:700">주황색</span> 배지입니다.</td></tr>
+    <tr><td class="label">Orig/Custom</td><td>Original, Custom, Part</td></tr>
+    <tr><td class="label">창고 7개 + 합계</td><td>창고별 수량과 그 합계입니다. 0은 옅은 회색으로 보입니다(아래 표).</td></tr>
+  </table>
+  <table class="feat-table">
+    <tr><th style="width:150px">창고 열</th><th style="width:120px">지역</th><th>설명</th></tr>
+    <tr><td class="label">Fullerton</td><td>서부 (West)</td><td rowspan="4">캘리포니아 지역 창고들입니다.</td></tr>
+    <tr><td class="label">Canary</td><td>서부 (West)</td></tr>
+    <tr><td class="label">Dream Trans</td><td>서부 (West)</td></tr>
+    <tr><td class="label">Linkone</td><td>서부 (West)</td></tr>
+    <tr><td class="label">TTM</td><td>동부 (East)</td><td>TTM Group 창고</td></tr>
+    <tr><td class="label">TTM Jeff.</td><td>동부 (East)</td><td>TTM Group Jefferson 창고</td></tr>
+    <tr><td class="label">Other</td><td>-</td><td>위 6곳이 아닌 이름으로 들어온 재고. 빠뜨리는 수량이 없도록 여기에 모읍니다.</td></tr>
+  </table>
+  <p><b>정렬:</b> 열 제목을 누르면 정렬되고, 다시 누르면 반대 순서가 됩니다. 글자 열은 가나다·ABC 순(▲), 수량 열은 <b>큰 수부터</b>(▼) 시작합니다. 수량 정렬은 지금 선택한 Available/On Hand 기준입니다. 오른쪽 끝 열(합계 등)을 누르면 목록이 옆으로 밀릴 수 있으니, 아래쪽 가로 스크롤로 SKU 열을 다시 보세요.</p>
+
+  <h3 id="im-measure">Available과 On Hand 전환</h3>
+  <div class="screenshot-box">
+    <img src="screenshots/inventory-management-06-on-hand.png" onerror="this.parentElement.innerHTML='<div class=\'screenshot-placeholder\'><div class=\'ph-icon\'>🔁</div><p>On Hand 선택 상태</p></div>'" alt="On Hand 선택 상태">
+    <div class="screenshot-caption">▲ On Hand를 누른 상태: 파란색이 선택된 쪽입니다.</div>
+  </div>
+  <ul>
+    <li><b>Available</b>(기본): “지금 팔 수 있는 재고가 있나?”를 볼 때</li>
+    <li><b>On Hand</b>: “창고에 물건이 실제로 몇 개 있나?”(단종 재고 정리, 실사 비교)를 볼 때</li>
+  </ul>
+  <p>전환하면 창고 열, 합계, SKU 아래 안내의 괄호 숫자, 정렬이 모두 바뀝니다. 엑셀 파일에는 선택과 상관없이 <b>두 가지 모두</b> 들어갑니다.</p>
+
+  <h3 id="im-filter">검색과 필터로 찾기</h3>
+  <table class="feat-table">
+    <tr><th style="width:200px">필터</th><th>고를 수 있는 값</th></tr>
+    <tr><td class="label">제품 유형</td><td>전체, AC, CC, FM, SC, SWC</td></tr>
+    <tr><td class="label">DP Status</td><td>전체, DP Active, DP Inactive</td></tr>
+    <tr><td class="label">ShipHero</td><td>전체, ShipHero Active, ShipHero Inactive</td></tr>
+    <tr><td class="label">Sales Status</td><td>전체, In Production, Hold, Discontinued, TBD</td></tr>
+    <tr><td class="label">Original/Custom</td><td>전체, Original, Custom, Part</td></tr>
+    <tr><td class="label">☐ 재고 있는 SKU만</td><td>On Hand <b>또는</b> Available이 0이 아닌 SKU만 남깁니다. 그래서 Available 보기에서 0으로 보이는 줄이 남을 수 있습니다(보유는 있는데 가용이 0인 경우). On Hand로 바꾸면 수량이 보입니다.</td></tr>
+    <tr><td class="label">☐ 다른 SKU 재고 포함만</td><td>SKU 아래에 파란색이나 주황색 안내가 붙은 SKU만 남깁니다.</td></tr>
+  </table>
+  <p>필터를 바꾸면 자동으로 첫 페이지로 돌아갑니다. 필터 값을 고른 뒤에는 상자에 값만 보이므로(예: “Discontinued”), 어느 필터가 걸려 있는지 헷갈리면 새로 고침해서 전체로 되돌리세요.</p>
+
+  <h3 id="im-usecase">자주 하는 일, 따라 하기</h3>
+
+  <p><b>① 단종 SKU 중 재고가 남은 것 찾기</b></p>
+  <div class="steps">
+    <div class="step">
+      <div class="step-num">1</div>
+      <div><h4>Sales Status 필터에서 Discontinued 선택</h4><p>단종으로 지정된 SKU만 남습니다.</p></div>
+    </div>
+    <div class="step">
+      <div class="step-num">2</div>
+      <div><h4>☑ 재고 있는 SKU만 체크</h4><p>창고에 하나라도 남은 SKU만 남습니다.</p></div>
+    </div>
+    <div class="step">
+      <div class="step-num">3</div>
+      <div><h4>합계 열 제목 클릭</h4><p>재고가 많은 SKU부터 정렬됩니다. 실제 개수를 보려면 <span class="btn-label">On Hand</span>로 바꾸세요.</p></div>
+    </div>
+    <div class="step">
+      <div class="step-num">4</div>
+      <div><h4>필요하면 엑셀 내보내기</h4><p>정리 계획을 공유할 때 씁니다.</p></div>
+    </div>
+  </div>
+  <div class="screenshot-box">
+    <img src="screenshots/inventory-management-05-discontinued.png" onerror="this.parentElement.innerHTML='<div class=\'screenshot-placeholder\'><div class=\'ph-icon\'>🗃️</div><p>단종 SKU 중 재고가 있는 것</p></div>'" alt="단종 SKU 중 재고가 있는 것">
+    <div class="screenshot-caption">▲ Sales Status = Discontinued, ☑ 재고 있는 SKU만, 합계 내림차순. 맨 아래 왼쪽에 걸러진 SKU 수가 나옵니다. 마지막 줄처럼 Available 합계가 0인 SKU는 보유 수량만 있는 경우입니다.</div>
+  </div>
+  <div class="callout warn">
+    <span class="callout-icon">⚠️</span>
+    <div>DP Status가 <b>Active</b>인 단종 SKU는 Demand Planning에 계속 나옵니다. 더 이상 계획하지 않을 SKU라면 SKU 마스터에서 Inactive로 바꾸는 것을 팀과 상의하세요.</div>
+  </div>
+
+  <p><b>② TBD(미정) SKU의 재고 확인</b> — Sales Status = <b>TBD</b>, ☑ 재고 있는 SKU만. 재고가 많은 TBD SKU부터 결정을 서두르면 됩니다.</p>
+  <p><b>③ 특정 창고에만 있는 재고 찾기</b> — 원하는 창고 열 제목(예: <b>TTM</b>)을 누르면 그 창고 재고가 많은 SKU부터 나옵니다. 제품 유형 필터와 함께 쓰면 좋습니다.</p>
+  <p><b>④ ShipHero에서 빠진 상품의 재고 확인</b> — 아래 “빨간 숫자” 설명을 보세요.</p>
+
+  <h3 id="im-red">빨간 숫자: ShipHero가 갱신을 멈춘 재고</h3>
+  <p>창고 재고는 매일 ShipHero에서 새로 받아 옵니다. 그런데 ShipHero에서 상품을 <b>비활성으로 바꾸거나 삭제</b>하면 그 SKU는 더 이상 갱신되지 않고, <b>마지막으로 받은 날의 수량</b>이 그대로 남습니다. 이런 수량은 <b style="color:#c42b2b">빨간색</b>으로 보이고, ShipHero 열에는 <span style="display:inline-block;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:700;border:1px solid #f1b8b8;background:#fdeeee;color:#c42b2b">Inactive</span>가 붙습니다.</p>
+  <div class="screenshot-box">
+    <img src="screenshots/inventory-management-03-shiphero-inactive.png" onerror="this.parentElement.innerHTML='<div class=\'screenshot-placeholder\'><div class=\'ph-icon\'>🟥</div><p>ShipHero Inactive SKU 목록</p></div>'" alt="ShipHero Inactive SKU 목록">
+    <div class="screenshot-caption">▲ ShipHero = Inactive, ☑ 재고 있는 SKU만. 갱신이 멈춘 창고 수량이 빨간색(0은 옅은 빨간색)입니다. CA-FM-80-FM13274처럼 한 창고(TTM Jeff. 41)는 아직 갱신되고 다른 창고만 멈춘 경우도 있습니다.</div>
+  </div>
+  <ul>
+    <li><b>언제 빨간색이 되나요?</b> 그 수량이 재고 데이터 전체에서 가장 최근 갱신보다 <b>7일 넘게 오래된</b> 경우입니다. 하루 이틀 갱신이 늦어진 것으로는 빨간색이 되지 않습니다.</li>
+    <li><b>마지막 날짜 확인:</b> 빨간 숫자나 Inactive 배지에 마우스를 올리면 “ShipHero가 ○○ 이후 이 SKU를 업데이트하지 않습니다”라고 날짜가 나옵니다.</li>
+    <li><b>지우지 말고 확인하세요.</b> ShipHero에서 비활성이어도 물건은 선반에 남아 있는 경우가 많습니다. 예: <code>CA-NP-01-BK</code>는 2026-10-20 이후 갱신이 멈췄지만, 한 달 뒤 ShipHero에서도 Fullerton에 같은 196개가 있었습니다. 그래서 이 수량은 이 화면과 Demand Planning 계산에 <b>그대로 포함</b>됩니다.</li>
+    <li><b>이 화면이 알 수 없는 것:</b> ShipHero에서 <b>비활성인지 삭제됐는지</b>, 그리고 <b>어느 창고에서</b> 비활성인지는 데이터에 없어 구분하지 못합니다. 정확한 상태는 ShipHero에서 직접 확인하세요.</li>
+  </ul>
+
+  <h3 id="im-sources">SKU 아래 안내: 다른 SKU에서 온 재고</h3>
+  <table class="feat-table">
+    <tr><th style="width:250px">안내</th><th>뜻</th><th style="width:230px">이 줄의 숫자에</th></tr>
+    <tr><td class="label" style="color:#b45309">Demand Planning에서 추가로 합산: <code>(옛 SKU) (35)</code></td><td>카 커버 이름이 바뀐 경우입니다. 공장은 이제 새 SKU로만 생산하지만(<b>TN → TNS</b>, 색상 <b>BKGR → BKLG</b>) 옛 SKU에 재고가 남아 있습니다. Demand Planning은 옛 SKU 재고를 새 SKU 줄에 <b>더해서</b> 계획합니다. 두 SKU가 모두 Active일 때만 해당합니다.</td><td><b>포함되지 않음.</b> 옛 SKU는 자기 줄에 자기 재고를 그대로 보여 주므로, 같은 물건이 두 번 세어지지 않도록 여기서는 안내만 합니다.</td></tr>
+    <tr><td class="label" style="color:#1a5cdb">다른 SKU 재고 포함: <code>(원본 SKU) (12)</code></td><td>정해진 두 쌍의 SKU를 하나로 합쳐 관리하는 경우입니다: <code>CC-CP-07-N-GR</code> → <code>CC-CP-03-M-GR-1TO</code>, <code>C-SJ-GR-7</code> → <code>CC-CS-03-J-GR-1TO</code>. 원본 SKU에 재고가 있을 때만 표시됩니다.</td><td><b>포함됨.</b> 원본 SKU의 재고가 이 줄의 창고 숫자에 들어 있고, 해당 창고 숫자는 <span style="color:#1a5cdb;font-weight:700">파란색</span>입니다. 마우스를 올리면 원본 SKU별 수량이 보입니다. 원본 SKU 자신의 줄은 0으로 보입니다.</td></tr>
+  </table>
+  <div class="screenshot-box">
+    <img src="screenshots/inventory-management-04-other-sku.png" onerror="this.parentElement.innerHTML='<div class=\'screenshot-placeholder\'><div class=\'ph-icon\'>🔗</div><p>다른 SKU 재고 포함 목록</p></div>'" alt="다른 SKU 재고 포함 목록">
+    <div class="screenshot-caption">▲ ☑ 다른 SKU 재고 포함만. 예: CC-CC-15-BMZ301-BKLG-STR 아래 “Demand Planning에서 추가로 합산: CC-CC-15-BMZ301-BKGR-STR (35)”. 이 줄의 TTM 11 · TTM Jeff. 8에는 옛 SKU의 35개가 들어 있지 않고, Demand Planning에서는 둘을 더해 봅니다.</div>
+  </div>
+  <p>검색창에 <b>옛 SKU나 원본 SKU</b>를 입력해도 그 재고를 받는 SKU 줄이 함께 나옵니다. 한 창고 숫자가 빨간색이면서 파란색 조건도 맞으면 <b>빨간색이 우선</b>합니다(갱신 중단을 먼저 알아채도록).</p>
+
+  <h3 id="im-export">엑셀 내보내기</h3>
+  <p><span class="btn-label">엑셀 내보내기</span>는 지금 필터·검색에 맞는 SKU를 <b>모든 페이지 포함</b>해서 <code>Inventory Management.xlsx</code>로 저장합니다(지금 보이는 200개만이 아닙니다). 화면보다 정보가 많습니다.</p>
+  <table class="feat-table">
+    <tr><th style="width:250px">엑셀 열</th><th>내용</th></tr>
+    <tr><td class="label">Product Type · SKU · Product Name</td><td>유형, SKU, 제품명</td></tr>
+    <tr><td class="label">DP Status · ShipHero</td><td>active / inactive</td></tr>
+    <tr><td class="label">ShipHero last update</td><td>갱신이 멈춘 창고와 마지막 날짜(예: <code>Fullerton 2026-10-20</code>)</td></tr>
+    <tr><td class="label">Sales Status · Original/Custom</td><td>판매 상태, 상품 구분</td></tr>
+    <tr><td class="label">(창고) On Hand · (창고) Available</td><td>창고 7곳 각각의 보유·가용 수량. 화면의 Available/On Hand 선택과 상관없이 둘 다 들어갑니다.</td></tr>
+    <tr><td class="label">Total On Hand · Total Available</td><td>합계</td></tr>
+    <tr><td class="label">Includes stock from</td><td>파란색 안내(포함된 원본 SKU와 보유/가용 수량)</td></tr>
+    <tr><td class="label">Demand Planning adds from</td><td>주황색 안내(Demand Planning이 더하는 옛 SKU와 보유/가용 수량)</td></tr>
+  </table>
+
+  <h3 id="im-dp">Demand Planning 숫자와 다른 이유</h3>
+  <table class="feat-table">
+    <tr><th style="width:230px">차이</th><th>설명</th></tr>
+    <tr><td class="label">언제의 숫자인가</td><td>이 화면은 열 때마다 창고 재고를 <b>바로</b> 읽어 ShipHero와 거의 같습니다. Demand Planning은 <b>마지막 Sync</b> 때 저장한 숫자입니다. Sync 이후 입출고가 있었다면 다를 수 있습니다.</td></tr>
+    <tr><td class="label">어떤 SKU인가</td><td>Demand Planning은 DP Active SKU만 보여 줍니다. 이 화면은 Inactive까지 모두 보여 줍니다.</td></tr>
+    <tr><td class="label">합산 방식</td><td>주황색 안내의 옛 SKU 재고는 Demand Planning에서는 새 SKU에 더해지지만, 여기서는 각자 자기 줄에 있습니다.</td></tr>
+  </table>
+
+  <h3>경고 문구가 보일 때</h3>
+  <table class="feat-table">
+    <tr><th style="width:330px">문구</th><th>뜻과 대처</th></tr>
+    <tr><td class="label" style="color:#8a5300">창고 재고 데이터를 읽지 못했습니다. 재고 수량은 0으로 표시됩니다.</td><td>SKU 목록은 보이지만 재고 데이터 연결이 실패한 상태입니다. <b>이때 보이는 0은 품절이 아닙니다.</b> 상태 확인 용도로만 쓰고, 재고 판단은 나중에 새로 고침해서 다시 확인하세요. 계속되면 개발팀에 알려 주세요.</td></tr>
+    <tr><td class="label" style="color:#c42b2b">재고 목록을 불러오지 못했습니다.</td><td>목록 자체를 불러오지 못했습니다. 새로 고침해 보고, 계속되면 개발팀에 알려 주세요.</td></tr>
+    <tr><td class="label">조건에 맞는 SKU가 없습니다.</td><td>필터 조합에 맞는 SKU가 없습니다. 필터를 “전체”로 돌리거나 체크박스를 해제해 보세요.</td></tr>
+  </table>
+
+  <h3>자주 묻는 질문</h3>
+  <table class="feat-table">
+    <tr><th style="width:300px">질문</th><th>답</th></tr>
+    <tr><td class="label">여기서 상태를 바꿀 수 있나요?</td><td>아니요. 보기 전용입니다. DP Status와 Sales Status는 SKU 마스터에서 바꿉니다.</td></tr>
+    <tr><td class="label">“재고 있는 SKU만”을 켰는데 0인 줄이 있어요.</td><td>보유(On Hand)는 있고 가용(Available)이 0인 SKU입니다. On Hand로 바꿔 보세요.</td></tr>
+    <tr><td class="label">빨간 숫자는 믿어도 되나요?</td><td>마지막으로 받은 날 기준의 수량입니다. 물건이 아직 남아 있을 가능성이 높지만, 정확한 현재 수량은 ShipHero나 창고에서 확인하세요.</td></tr>
+    <tr><td class="label">요약 숫자를 눌러도 아무 일이 없어요.</td><td>요약 숫자는 전체 개수 표시용입니다. 거르려면 아래 필터를 쓰세요(예: ShipHero 필터 → ShipHero Inactive).</td></tr>
+    <tr><td class="label">이 메뉴가 안 보여요.</td><td>Demand Planning을 볼 수 있는 권한이 있어야 합니다. 관리자에게 요청하세요.</td></tr>
+  </table>
+</section>

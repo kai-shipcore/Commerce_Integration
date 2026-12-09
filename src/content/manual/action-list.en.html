@@ -1,4 +1,4 @@
-<section class="page-section" id="action-list">
+<section class="page-section" id="en-action-list">
   <div class="section-header">
     <div class="section-icon" style="background:#eef2ff;font-size:28px">📋</div>
     <div>
@@ -108,7 +108,7 @@
   <p>The table reads from <strong>Position → Demand → Action</strong>. SKU and Priority are fixed; use <strong>Columns</strong> to show or hide the remaining columns.</p>
   <table class="feat-table">
     <tr><th style="width:180px">Column</th><th>Meaning</th></tr>
-    <tr><td class="label">SKU</td><td>The Master SKU. Category and product name appear below it; long names are truncated and available on hover. A warning triangle indicates a data-quality flag.</td></tr>
+    <tr><td class="label">SKU</td><td>The Master SKU. The category appears below it. A warning triangle indicates a data-quality flag.</td></tr>
     <tr><td class="label">Priority</td><td>The stock situation: Preorder, No Stock, or Routine. When conditions overlap, the first match wins in that order. The ★ beside it is not another priority; it marks a product in the group generating half of four-week demand.</td></tr>
     <tr><td class="label">Available</td><td>Current available inventory used by the planning calculation.</td></tr>
     <tr><td class="label">Preord.</td><td>Preorder backlog still owed to customers.</td></tr>
@@ -166,4 +166,6 @@
     <tr><td class="label">No rows match</td><td>Select <strong>Reset</strong> to clear the focus card and filters, and confirm whether you are viewing Forecast or Not forecast.</td></tr>
     <tr><td class="label">A dash appears instead of zero stock</td><td>In Not forecast, a dash means no inventory record; zero means the record explicitly reports no stock.</td></tr>
   </table>
+  <h3>Reconcile the run count with the worklist</h3>
+  <p>If the provenance bar reports SKUs reclassified as intermittent since the run, inspect the listed IDs. The current worklist follows their latest classification even though predictions existed at training time. Prev/Next in detail follows your filtered list. Review weekly actuals for intermittent SKUs. If inventory is marked SAMPLE, verify the real stock position before using the recommendation.</p>
 </section>

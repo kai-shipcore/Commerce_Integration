@@ -9,18 +9,24 @@
 export type ManualDocEntry = { kind: "section"; sectionId: string };
 
 export const MANUAL_DOC_BY_MENU_ID: Record<string, ManualDocEntry> = {
-  // Generic fallback for menus with no dedicated help content yet
-  // (e.g. products, purchase-orders). No permission section
-  // is registered for this pseudo-id, so it only requires a login.
   overview: { kind: "section", sectionId: "overview" },
 
-  // Dedicated standalone docs (admin-only feature areas)
+  // Production and administration
   "invoice-price-control": { kind: "section", sectionId: "invoice-price-control" },
   "production-vehicles": { kind: "section", sectionId: "production-vehicles" },
   "production-parts-codes": { kind: "section", sectionId: "production-parts-codes" },
   "part-sku-generator": { kind: "section", sectionId: "part-sku-generator" },
 
-  // General manual, split per section
+  // Per-menu help, including detail routes and personal settings
+  settings: { kind: "section", sectionId: "settings" },
+  products: { kind: "section", sectionId: "products" },
+  signals: { kind: "section", sectionId: "signals" },
+  analytics: { kind: "section", sectionId: "analytics" },
+  "project-list": { kind: "section", sectionId: "project-list" },
+  "user-access": { kind: "section", sectionId: "user-access" },
+  "replacing-soon": { kind: "section", sectionId: "replacing-soon" },
+  "inventory-management": { kind: "section", sectionId: "inventory-management" },
+  "purchase-orders": { kind: "section", sectionId: "purchase-orders" },
   dashboard: { kind: "section", sectionId: "command-center" },
   inventory: { kind: "section", sectionId: "inventory" },
   orders: { kind: "section", sectionId: "orders" },
@@ -36,7 +42,6 @@ export const MANUAL_DOC_BY_MENU_ID: Record<string, ManualDocEntry> = {
   "transit-stock": { kind: "section", sectionId: "transit-stock" },
   "available-stock": { kind: "section", sectionId: "available-stock" },
   "min-sales": { kind: "section", sectionId: "min-sales" },
-  "replacing-soon": { kind: "section", sectionId: "replacing-soon" },
   "sku-master": { kind: "section", sectionId: "sku-master" },
   factories: { kind: "section", sectionId: "factories" },
   "warehouse-admin": { kind: "section", sectionId: "warehouse" },
@@ -62,5 +67,5 @@ export const SKU_FORECAST_SECTION_ANCHOR_BY_TAB: Record<string, string> = {
   inventory: "sp-inventory",
   history: "sp-inbound-history",
   purchase: "sp-recommend",
-  forecast: "sp-forecast",
+  forecast: "sp-analysis",
 };

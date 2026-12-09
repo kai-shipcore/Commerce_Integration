@@ -14,23 +14,71 @@
 
   <h3 id="dp-quick-start">처음 사용할 때 — 5단계 빠른 시작</h3>
   <div class="steps">
-    <div class="step"><div class="step-num">1</div><div><h4>조회 범위 선택</h4><p>카테고리·상품·긴급도·기준일을 선택하고 필요한 경우 SKU를 검색합니다.</p></div></div>
+    <div class="step"><div class="step-num">1</div><div><h4>조회 범위 선택</h4><p>맨 왼쪽에서 <strong>제품군</strong>(Seat Cover, Car Cover 등)을 고르고, 필요하면 <strong>판매 유형</strong>(Original, Custom 등)과 <strong>상태</strong>(Critical, BackOrder 등)로 좁힙니다. 특정 SKU나 컨테이너는 검색창에 입력합니다.</p></div></div>
     <div class="step"><div class="step-num">2</div><div><h4>필요한 컬럼만 표시</h4><p><span class="btn-label">⊞ 컬럼 ▾</span>에서 빠른 설정 또는 개별 체크박스를 선택한 뒤 <span class="btn-label">적용</span>을 누릅니다.</p></div></div>
     <div class="step"><div class="step-num">3</div><div><h4>정렬·필터로 대상 좁히기</h4><p>헤더를 오른쪽 클릭하고 정렬 또는 필터를 선택합니다. Note에 업무 상태를 기록해 상태별로 필터할 수도 있습니다.</p></div></div>
     <div class="step"><div class="step-num">4</div><div><h4>수량 검토·입력</h4><p>CBM, Note, ETA, Con. Qty 등 권한이 허용된 값을 편집하고 계산 결과를 확인합니다.</p></div></div>
-    <div class="step"><div class="step-num">5</div><div><h4>미저장 수량 저장</h4><p>자동 계산 또는 직접 수정한 컨테이너 수량은 표시된 미저장 상태를 확인한 뒤 <span class="btn-label">Save</span>로 저장합니다.</p></div></div>
+    <div class="step"><div class="step-num">5</div><div><h4>자동 계산 결과는 컨테이너별로 저장</h4><p>Con. Qty 칸에 직접 입력한 숫자는 Enter를 누르는 순간 바로 저장됩니다. 반면 자동 발주 버튼(📅, 📊)으로 채운 수량은 <strong>초안</strong>입니다. 그 컨테이너 헤더에 초록색 <span class="btn-label">💾</span>(저장)과 빨간색 <span class="btn-label">↺</span>(되돌리기)가 나타나며, 💾을 누르고 확인 창에서 바뀐 내용을 검토한 뒤 승인해야 저장됩니다. 저장하지 않고 페이지를 떠나면 초안은 사라집니다.</p></div></div>
   </div>
 
   <h3 id="dp-filters">① 상단 도구 모음과 조회</h3>
+  <p>화면 맨 위 한 줄이 도구 모음입니다. <strong>왼쪽은 "무엇을 볼지"</strong>(필터, 검색, 컬럼, 서식), <strong>오른쪽은 "언제 기준의 어떤 데이터인지"</strong>(동기화 시각, 기준일, 내보내기, Sync)를 정합니다. 화면이 좁으면 오른쪽 부분이 잘려 보일 수 있으니 브라우저를 넓게 쓰세요.</p>
+  <div class="screenshot-box">
+    <img src="screenshots/dp-toolbar-filters.png" onerror="this.parentElement.innerHTML='<div class='screenshot-placeholder'><div class='ph-icon'>🔎</div><p>도구 모음 왼쪽 ① 필터</p></div>'" alt="도구 모음 왼쪽 ① 필터" style="max-width:840px">
+    <div class="screenshot-caption">▲ 도구 모음 왼쪽 ① — 제품군, 판매 유형, 상태 필터, 필터 해제, 검색창</div>
+  </div>
+  <div class="screenshot-box">
+    <img src="screenshots/dp-toolbar-tools.png" onerror="this.parentElement.innerHTML='<div class='screenshot-placeholder'><div class='ph-icon'>🧰</div><p>도구 모음 왼쪽 ② 도구</p></div>'" alt="도구 모음 왼쪽 ② 도구" style="max-width:600px">
+    <div class="screenshot-caption">▲ 도구 모음 왼쪽 ② — 편집 메뉴, 컬럼 설정, 글꼴·채우기, 조건부 서식, 환경 설정(⚙), SKU 개수, 계산 컬럼</div>
+  </div>
+  <div class="screenshot-box">
+    <img src="screenshots/dp-toolbar-right.png" style="max-width:640px" onerror="this.parentElement.innerHTML='<div class=\'screenshot-placeholder\'><div class=\'ph-icon\'>🔄</div><p>도구 모음 오른쪽</p></div>'" alt="도구 모음 오른쪽">
+    <div class="screenshot-caption">▲ 도구 모음 오른쪽 — 마지막 동기화 시각, 기준일(As of), Excel 내보내기, Custom/Link 전환, 동기화 이력, Sync</div>
+  </div>
+
+  <h4 style="margin-top:18px">왼쪽: 무엇을 볼지 정하기</h4>
   <table class="feat-table">
     <tr><th style="width:190px">항목</th><th>사용 방법</th></tr>
-    <tr><td class="label">카테고리 / 상품 / 긴급도</td><td>표시할 SKU 범위를 줄입니다. 여러 조건을 함께 사용하면 모든 조건을 만족하는 행만 표시됩니다.</td></tr>
-    <tr><td class="label">Search</td><td>SKU 또는 화면이 지원하는 검색 대상 문자열을 입력합니다. 입력을 지우면 전체 결과로 돌아갑니다.</td></tr>
-    <tr><td class="label">As of</td><td>선택한 날짜를 기준으로 판매와 재고를 다시 계산하며, S.O.D.·재고 수명·컨테이너 체인의 시작점도 함께 옮겨집니다. 운송 중 재고와 Remaining/Mistake, 컨테이너 목록은 이력이 없어 현재 값 그대로이고, 창고별 재고는 재고 이력이 SKU 합계만 기록해 &mdash;로 표시됩니다. 이력이 온전히 닿지 않는 날짜는 선택할 수 없습니다. 오늘이 아닌 날짜를 선택했다면 분석 기준일을 먼저 확인하세요.</td></tr>
-    <tr><td class="label">Sync</td><td>확인 화면에서 작업 범위를 검토한 뒤 백그라운드 동기화를 시작합니다. 보통 3~5분이 걸리며, 진행 상태와 결과는 <strong>동기화 이력</strong>에서 확인할 수 있습니다. 자세한 사용법은 아래 ⑱을 참고하세요.</td></tr>
-    <tr><td class="label">Export / Import</td><td>현재 조회 결과를 내보내거나 지원되는 운송 중 재고 파일을 가져옵니다. 가져오기 화면의 미리보기와 오류를 확인한 후 적용하세요.</td></tr>
-    <tr><td class="label">환경 설정 / SKU 개수</td><td>글꼴·채우기 색상 아이콘과 같은 크기의 독립된 <strong>환경 설정(⚙)</strong> 버튼이 표시되고, 그 오른쪽의 별도 영역에 현재 필터와 숨김 조건을 통과한 SKU 개수가 나타납니다. 환경 설정 팝업은 컬럼 설정 팝업과 같은 위치에서 열립니다.</td></tr>
+    <tr><td class="label">제품군 (예: Seat Cover)</td><td>어느 제품군의 SKU를 볼지 고릅니다. 여러 개를 함께 고를 수 있고, <strong>All categories</strong>는 전체입니다. 체크한 뒤 목록 아래 버튼으로 확정해야 반영됩니다. 컨테이너 열도 제품군에 맞는 것만 보입니다(⑳ 참고).</td></tr>
+    <tr><td class="label">판매 유형 (All Types)</td><td>SKU Master의 Sales Status로 거릅니다. Original, Custom, Part, SWC, Hold, Discontinued, TBD 중 여러 개를 고를 수 있습니다. 아무것도 고르지 않으면 전체입니다.</td></tr>
+    <tr><td class="label">Floor Mat 유형</td><td>제품군에 <strong>Floor Mat</strong>이 포함될 때만 나타납니다. 1+2 Set, 1+2+3 Set, 3rd Row 같은 Floor Mat Type으로 플로어 매트 행만 거르며, 함께 선택한 다른 제품군의 행은 그대로 둡니다.</td></tr>
+    <tr><td class="label">상태 (— All Status)</td><td>재고 위험도로 거릅니다. 항목의 뜻은 바로 아래 표를 보세요. 여러 개를 고르면 <strong>하나라도 해당하는</strong> 행이 보입니다.</td></tr>
+    <tr><td class="label">필터 해제</td><td>빨간 숫자는 지금 걸린 필터 개수입니다. 누르면 판매 유형, Floor Mat 유형, 상태, 검색어, 컬럼 헤더 필터, SKU 필터를 한 번에 풉니다. <strong>제품군 선택은 유지</strong>되며, 실수로 눌렀다면 Ctrl+Z로 되돌릴 수 있습니다.</td></tr>
+    <tr><td class="label">Search SKU / container</td><td>SKU 일부(예: <code>10-B-16</code>)나 컨테이너 이름을 입력하면 해당 행만 남습니다. 지우면 원래대로 돌아갑니다.</td></tr>
+    <tr><td class="label">편집 ▾</td><td>실행 취소(Ctrl+Z), 다시 실행(Ctrl+Y), 잘라내기, 복사, 붙여넣기, 삭제를 메뉴로 실행합니다. 단축키를 모를 때 쓰면 됩니다.</td></tr>
+    <tr><td class="label">⊞ 컬럼 ▾</td><td>보일 컬럼·컨테이너, 고정 위치, 행 높이 등을 설정합니다(⑥). 빨간 배지 <code>32 숨김</code>은 숨겨 둔 컬럼 수입니다.</td></tr>
+    <tr><td class="label">A / 채우기 아이콘</td><td>선택한 헤더·컬럼·셀의 글꼴과 배경색을 바꿉니다(⑤).</td></tr>
+    <tr><td class="label">조건부 서식</td><td>"Qty/Ctn이 2이면 CBM 칸을 빨갛게"처럼 조건에 맞는 칸에 자동으로 색을 칠하는 규칙을 만듭니다(㉔).</td></tr>
+    <tr><td class="label">⚙ 환경 설정</td><td>시즌 지수, 판매 기간 가중치, OOS 마켓 비중을 바꿉니다(⑪). 적용하면 Sync가 함께 실행됩니다.</td></tr>
+    <tr><td class="label">SKU 개수</td><td>지금 필터를 통과해 화면에 보이는 SKU 수입니다. 필터를 바꿀 때마다 같이 바뀝니다.</td></tr>
+    <tr><td class="label">계산 컬럼</td><td>엑셀처럼 칸마다 수식을 넣는 계산 열을 엽니다(⑬).</td></tr>
   </table>
+
+  <h4 style="margin-top:18px">상태 필터 항목의 뜻</h4>
+  <div class="screenshot-box">
+    <img src="screenshots/dp-status-filter.png" onerror="this.parentElement.innerHTML='<div class=\'screenshot-placeholder\'><div class=\'ph-icon\'>🚦</div><p>상태 필터</p></div>'" alt="상태 필터" style="max-width:260px">
+    <div class="screenshot-caption">▲ 상태 필터 — 여러 개를 체크할 수 있으며 체크하는 즉시 반영됩니다.</div>
+  </div>
+  <table class="feat-table">
+    <tr><th style="width:170px">항목</th><th>이런 SKU가 보입니다</th></tr>
+    <tr><td class="label">Critical</td><td>이미 백오더가 있거나(Back이 음수), 지금 재고로 <strong>30일 안에</strong> 품절이 예상되는 SKU. 가장 먼저 볼 대상입니다.</td></tr>
+    <tr><td class="label">Warning</td><td>31~60일 안에 품절이 예상되는 SKU. 다음 컨테이너에 넣을지 검토합니다.</td></tr>
+    <tr><td class="label">BackOrder</td><td>Back 컬럼이 음수, 즉 주문은 받았는데 재고가 없어 못 보낸 수량이 있는 SKU.</td></tr>
+    <tr><td class="label">Overstock</td><td>재고가 <strong>180일 넘게</strong> 남는 과잉 재고 SKU. 발주를 줄이거나 쉬어 갈 후보입니다.</td></tr>
+    <tr><td class="label">Replacing Soon</td><td>곧 다른 SKU로 교체될 예정이라 <strong>교체 예정 SKU</strong> 페이지에 등록한 SKU. Master SKU 옆에 <code>30d</code> 같은 주황 표시가 붙은 행입니다(⑯ 참고). 주소에 <code>?status=rs</code>를 붙여 열어도 같은 필터가 켜집니다.</td></tr>
+  </table>
+
+  <h4 style="margin-top:18px">오른쪽: 데이터 기준 정하기</h4>
+  <table class="feat-table">
+    <tr><th style="width:190px">항목</th><th>사용 방법</th></tr>
+    <tr><td class="label">Synced 시각 · Sales 시각</td><td><code>Synced</code>는 이 화면의 통계를 마지막으로 계산한 시각입니다(LA 시간). 가끔 옆에 <code>Sales</code> 시각이 따로 보이면, 판매 데이터를 그보다 오래된 시점에 받아 왔다는 뜻입니다. 다른 Sync가 동시에 돌고 있었을 때 생기며, 다시 Sync하면 맞춰집니다. 마우스를 올리면 설명이 나옵니다.</td></tr>
+    <tr><td class="label">기준일 (As of)</td><td>과거 날짜를 고르면 그날 기준의 판매·재고로 다시 계산합니다. 오늘이 아니면 날짜 옆에 안내 문구가 붙고, <span class="btn-label">Today</span>로 돌아옵니다. 운송 중 재고, Remaining/Mistake, 컨테이너 수량은 기록이 없어 오늘 값 그대로입니다. 자세한 내용은 ⑭를 보세요.</td></tr>
+    <tr><td class="label">Excel</td><td>지금 보이는 행과 컬럼을 엑셀 파일로 내려받습니다. 필터와 숨김이 그대로 반영되며, Master SKU 옆의 <code>30d</code>·<code>30%</code> 같은 화면 표시는 빠집니다. <strong>가져오기(Import) 기능은 이 화면에 없습니다.</strong> 운송 중 재고 파일은 <strong>운송 중 재고</strong> 페이지에서 올립니다.</td></tr>
+    <tr><td class="label">Custom | Link</td><td>주문 상품을 Master SKU에 연결하는 방식이 두 가지(Custom 매핑, Link 매핑) 있고, 판매량을 어느 쪽으로 셀지 고릅니다. 기본값은 <strong>Custom</strong>이며, Workbench로 보내는 판매율도 Custom 기준입니다. 특별한 이유가 없으면 Custom을 쓰세요. 바꾸면 판매·평균 컬럼이 그 기준으로 다시 보입니다.</td></tr>
+    <tr><td class="label">동기화 이력</td><td>지금까지 실행된 Sync의 결과와 오류, Workbench 전송 결과를 봅니다(⑱, ㉕).</td></tr>
+    <tr><td class="label">Sync</td><td>최신 판매·재고를 받아 전체를 다시 계산하는 서버 작업입니다. 누르면 확인 창이 먼저 뜨고, 승인해야 시작됩니다. 보통 3~5분 걸리며 <strong>Workbench로 컨테이너와 판매율도 전송</strong>하므로 필요할 때만 실행하세요(⑱).</td></tr>
+  </table>
+  <div class="callout info"><span class="callout-icon">💡</span><div><b>페이지를 열기만 해서는 Sync가 실행되지 않습니다.</b> 화면을 열면 마지막 Sync 결과를 읽어 올 뿐입니다. 데이터가 오래됐다고 느껴지면 <code>Synced</code> 시각을 확인하고, 필요하면 Sync를 누르세요. 화면 아래의 탭 줄(Live, 복사한 탭)은 ⑲에서 설명합니다.</div></div>
 
   <h3 id="dp-selection">② 헤더·전체 컬럼·셀 선택</h3>
   <p>선택 위치에 따라 색상과 글꼴이 적용되는 범위가 달라집니다. 선택된 대상은 파란색 계열 강조 표시와 도구 모음의 <code>선택 헤더 n개</code>, <code>전체 컬럼 n개</code>, <code>선택 셀 n개</code> 문구로 확인할 수 있습니다.</p>
@@ -57,6 +105,9 @@
     <tr><th style="width:180px">메뉴</th><th>동작</th></tr>
     <tr><td class="label">오름차순 정렬 (A→Z)</td><td>문자는 A→Z, 숫자와 날짜는 작은 값→큰 값 순서로 정렬합니다.</td></tr>
     <tr><td class="label">내림차순 정렬 (Z→A)</td><td>문자는 Z→A, 숫자와 날짜는 큰 값→작은 값 순서로 정렬합니다.</td></tr>
+    <tr><td class="label">판매 구분별 정렬 ▶</td><td>Original 행과 Custom 행을 두 덩어리로 나눈 뒤, 각 덩어리 안에서 이 컬럼 값으로 정렬합니다. <code>Original ↑ · Custom ↑</code>처럼 어느 덩어리를 위에 둘지와 방향을 고릅니다.</td></tr>
+    <tr><td class="label">색상별 정렬 ▶</td><td>배경색이나 글자색을 칠한 칸을 위로 모읍니다. 표시하려고 칠해 둔 행을 한곳에 모아 볼 때 씁니다.</td></tr>
+    <tr><td class="label">색상별 필터 ▶</td><td>고른 배경색·글자색이 칠해진 행만 남깁니다.</td></tr>
     <tr><td class="label">필터</td><td><strong>값별 필터</strong> 또는 <strong>조건별 필터</strong>를 설정합니다. 선택 내용은 <span class="btn-label">적용</span>을 눌러야 반영되고, <span class="btn-label">취소</span>하면 기존 필터가 유지됩니다.</td></tr>
     <tr><td class="label">열 숨기기</td><td>해당 컬럼을 숨깁니다. 오른쪽 클릭한 컬럼이 현재 다중 선택에 포함되어 있으면 선택된 헤더·전체 컬럼·셀에 해당하는 모든 컬럼을 한 번에 숨깁니다. 컨테이너 하위 컬럼은 <strong>선택한 컨테이너에만</strong> 적용되며 다른 컨테이너의 같은 이름 컬럼은 유지됩니다.</td></tr>
   </table>
@@ -106,10 +157,11 @@
   <table class="feat-table">
     <tr><th style="width:190px">영역</th><th>설명</th></tr>
     <tr><td class="label">빠른 설정</td><td><strong>전체 / 핵심 / 간단히</strong> 중 하나를 선택하거나 컨테이너 하위 컬럼 전체를 켜고 끕니다.</td></tr>
-    <tr><td class="label">옵션</td><td><strong>판매 0인 SKU 표시</strong>를 한 줄 옵션으로 켜거나 끕니다.</td></tr>
+    <tr><td class="label">옵션</td><td><strong>판매 0인 SKU 표시</strong>를 켜거나 끕니다. 꺼 두면 최근 판매가 전혀 없는 SKU는 숨겨집니다. 찾는 SKU가 안 보이면 먼저 이 옵션을 확인하세요.</td></tr>
     <tr><td class="label">SKU 필터</td><td>현재 카테고리에 존재하는 SKU 파트 값을 복수 선택합니다. 서로 다른 필터 항목은 AND 조건으로 결합됩니다.</td></tr>
-    <tr><td class="label">컬럼 표시</td><td>그룹 체크박스로 한 묶음을 제어하거나 그룹을 펼쳐 개별 컬럼을 선택합니다. <code>5/6</code>은 전체 6개 중 5개 표시를 뜻합니다.</td></tr>
-    <tr><td class="label">컨테이너 표시</td><td>Base와 Shipped/Final/Draft 상태 그룹 또는 개별 컨테이너를 표시·숨김 처리합니다. <strong>모두 표시</strong>는 숨긴 컨테이너와 컨테이너별 숨김 하위 컬럼을 함께 복원합니다.</td></tr>
+    <tr><td class="label">행 높이</td><td>모든 행의 기본 높이(px)를 정합니다. 특정 행만 높이려면 그리드 맨 왼쪽 <strong>#</strong> 칸의 아래 경계를 드래그하세요. 여러 행을 선택한 상태에서 드래그하면 선택한 행이 함께 바뀝니다.</td></tr>
+    <tr><td class="label">컬럼 표시</td><td>그룹 체크박스로 한 묶음을 제어하거나 그룹을 펼쳐 개별 컬럼을 선택합니다. <code>5/6</code>은 전체 6개 중 5개 표시를 뜻합니다. <strong>사용자 계산</strong> 그룹에서는 계산 컬럼(⑬)을 보이거나 숨깁니다. 수식 편집기를 닫아도 계산 컬럼은 여기 설정대로 남습니다.</td></tr>
+    <tr><td class="label">컨테이너 표시</td><td>Base와 Shipped/Final/Draft 상태 그룹 또는 개별 컨테이너를 표시·숨김 처리합니다. 컨테이너가 많으면 위의 검색칸에 이름 일부를 입력해 찾으세요. <strong>순서 초기화</strong>는 컨테이너 열을 ETA 순으로 되돌리고, <strong>모두 표시</strong>는 숨긴 컨테이너와 컨테이너별 숨김 하위 컬럼을 함께 복원합니다.</td></tr>
   </table>
   <div class="callout info"><span class="callout-icon">✅</span><div><b>미리보기 후 확정:</b> 팝업에서 체크하거나 값을 바꾸는 동안에는 변경 대기 개수만 표시됩니다. 실제 그리드에 반영하려면 하단의 <span class="btn-label">적용</span>을 누르세요. <span class="btn-label">취소</span>, X, 바깥 영역 클릭으로 닫으면 초안은 폐기되고 기존 설정이 유지됩니다.</div></div>
 
@@ -126,8 +178,8 @@
   </table>
 
   <h3 id="dp-note-editing">⑦ Note와 셀 편집</h3>
-  <h4>Note — SKU별 업무 태그와 메모</h4>
-  <p><strong>Note</strong>는 CBM 오른쪽에 있으며, 사용자가 자유롭게 상태나 메모를 기록하는 컬럼입니다. 예를 들어 <code>Checked</code>, <code>Hold</code>, <code>Recheck</code>를 입력한 뒤 Note 헤더의 값별 필터에서 <code>Checked</code>만 선택할 수 있습니다.</p>
+  <h4>Note · Note 2 · Note 3 — SKU별 업무 태그와 메모</h4>
+  <p>메모 칸은 <strong>Note, Note 2, Note 3</strong> 세 개입니다. 용도를 나눠 쓰면 편합니다. 예를 들어 Note에는 검토 상태(<code>Checked</code>, <code>Hold</code>, <code>Recheck</code>), Note 2에는 공급처 회신, Note 3에는 다음 컨테이너 메모를 적고, 헤더의 값별 필터로 <code>Checked</code>만 골라 볼 수 있습니다. 세 칸 모두 같은 방식으로 입력·저장되며, 안 쓰는 칸은 ⊞ 컬럼에서 숨기면 됩니다.</p>
   <table class="feat-table">
     <tr><th style="width:180px">동작</th><th>방법</th></tr>
     <tr><td class="label">입력</td><td>Note 셀을 편집하고 내용을 입력합니다. 여러 줄을 입력할 때는 <strong>Shift + Enter</strong>, 저장할 때는 <strong>Enter</strong> 또는 셀 바깥 클릭을 사용합니다.</td></tr>
@@ -135,6 +187,8 @@
     <tr><td class="label">필터</td><td>Note 헤더 오른쪽 클릭 → 필터 → 값별 필터 또는 텍스트 포함 조건을 사용합니다.</td></tr>
     <tr><td class="label">서식</td><td>Note도 다른 일반 셀처럼 글꼴 크기·굵기·글자색·배경색을 지원합니다.</td></tr>
   </table>
+  <h4 style="margin-top:18px">Master SKU 메모 — 오른쪽 클릭으로 길게 적기</h4>
+  <p>Master SKU 칸을 <strong>마우스 오른쪽 버튼으로 클릭</strong>하면 작은 창이 열립니다. 여기에 SKU에 대한 긴 메모를 적고 <span class="btn-label">저장</span>을 누르세요. 메모가 있는 SKU는 칸 오른쪽 위에 <strong>주황색 작은 삼각형</strong>이 표시됩니다. 같은 창의 <span class="btn-label">SKU Planning에서 열기</span>로 그 SKU의 판매 예측 화면을 바로 열 수도 있습니다. 이 메모도 모든 사용자가 함께 봅니다.</p>
 
   <h4 style="margin-top:18px">기타 편집 가능한 값</h4>
   <table class="feat-table">
@@ -146,14 +200,28 @@
   <div class="callout warn"><span class="callout-icon">🔒</span><div>편집 권한이 없는 사용자는 데이터를 조회·정렬·필터할 수 있지만 CBM, Note, ETA, Con. Qty 및 저장 작업은 제한될 수 있습니다.</div></div>
 
   <h3 id="dp-containers">⑧ 컨테이너 계획과 자동 계산</h3>
-  <p>각 컨테이너에는 <strong>CBM이 맨 앞</strong>에 표시되고, Con. Qty, 잔여 재고, 오픈 오더, 가용 수량, 예상 판매, 백오더, 이월 수량, Inv. Life, EST. SOD, Plan SOD가 이어집니다. Floor Mat에서는 세트 조립 가능 수량을 설명하는 하위 컬럼이 추가됩니다. 일부는 입력값이고 나머지는 앞 컨테이너와 ETA를 이어 계산한 결과입니다.</p>
+  <p>표 오른쪽으로 스크롤하면 진한 남색 헤더가 붙은 <strong>컨테이너 열 묶음</strong>이 ETA 순서대로 이어집니다. 한 묶음이 컨테이너 하나입니다. 각 묶음에는 <strong>CBM이 맨 앞</strong>에 표시되고, Con. Qty, Rem. Qty, 오픈 오더, 가용 수량, 예상 판매, 백오더, 이월 수량, Inv. Life, EST. SOD, Plan SOD가 이어집니다. Floor Mat에서는 세트 조립 가능 수량을 설명하는 하위 컬럼이 추가됩니다. 직접 입력하는 값은 Con. Qty(파란 칸)뿐이고, 나머지는 앞 컨테이너와 ETA를 이어 계산한 결과입니다.</p>
+  <div class="screenshot-box">
+    <img src="screenshots/dp-container-header.png" onerror="this.parentElement.innerHTML='<div class='screenshot-placeholder'><div class='ph-icon'>🚢</div><p>컨테이너 헤더</p></div>'" alt="컨테이너 헤더">
+    <div class="screenshot-caption">▲ 컨테이너 헤더 — 이름과 바로가기, 상태(SHIPPED), ETA, 목표 일수(90), 자동 발주 버튼 두 개. 아래 초록 숫자는 각 하위 컬럼의 합계입니다. 이 예는 이미 선적된 컨테이너라 자동 발주 버튼이 흐리게 잠겨 있습니다.</div>
+  </div>
+  <table class="feat-table">
+    <tr><th style="width:180px">헤더의 요소</th><th>설명</th></tr>
+    <tr><td class="label">이름 · ↗ 아이콘</td><td>이름을 더블클릭하면 이 화면에서만 쓰는 표시 이름을 바꿀 수 있습니다. ↗ 아이콘은 컨테이너 계획 상세 화면을 새 탭에서 엽니다. 이름을 드래그하면 묶음 전체를 옮길 수 있습니다.</td></tr>
+    <tr><td class="label">상태 배지</td><td><code>SHIPPED</code>(선적됨), <code>FINAL</code>(패킹 확정), <code>DRAFT</code>(초안) 등 컨테이너 계획의 상태입니다. 맨 앞의 <strong>Base</strong> 묶음은 컨테이너가 아니라 현재 재고 기준선입니다.</td></tr>
+    <tr><td class="label">ETA</td><td>창고 도착 예정일입니다. 권한이 있으면 눌러서 바꿀 수 있고, 바꾸면 예상 판매·Inv. Life·EST. SOD·Plan SOD가 다시 계산됩니다.</td></tr>
+    <tr><td class="label">목표 일수 (90)</td><td>"입고 후 며칠 치 재고를 남길지"입니다. 옆의 📅 버튼이 이 숫자를 사용합니다.</td></tr>
+    <tr><td class="label">📅 고정 목표 계산</td><td>모든 대상 SKU에 같은 목표 일수를 적용해 Con. Qty 초안을 계산합니다. 미리보기 창이 먼저 뜹니다(⑯).</td></tr>
+    <tr><td class="label">📊 구간별 목표 계산</td><td>일판매량 구간마다 목표 일수를 다르게 정해 계산합니다. 많이 팔리는 SKU는 길게, 적게 팔리는 SKU는 짧게 잡을 때 씁니다(⑯).</td></tr>
+    <tr><td class="label">💾 / ↺</td><td>자동 계산 결과처럼 <strong>아직 저장하지 않은 수량</strong>이 있을 때만 나타납니다. 💾은 확인 창에서 바뀐 내용을 보여 준 뒤 저장하고, ↺는 저장된 값으로 되돌립니다.</td></tr>
+    <tr><td class="label">초록 합계 줄</td><td>각 하위 컬럼의 합계입니다. CBM 합계는 화면 필터와 관계없이 <strong>컨테이너 전체</strong> 부피이고, 나머지 합계는 지금 보이는 행만 더합니다(⑳).</td></tr>
+  </table>
+  <div class="callout warn"><span class="callout-icon">🔒</span><div><b>SHIPPED 컨테이너는 수량을 바꿀 수 없습니다.</b> 이미 배에 실린 컨테이너는 Con. Qty 칸과 자동 발주 버튼이 잠깁니다. 선적 전(Draft, Final 등) 컨테이너에서만 수량을 계획하세요. 권한이 없는 사용자에게도 같은 버튼이 흐리게 보입니다.</div></div>
   <table class="feat-table">
     <tr><th style="width:180px">기능</th><th>설명</th></tr>
-    <tr><td class="label">고정 목표 계산 📅</td><td>헤더의 목표 일수(기본 90일)를 사용해 SKU별 Con. Qty 초안을 계산합니다.</td></tr>
-    <tr><td class="label">구간별 목표 계산 📊</td><td>일판매량 구간별 목표 일수를 설정해 판매 속도가 다른 SKU에 서로 다른 재고 일수를 적용합니다.</td></tr>
     <tr><td class="label">미리보기</td><td>자동 계산 결과는 즉시 그리드에 보이지만 저장 전 초안입니다. 수량·총 CBM·용량 초과 여부를 검토합니다.</td></tr>
-    <tr><td class="label">Save / Reset</td><td><strong>Save</strong>는 미저장 수량을 확정하고, <strong>Reset</strong>은 저장된 마지막 값으로 되돌립니다. Reset 실행 전 확인 창이 표시됩니다.</td></tr>
-    <tr><td class="label">컨테이너 상세</td><td>컨테이너 헤더의 바로가기 동작을 사용하면 해당 컨테이너 계획 상세 화면을 새 탭에서 확인할 수 있습니다.</td></tr>
+    <tr><td class="label">직접 입력</td><td>Con. Qty 칸에 직접 입력한 수량은 Enter를 누르면 바로 저장되므로 💾이 필요 없습니다. 자동 계산 뒤 일부 칸을 손으로 고치면 마지막에 입력한 값이 남습니다.</td></tr>
+    <tr><td class="label">Reset 확인</td><td>↺를 누르면 "저장하지 않은 수량을 DB 저장값으로 초기화할지" 묻습니다. 승인하면 그 컨테이너의 초안만 사라지고 다른 컨테이너는 그대로입니다.</td></tr>
   </table>
 
   <h3 id="dp-key-columns">⑨ 주요 컬럼 읽는 법</h3>
@@ -165,6 +233,22 @@
     <tr><td class="label">S.O.D / EST. SOD / Plan SOD</td><td>재고 소진 예상일입니다. 일반 S.O.D는 현재 재고 기준, EST. SOD와 Plan SOD는 컨테이너 흐름과 계획 수량을 반영한 날짜입니다.</td></tr>
     <tr><td class="label">Inv. Life</td><td>해당 단계 재고가 예상 판매 속도로 유지되는 일수입니다.</td></tr>
     <tr><td class="label">Back Order / Carry over</td><td>충족하지 못한 수요와 다음 단계로 이월되는 재고 또는 부족분을 나타냅니다.</td></tr>
+  </table>
+
+  <h4 id="dp-row-marks" style="margin-top:18px">Master SKU 옆 표시와 칸 색깔 읽기</h4>
+  <p>행마다 작은 표시가 붙어 "이 SKU는 특별한 규칙으로 계산되고 있다"고 알려 줍니다. 표시에 마우스를 올리면 자세한 설명이 나옵니다.</p>
+  <div class="screenshot-box">
+    <img src="screenshots/dp-replacing-soon-rows.png" onerror="this.parentElement.innerHTML='<div class='screenshot-placeholder'><div class='ph-icon'>🏷️</div><p>SKU 옆 표시</p></div>'" alt="SKU 옆 표시">
+    <div class="screenshot-caption">▲ 상태 필터를 Replacing Soon으로 둔 화면 — Master SKU 옆 주황 <code>30d</code>는 교체 예정 SKU, 파란 <code>30%</code>는 참조 판매량이 적용된 SKU입니다.</div>
+  </div>
+  <table class="feat-table">
+    <tr><th style="width:190px">표시</th><th>뜻</th><th>어디서 바꾸나</th></tr>
+    <tr><td class="label">주황 <code>30d</code></td><td>곧 다른 SKU로 교체될 예정이라, 자동 발주가 재고를 <strong>등록한 일수(예: 30일)까지만</strong> 채웁니다. 그래서 발주 수량이 다른 SKU보다 작게 나옵니다. 마우스를 올리면 교체될 SKU와 메모가 보입니다.</td><td>교체 예정 SKU 페이지</td></tr>
+    <tr><td class="label">파란 <code>30%</code></td><td><strong>참조 판매량</strong>이 적용된 SKU입니다. 판매 이력이 없는 새 색상을 다른 SKU 판매량의 일정 비율로 계획합니다. 예: <code>-IB</code> 시트커버를 <code>-BE</code> 판매량의 30%로. 자기 판매량이 그보다 많아지면 자기 판매량이 쓰입니다(㉒).</td><td>최소 판매량 페이지</td></tr>
+    <tr><td class="label">주황 작은 삼각형</td><td>Master SKU를 오른쪽 클릭해 적은 SKU 메모가 있습니다(⑦).</td><td>Master SKU 오른쪽 클릭</td></tr>
+    <tr><td class="label">T.Avg 현재 칸의 배경색</td><td>Fixed Size 상품이 품절되어 판매율을 <strong>품절 전 값으로 고정</strong>해 둔 상태입니다. 빨강은 아직 품절, 주황→노랑→초록→파랑→남색→보라는 재입고 후 지난 주 수입니다(㉓).</td><td>SKU Master의 Fixed Size</td></tr>
+    <tr><td class="label">T.Avg 현재에 직접 쓴 값</td><td>권한이 있는 사용자가 T.Avg 현재 칸에 숫자를 직접 넣으면 자동값 대신 그 값이 쓰입니다. 마우스를 올리면 <code>Manual value (auto: …)</code>로 자동값이 함께 보입니다. 칸을 비우면 자동값으로 돌아갑니다.</td><td>그 칸에서 직접</td></tr>
+    <tr><td class="label">Sales Status 배지</td><td>Original, Custom, Hold, TBD 등 SKU Master의 판매 유형입니다. Hold·TBD·Discontinued SKU는 자동 발주 대상이 아닙니다.</td><td>SKU Master</td></tr>
   </table>
 
   <h3 id="dp-preferences">⑩ 사용자별 저장과 문제 해결</h3>
@@ -179,7 +263,9 @@
     <li><strong>정렬되지 않음:</strong> 헤더 일반 클릭은 선택입니다. 오른쪽 클릭 메뉴에서 정렬을 선택합니다.</li>
     <li><strong>색상이 예상보다 넓게 적용됨:</strong> 팔레트 상단 대상이 헤더·전체 컬럼·셀 중 무엇인지 확인하고 필요한 초기화를 실행합니다.</li>
     <li><strong>날짜가 …으로 보임:</strong> 헤더 경계를 넓히거나 <span class="btn-label">너비 초기화</span>로 권장 기본 너비를 복원합니다.</li>
-    <li><strong>Note 또는 수량이 저장되지 않음:</strong> 편집 권한, 네트워크 연결, 저장 완료 여부를 확인한 뒤 새로고침합니다.</li>
+    <li><strong>Note 또는 수량이 저장되지 않음:</strong> 편집 권한, 네트워크 연결, 저장 완료 여부를 확인한 뒤 새로고침합니다. SHIPPED 컨테이너는 수량을 바꿀 수 없습니다.</li>
+    <li><strong>자동 계산한 수량이 사라짐:</strong> 컨테이너 헤더의 <span class="btn-label">💾</span>을 누르기 전에 페이지를 떠나면 초안은 저장되지 않습니다.</li>
+    <li><strong>찾는 SKU가 없음:</strong> ㉖의 체크리스트를 순서대로 확인하세요. 가장 흔한 원인은 제품군 선택, 판매 0인 SKU 숨김, 남아 있는 필터입니다.</li>
   </ul>
 
   <h3 id="dp-planning-settings">⑪ Planning Settings</h3>

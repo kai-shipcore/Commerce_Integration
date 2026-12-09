@@ -37,11 +37,11 @@ export function renderManualSectionPage(options: {
   const { koHtml, enHtml, initialLocale, homeHref, overviewHref, isOverview } = options;
 
   return `<!DOCTYPE html>
-<html lang="ko">
+<html lang="${initialLocale}">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Demand Pilot – 도움말</title>
+<title>Demand Pilot – ${initialLocale === "en" ? "Help" : "도움말"}</title>
 <style>
 ${getSharedManualCss()}
 .manual-topbar {
@@ -63,6 +63,7 @@ body.lang-en .section-wrap.ko-only { display: none; }
 body.lang-en .section-wrap.en-only { display: block; }
 .main { max-width: none; }
 .main .page-section { border-bottom: none; }
+.main [id] { scroll-margin-top: 64px; }
 @media (max-width: 520px) {
   .manual-topbar { padding: 10px 14px; }
   .manual-topbar-nav { gap: 8px; }
@@ -89,10 +90,31 @@ body.lang-en .section-wrap.en-only { display: block; }
   <div class="section-wrap en-only">${enHtml}</div>
 </main>
 <script>
+  function localizeAnchor(url, language) {
+    if (!url.hash) return;
+    var id = url.hash.slice(1).replace(/^en-/, '');
+    var targetId = language === 'en' ? 'en-' + id : id;
+    if (document.getElementById(targetId)) url.hash = targetId;
+  }
+
+  var initialUrl = new URL(window.location.href);
+  localizeAnchor(initialUrl, document.documentElement.lang);
+  if (initialUrl.hash !== window.location.hash) {
+    history.replaceState(null, '', initialUrl);
+    document.getElementById(initialUrl.hash.slice(1))?.scrollIntoView();
+  }
+
   document.querySelectorAll('[data-lang-button]').forEach(function (button) {
     button.addEventListener('click', function () {
       var language = button.getAttribute('data-lang-button') || 'ko';
+      var url = new URL(window.location.href);
+      url.searchParams.set('lang', language);
+      localizeAnchor(url, language);
+      history.replaceState(null, '', url);
+      document.documentElement.lang = language;
+      document.title = 'Demand Pilot – ' + (language === 'en' ? 'Help' : '도움말');
       document.body.classList.toggle('lang-en', language === 'en');
+      if (url.hash) document.getElementById(url.hash.slice(1))?.scrollIntoView();
       document.querySelectorAll('[data-overview-link]').forEach(function (link) {
         var target = new URL(link.getAttribute('href') || '', window.location.origin);
         target.searchParams.set('lang', language);
