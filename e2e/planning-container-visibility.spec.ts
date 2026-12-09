@@ -61,6 +61,25 @@ test("SWC containers stay in the grid and Container Visibility when Car Cover is
   }
 });
 
+test("highlighted container columns stay aligned with their headers", async ({ page, dashboardUrl }) => {
+  await page.goto(`${dashboardUrl}?product=swc`);
+  for (const [index, name] of names.entries()) {
+    const header = page.locator(`.ag-header-cell[col-id="${name}::inb_qty"]`);
+    await header.getByRole("button", { name: /^Select entire/ }).click({
+      modifiers: index === 0 ? [] : ["Control"],
+    });
+    for (const selected of names.slice(0, index + 1)) {
+      const column = `[col-id="${selected}::inb_qty"]`;
+      const header = page.locator(`.ag-header-cell${column}`);
+      const cell = page.locator(`.ag-row[row-id="CA-SWC-TEST"] .ag-cell${column}`);
+      await expect(header.getByRole("button", { name: /^Select entire/ })).toHaveAttribute("aria-pressed", "true");
+      await expect(cell).toHaveCSS("box-shadow", /inset/);
+      const headerX = await header.evaluate(el => el.getBoundingClientRect().left);
+      expect(await cell.evaluate(el => el.getBoundingClientRect().left)).toBeCloseTo(headerX, 0);
+    }
+  }
+});
+
 test("container name search finds collapsed entries and stages visibility changes", async ({ page, dashboardUrl }) => {
   await page.goto(`${dashboardUrl}?product=cc,swc`);
   const columns = page.getByRole("button", { name: /⊞ Columns/ });

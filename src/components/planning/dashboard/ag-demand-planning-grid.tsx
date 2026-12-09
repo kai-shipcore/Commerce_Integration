@@ -8691,7 +8691,7 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
                 : formulaDependencyRefs.current.has(key)
                   ? formulaReferenceEdgeStyle(formulaDependencyRefs.current.get(key))
                 : fullColumnSelected
-                  ? { boxShadow: "inset 1px 0 #2563EB, inset -1px 0 #2563EB", position: "relative", zIndex: 1 }
+                  ? { boxShadow: "inset 1px 0 #2563EB, inset -1px 0 #2563EB", zIndex: 1 }
                   : {}),
             };
           },
