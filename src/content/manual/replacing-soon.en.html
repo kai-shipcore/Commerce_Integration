@@ -1,0 +1,88 @@
+<section class="page-section">
+  <h2>Replacing Soon</h2>
+  <p>Imagine a seat cover is about to switch to a new fabric. The old cover will still sell for a while, but ordering the usual amount could leave stock on the shelf after the switch. Open <strong>Planning → Replacing Soon</strong> to tell Demand Planning how many days of sales to cover for the old product the next time it calculates an automatic order.</p>
+  <p><a href="#en-rs-register">Register one SKU</a> · <a href="#en-rs-list">Find an existing entry</a> · <a href="#en-rs-planning">Check Demand Planning</a> · <a href="#en-rs-edit">Edit or remove an entry</a> · <a href="#en-rs-excel">Work with Excel</a> · <a href="#en-rs-help">Troubleshooting</a></p>
+
+  <h3>Three terms you will see</h3>
+  <ul>
+    <li><strong>Master SKU</strong> is the code that identifies a product. Register the code for the <strong>old product being replaced</strong>. If you know which product will take its place, record that code in <strong>Replacement SKU</strong> for your colleagues. Stock and orders stay on their original SKUs.</li>
+    <li><strong>T.Avg</strong> is the current calculated daily sales rate used in planning. A value of <strong>2.00</strong> means an average of two units sold per day. You can read this figure here for reference.</li>
+    <li><strong>Target Days</strong>, also called target inventory life, tells the calculation how many days of sales the stock should cover. At two units per day, 30 days corresponds to 60 units. If you expect 40 units to remain when the shipment arrives, the simple shortfall is 20 units. Check the order preview for the actual proposal, which also accounts for factors such as arrival dates, order multiples and container capacity. A target of 30 days sets neither a replacement date nor an order for 30 units.</li>
+  </ul>
+
+  <h3 id="en-rs-register">Register one SKU</h3>
+  <p>In this example, a new cover, <code>DEMO-SEAT-B</code>, will replace <code>DEMO-SEAT-A</code>. Use your actual product codes and target days when entering a registration.</p>
+  <figure class="screenshot-box">
+    <a href="screenshots/replacing-soon-en.png"><img src="screenshots/replacing-soon-en.png" alt="The Register SKU form above a saved row for DEMO-SEAT-A with a 30-day target and DEMO-SEAT-B as its replacement"></a>
+    <figcaption class="screenshot-caption">Register the old product just below the three cards, then look for the saved entry in the table underneath. Click the image to see it at full size.</figcaption>
+  </figure>
+  <ol>
+    <li>In the <strong>Register SKU</strong> area, click <strong>Click to select a SKU...</strong>. The search box at the top of the page finds existing registrations. The picker below the cards finds products you can register.</li>
+    <li>Type part of the old product code or name and select a result. The picker shows up to 50 active products from SKU Master. Type more characters to narrow the list. Click a result or use ↑ and ↓ followed by Enter. Esc closes the list. After selecting a SKU, use × to clear it.</li>
+    <li>Check the selected code, product name and T.Avg. A label such as <strong>Registered 30d</strong> means the SKU already has a registration. Its saved days, replacement and note appear in the form. Saving updates that same entry.</li>
+    <li>Enter a whole number from 1 to 365 in the <strong>days</strong> field. It starts at 30, and saving a blank field also sets it to 30. Type the successor code in <strong>Replacement SKU</strong> and a short handover detail such as “New fabric next quarter” in <strong>Note</strong>. Both are optional. You can leave the successor blank until it is known. Check its spelling and use a different code from the old SKU.</li>
+    <li>Click <strong>Register</strong>. Pressing Enter in the days, replacement or note field also saves. A success message appears and the form clears. Click <strong>Registered SKUs</strong> and search for the old code to check the target and replacement you saved.</li>
+  </ol>
+
+  <h3 id="en-rs-list">Find a registration and read the table</h3>
+  <p>In the top search box, enter part of the <strong>old SKU, product name, replacement SKU or note</strong>. Search ignores letter case. The three cards count the full register. Click a card to filter the table. Rows must match both the card and your search text.</p>
+  <table class="feat-table">
+    <thead><tr><th>Card</th><th>What it shows</th></tr></thead>
+    <tbody>
+      <tr><td>Registered SKUs</td><td>Entries with any sales status. To return to the full list, click this card and clear the search box.</td></tr>
+      <tr><td>Auto-ordered (Original/Custom)</td><td>Registered products with Original or Custom sales status. The card counts registrations. The order preview shows how many actually receive a quantity.</td></tr>
+      <tr><td>Not auto-ordered (other status)</td><td>All other sales statuses, including Hold, Discontinued and a blank status. For floor mats, also check the type rule below.</td></tr>
+    </tbody>
+  </table>
+  <table class="feat-table">
+    <thead><tr><th>Columns</th><th>How to read them</th></tr></thead>
+    <tbody>
+      <tr><td>Checkbox and No.</td><td>Checkboxes select entries for deletion. The number shows the position in the current filtered and sorted list.</td></tr>
+      <tr><td>Master SKU, Product and Status</td><td>Identify the old product and check its sales status. Hover over a shortened product name to read it in full.</td></tr>
+      <tr><td>T.Avg and Target Days</td><td>Read the daily sales rate alongside the target you saved. A dash in T.Avg means the rate is unavailable. A displayed 0.00 is a numeric value.</td></tr>
+      <tr><td>Replacement SKU and Note</td><td>Read the successor code and handover details. A dash indicates an empty field. Hover over long values to see the full text.</td></tr>
+      <tr><td>Updated and Actions</td><td>Updated shows the last save in Los Angeles time and the person who saved it when available. Use Actions to edit or delete. On a narrow screen, scroll the table to the right.</td></tr>
+    </tbody>
+  </table>
+  <p>The table starts in ascending Master SKU order. Click Master SKU, Product, Status, T.Avg, Target Days, Replacement SKU or Updated to sort by that column. Click again to reverse the order. ▲ means ascending and ▼ means descending.</p>
+
+  <h3 id="en-rs-planning">Check the target and proposed order in Demand Planning</h3>
+  <ol>
+    <li>Open <strong>Planning → Demand Planning</strong>. Refresh it if it was open before you saved. Choose the relevant product category, then select only <strong>Replacing Soon</strong> in the <strong>— All Status</strong> filter to see registered products. Other filters and search text still apply.</li>
+    <li>Find the days badge beside the <strong>Master SKU</strong>. For example, <strong>30d</strong> confirms a 30-day target. Hover over it to read the target along with any replacement SKU and note you entered.</li>
+    <li>In the automatic order preview, look for <strong>Replacing soon SKUs</strong>. When registered SKUs are among the candidates, this summary shows how many receive an order, their total units and their volume in CBM (cubic metres). They use their own target days and are counted separately from the regular sales ranges. A SKU that already has enough stock may receive zero units. Saving a registration by itself does not place an order.</li>
+  </ol>
+  <p><strong>Floor mats have a separate eligibility rule.</strong> The cards on the register group products by sales status. For a row with a Floor Mat Type, Demand Planning uses that type to decide eligibility. <strong>1+2 Set</strong> and <strong>3rd Row</strong> qualify. <strong>1+2+3 Set, 1st Row and 2nd Row</strong> are excluded. A Custom 1st Row SKU, for example, appears on the Original/Custom card and receives no automatic quantity.</p>
+
+  <h3 id="en-rs-edit">Change the target or remove a registration</h3>
+  <ul>
+    <li><strong>Change an entry.</strong> Click <strong>Edit</strong> at the right of the row. Change Target Days, Replacement SKU or Note. Use <strong>Save</strong> or Enter to keep the change, or <strong>Cancel</strong> or Esc to discard the edit. If the old product code itself was entered incorrectly, register the correct code and remove the mistaken entry.</li>
+    <li><strong>Remove one entry.</strong> Click <strong>Delete</strong> on its row and check the SKU in the confirmation prompt. Removal clears the registration. Future automatic order calculations use the normal target rules for this product. Its SKU Master record stays in place.</li>
+    <li><strong>Remove several.</strong> Tick the rows and click <strong>Delete Selected (count)</strong>. Checking the header box replaces the selection with all currently visible rows. Simply changing the search or card keeps earlier selections, including rows now hidden. Check the count in the prompt before confirming. Cancel to keep the registrations.</li>
+  </ul>
+
+  <h3 id="en-rs-excel">Register several SKUs or export a list</h3>
+  <ol>
+    <li>Click <strong>Download Template</strong> and open <code>Replacing Soon template.xlsx</code>. Replace the sample row with your own products. Keep the English column headings and enter one old product per row.</li>
+    <li>Follow the layout below. The old SKU must exist in SKU Master. Codes are trimmed and saved in uppercase. Each SKU code can contain up to 128 characters and the note up to 1,000.</li>
+  </ol>
+  <table class="feat-table">
+    <thead><tr><th>SKU</th><th>Target Days</th><th>Replacement SKU</th><th>Note</th></tr></thead>
+    <tbody><tr><td>DEMO-SEAT-A</td><td>30</td><td>DEMO-SEAT-B</td><td>New fabric next quarter</td></tr></tbody>
+  </table>
+  <p><strong>Include existing values you want to keep.</strong> Importing an already registered SKU overwrites all three settings on that entry. A blank or missing Target Days field sets it to 30. A blank or missing Replacement SKU or Note clears its previous value. Registrations for SKUs omitted from the file stay in place.</p>
+  <ol start="3">
+    <li>Click <strong>Excel Import</strong> and choose an .xlsx, .xls or .csv file. Processing starts when you select the file. You can submit up to 5,000 data rows per file. For workbooks, the importer reads every sheet in order. It skips sheets without a SKU or Master SKU heading and rows with an empty SKU. If a SKU appears several times, the last row read supplies its values.</li>
+    <li>Read the result. <strong>Registered</strong> counts new SKUs. <strong>Updated</strong> counts previously registered SKUs. Search for a product to check its saved values. An invalid target, an unknown master SKU or an old SKU entered as its own replacement prevents the entire import from being saved. Correct the file and import it again.</li>
+  </ol>
+  <p><strong>Export</strong> downloads <code>Replacing Soon.xlsx</code> with all rows matching the current search and card, in the displayed sort order. The deletion checkboxes do not affect the export. To export the whole register, click <strong>Registered SKUs</strong> and clear the search first. Export is disabled when there are no visible rows.</p>
+
+  <h3 id="en-rs-help">Troubleshooting</h3>
+  <ul>
+    <li><strong>I know the code but cannot find it in the picker.</strong> Check the old product’s master code and active status in SKU Master. If you see 50 results, type more of the code.</li>
+    <li><strong>The table looks empty.</strong> For “No SKUs match the current filter,” clear the search and click Registered SKUs. “No SKUs registered yet” means the register is empty. If you see a load error, refresh the page.</li>
+    <li><strong>I cannot see Register or Delete.</strong> Read access allows browsing and export. Registration, editing, template download and import require edit permission. Selecting and deleting rows requires delete permission. Tell your administrator which action you need.</li>
+    <li><strong>Excel Import says no SKU rows were found.</strong> Put an English <code>SKU</code> or <code>Master SKU</code> heading above the codes and make sure at least one row contains a code. For a target-days error, check the SKUs shown in the message. Replace zero, decimals, values above 365 or text such as “30 days” with a valid whole number.</li>
+  </ul>
+  <p>Related guides · <a href="./sku-master?lang=en">SKU Master</a> · <a href="./demand-planning?lang=en">Demand Planning</a></p>
+</section>

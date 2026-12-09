@@ -36,6 +36,7 @@ export const MANUAL_DOC_BY_MENU_ID: Record<string, ManualDocEntry> = {
   "transit-stock": { kind: "section", sectionId: "transit-stock" },
   "available-stock": { kind: "section", sectionId: "available-stock" },
   "min-sales": { kind: "section", sectionId: "min-sales" },
+  "replacing-soon": { kind: "section", sectionId: "replacing-soon" },
   "sku-master": { kind: "section", sectionId: "sku-master" },
   factories: { kind: "section", sectionId: "factories" },
   "warehouse-admin": { kind: "section", sectionId: "warehouse" },
