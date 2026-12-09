@@ -568,6 +568,24 @@ describe("parseUrgencyParam", () => {
     expect(parseUrgencyParam("")).toEqual([]);
     expect(parseUrgencyParam("nonsense")).toEqual([]);
   });
+
+  it("reads Replacing Soon", () => {
+    expect(parseUrgencyParam("rs")).toEqual(["rs"]);
+  });
+});
+
+describe("matchesUrgencySelection — Replacing Soon", () => {
+  it("keeps only the SKUs registered on the Replacing Soon page", () => {
+    expect(matchesUrgencySelection(row({ replacing_soon_days: 30 }), ["rs"])).toBe(true);
+    expect(matchesUrgencySelection(row({ replacing_soon_days: 0 }), ["rs"])).toBe(true);
+    expect(matchesUrgencySelection(row({ replacing_soon_days: null }), ["rs"])).toBe(false);
+    expect(matchesUrgencySelection(row({}), ["rs"])).toBe(false);
+  });
+
+  it("is an OR with the urgency bands, like BackOrder", () => {
+    expect(matchesUrgencySelection(row({ replacing_soon_days: 30 }), ["bo", "rs"])).toBe(true);
+    expect(matchesUrgencySelection(row({ replacing_soon_days: null, back: -3 }), ["bo", "rs"])).toBe(true);
+  });
 });
 
 describe("matchesSalesStatusSelection", () => {

@@ -2,7 +2,9 @@ import type { FloorMatSet } from "@/lib/planning/floor-mat-sets";
 
 export type CategoryFilter = "sc" | "cc" | "fm" | "ac" | "swc";
 export type BaseCategoryFilter = "sc" | "cc" | "fm" | "ac";
-export type UrgencyFilter = "crit" | "warn" | "bo" | "over";
+/** "rs" (Replacing Soon) is not an urgency band either: like "bo" it is a
+ *  fact about the row, a registration on the Replacing Soon page. */
+export type UrgencyFilter = "crit" | "warn" | "bo" | "over" | "rs";
 export type UrgencyStatus = "crit" | "warn" | "ok" | "over";
 export type ColumnGroupKey =
   | "fix"

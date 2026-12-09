@@ -628,9 +628,12 @@ export function matchesUrgencySelection(row: DemandRow, selected: UrgencyFilter[
   if (selected.length === 0) return true;
   const urgency = urgStatus(row);
   return selected.some((choice) => (
-    // "bo" is not an urgency band but a fact about the row, which is why it
-    // reads `back` directly instead of going through urgStatus.
-    choice === "bo" ? (row.back ?? 0) < 0 : urgency === choice
+    // "bo" and "rs" are not urgency bands but facts about the row, which is
+    // why they read the row directly instead of going through urgStatus.
+    // "rs" is a Replacing Soon registration: the `Nd` mark next to the SKU.
+    choice === "bo" ? (row.back ?? 0) < 0
+      : choice === "rs" ? row.replacing_soon_days != null
+        : urgency === choice
   ));
 }
 
@@ -708,7 +711,7 @@ export interface DashboardFiltersState {
   sort: GridSort | null;
 }
 
-const URGENCY_FILTER_VALUES = new Set<UrgencyFilter>(["crit", "warn", "bo", "over"]);
+const URGENCY_FILTER_VALUES = new Set<UrgencyFilter>(["crit", "warn", "bo", "over", "rs"]);
 const SALES_STATUS_SET = new Set<string>(SALES_STATUS_VALUES);
 const FLOOR_MAT_TYPE_SET = new Set<string>(FLOOR_MAT_TYPES);
 

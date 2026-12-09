@@ -219,6 +219,8 @@ const URGENCY_FILTER_OPTIONS: ToolbarMultiSelectOption<UrgencyFilter>[] = [
   { value: "warn", label: "Warning", tone: { border: "#f0d0aa", background: "#FEF3D8", color: "#9A5200" } },
   { value: "bo", label: "BackOrder", tone: { border: "#aac0f0", background: "#E5EEFF", color: "#1A4FC0" } },
   { value: "over", label: "Overstock", tone: { border: "#a0b4f0", background: "#EEF3FF", color: "#1940B0" } },
+  // Same colours as the `Nd` mark next to the Master SKU (.replacing-soon-mark).
+  { value: "rs", label: "Replacing Soon", tone: { border: "#f5c97a", background: "#FFF7E6", color: "#B45309" } },
 ];
 
 const COLUMN_SETTINGS_STORAGE_KEY = "planning-dashboard-column-settings";
