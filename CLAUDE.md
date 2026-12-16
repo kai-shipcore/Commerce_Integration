@@ -257,6 +257,16 @@ Stock separates on the next Demand Planning Sync. Sales separate inside the Velo
 window (120 days); older CSP sales stay under CS until a full sync
 (`POST /api/velocity/sync?full=true`).
 
+### Original/Custom set on SKU Master shows on Demand Planning
+
+`fc_products.sales_type_override` (the Original/Custom column on SKU Master) ranks above
+the value the Sync derives from orders (`fc_stats.sales_status`, from the snapshot's
+`is_custom`), on both pages. Demand Planning's `getStatsRows` did not read it until
+2026-12-16, so 889 floor mats set to Original stayed Custom on the grid whatever was
+synced. Order on the grid: lifecycle status (Hold / Discontinued / TBD / SWC), Part, the
+override, the order-derived value. It is applied on read: the Sync still writes the
+order-derived value to `fc_stats`, and no Sync is needed for a change to show.
+
 ### A floor mat's T.Avg is its West average alone
 
 Floor mats have no FBA or East FBM sales (planning team, 2026-12-02), so for `FM` the three

@@ -181,6 +181,19 @@ describe("DemandPlanningRepository.getStatsRows", () => {
     expect(sql).toContain("(^|-)PARTS?(-|$)");
     expect(sql.indexOf("THEN 'Part' END")).toBeLessThan(sql.indexOf("s.sales_status,"));
   });
+
+  // 889 floor mats set to Original on SKU Master stayed Custom on the grid:
+  // the override column was not read here (2026-12-16).
+  it("reads SKU Master's Original/Custom ahead of the order-derived value", async () => {
+    primaryQueryMock.mockResolvedValue({ rows: [] });
+    await DemandPlanningRepository.getStatsRows({ mode: "link", categoryCodes: ["FM"], inboundStatuses: "('shipped')" });
+    const [sql] = primaryQueryMock.mock.calls[0];
+    const lifecycle = sql.indexOf("CASE WHEN p.sales_status NOT IN ('Original', 'Custom') THEN p.sales_status END");
+    const override = sql.indexOf("p.sales_type_override,");
+    expect(lifecycle).toBeGreaterThan(-1);
+    expect(override).toBeGreaterThan(lifecycle);
+    expect(override).toBeLessThan(sql.indexOf("s.sales_status,"));
+  });
 });
 
 describe("DemandPlanningRepository.getSalesSyncedAt", () => {

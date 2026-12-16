@@ -226,9 +226,18 @@ export const DemandPlanningRepository = {
       completed.latest_container,
       completed.latest_eta,
       completed.latest_qty,
+      -- SKU Master's Original/Custom (sales_type_override) ranks above the
+      -- value the Sync derives from orders (s.sales_status), as it does on
+      -- the SKU Master page. It was not read here at all, so a SKU set to
+      -- Original there stayed Custom on this grid whatever was synced
+      -- (planning team, 2026-12-16: 889 floor mats). A lifecycle status
+      -- (Hold, Discontinued, TBD, SWC) still wins; a legacy 'Original' /
+      -- 'Custom' left in p.sales_status does not.
       COALESCE(
-        p.sales_status,
+        CASE WHEN p.sales_status NOT IN ('Original', 'Custom') THEN p.sales_status END,
         CASE WHEN ${partMasterSkuSql("s.master_sku")} THEN 'Part' END,
+        p.sales_type_override,
+        p.sales_status,
         s.sales_status,
         'Original'
       )                                                     AS sales_status,
