@@ -20,7 +20,6 @@ describe("WorkbenchContainerPushRepository.listContainers", () => {
       status: "shipped",
       dest_warehouse: "FULLERTON",
       dest_warehouse_name: "Fullerton Primary",
-      dest_timezone: "America/Los_Angeles",
       eta_date: "2026-12-01",
       eta_lax_lgb_date: null,
       items: [{ sku: "CA-SC-10-F-10-BK-1TO", qty: 12 }],

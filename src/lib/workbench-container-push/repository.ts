@@ -8,8 +8,6 @@ export type PushableContainerRow = {
   dest_warehouse: string | null;
   /** fc_warehouses.warehouse_name for that code; null when the code is not in fc_warehouses. */
   dest_warehouse_name: string | null;
-  /** fc_warehouses.timezone for that code (IANA); null when unknown. */
-  dest_timezone: string | null;
   /** YYYY-MM-DD; the planned arrival at the destination warehouse. */
   eta_date: string | null;
   /** YYYY-MM-DD; the planned arrival at the LA / Long Beach port. */
@@ -28,7 +26,6 @@ export const WorkbenchContainerPushRepository = {
               c.status::text AS status,
               c.dest_warehouse,
               w.warehouse_name AS dest_warehouse_name,
-              w.timezone AS dest_timezone,
               to_char(c.eta_date, 'YYYY-MM-DD') AS eta_date,
               to_char(c.eta_lax_lgb_date, 'YYYY-MM-DD') AS eta_lax_lgb_date,
               COALESCE(item_list.items, '[]'::json) AS items

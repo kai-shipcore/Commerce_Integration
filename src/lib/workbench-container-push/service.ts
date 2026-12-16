@@ -3,7 +3,7 @@
 //
 // Workbench treats each sent container as the sender's complete current state,
 // matched by containerNumber: unknown numbers are created, known ones replaced
-// (status, destination, both ETAs, item list). Repeating an unchanged state
+// (status, destination, route, item list). Repeating an unchanged state
 // changes nothing, so sending everything on every Sync is safe. Containers not
 // sent are left as Workbench stored them — a container deleted in DP stays in
 // Workbench. Received quantities are Workbench's own and never sent.
@@ -42,16 +42,19 @@ type WorkbenchStatus = (typeof WORKBENCH_STATUS_BY_DP_STATUS)[keyof typeof WORKB
 
 /**
  * The port is always LA / Long Beach (`eta_lax_lgb_date`), which does not say
- * which of the two, so no UN/LOCODE is sent.
+ * which of the two, so it is one Workbench route location with no code. It is
+ * registered on the first push that needs it and found by name after that.
+ * Workbench reads a route location's times in its own time zone, and the
+ * warehouse stop's in the Workbench warehouse's: DP's dates are sent as the
+ * day alone and no time zone is sent.
  */
-const PORT_TIME_ZONE = "America/Los_Angeles";
-const PORT_NAME = "Los Angeles / Long Beach";
-/**
- * The warehouse arrival uses the destination's own fc_warehouses.timezone:
- * not every destination is in California (TTM is in Jackson, Mississippi,
- * America/Chicago). LA only when DP has no timezone for the code.
- */
-const FALLBACK_WAREHOUSE_TIME_ZONE = "America/Los_Angeles";
+const PORT_LOCATION = {
+  type: "SEAPORT",
+  name: "Los Angeles / Long Beach",
+  code: null,
+  countryCode: "US",
+  timeZone: "America/Los_Angeles",
+} as const;
 
 // A request carries at most 25 containers (50 until 2026-11-23) and Workbench
 // takes at most 500 items per container. The
@@ -75,13 +78,11 @@ export type WorkbenchImportContainer = {
   containerNumber: string;
   status: WorkbenchStatus;
   warehouseId: string;
-  portArrival: {
-    estimatedDate: string | null;
-    timeZone: string;
-    portLocationCode: string | null;
-    portName: string | null;
+  /** The stops before the warehouse, in order, and the warehouse stop's arrival. */
+  route: {
+    stops: { routeLocationId: string; estimatedArrival: string | null; estimatedDeparture: string | null }[];
+    warehouseStop: { estimatedArrival: string | null };
   };
-  warehouseArrival: { estimatedDate: string | null; timeZone: string };
   items: { sku: string; loadedQuantity: number }[];
 };
 
@@ -92,7 +93,10 @@ type ImportResponse = {
   containers: { containerNumber: string; inboundContainerId: string; result: string }[];
 };
 
-type WorkbenchWarehouse = { id: string; name: string; status: "ACTIVE" | "INACTIVE" };
+type WorkbenchWarehouse = { id: string; name: string; status: "ACTIVE" | "INACTIVE"; timeZone: string | null };
+
+/** A Workbench warehouse as a container is sent to it. */
+export type WarehouseTarget = { id: string; timeZone: string | null };
 
 export type WorkbenchContainerPushResult =
   | { status: "skipped"; reason: string }
@@ -189,9 +193,14 @@ function importItems(items: PushableContainerRow["items"]): WorkbenchImportConta
   return [...bySku.values()];
 }
 
+/**
+ * `portLocationId` is the Workbench route location of LA / Long Beach; null only
+ * when no row has a port date, so it is never needed.
+ */
 export function prepareContainer(
   row: PushableContainerRow,
-  warehouseIds: ReadonlyMap<string, string>,
+  warehouses: ReadonlyMap<string, WarehouseTarget>,
+  portLocationId: string | null,
 ): PrepareOutcome {
   const status = WORKBENCH_STATUS_BY_DP_STATUS[row.status as keyof typeof WORKBENCH_STATUS_BY_DP_STATUS];
   if (!status) return { kind: "skip", reason: `status ${row.status} is not sent` };
@@ -200,11 +209,17 @@ export function prepareContainer(
   if (!destination) return { kind: "skip", reason: "no destination warehouse" };
   // A Workbench warehouse may be named after DP's code (TTM) or DP's display
   // name for it (TTM Group (East)); either one identifies it.
-  const warehouseId = [destination, row.dest_warehouse_name]
+  const warehouse = [destination, row.dest_warehouse_name]
     .filter((name): name is string => Boolean(name?.trim()))
-    .map((name) => warehouseIds.get(warehouseNameKey(name)))
-    .find((id): id is string => Boolean(id));
-  if (!warehouseId) return { kind: "skip", reason: `warehouse ${destination} not found in Workbench` };
+    .map((name) => warehouses.get(warehouseNameKey(name)))
+    .find((target): target is WarehouseTarget => Boolean(target));
+  if (!warehouse) return { kind: "skip", reason: `warehouse ${destination} not found in Workbench` };
+  // Workbench reads a warehouse arrival in the warehouse's own time zone and refuses one
+  // for a warehouse without it, which would fail every container sent with this one.
+  if (row.eta_date && !warehouse.timeZone) {
+    return { kind: "skip", reason: `warehouse ${destination} has no time zone in Workbench` };
+  }
+  const warehouseId = warehouse.id;
 
   const items = importItems(row.items ?? []);
   if (items.length > MAX_ITEMS_PER_CONTAINER) {
@@ -217,15 +232,12 @@ export function prepareContainer(
       containerNumber: row.container_number,
       status,
       warehouseId,
-      portArrival: {
-        estimatedDate: row.eta_lax_lgb_date,
-        timeZone: PORT_TIME_ZONE,
-        portLocationCode: null,
-        portName: row.eta_lax_lgb_date ? PORT_NAME : null,
-      },
-      warehouseArrival: {
-        estimatedDate: row.eta_date,
-        timeZone: row.dest_timezone?.trim() || FALLBACK_WAREHOUSE_TIME_ZONE,
+      route: {
+        stops:
+          row.eta_lax_lgb_date && portLocationId
+            ? [{ routeLocationId: portLocationId, estimatedArrival: row.eta_lax_lgb_date, estimatedDeparture: null }]
+            : [],
+        warehouseStop: { estimatedArrival: row.eta_date },
       },
       items,
     },
@@ -252,10 +264,10 @@ export function chunkContainers(containers: WorkbenchImportContainer[]): Workben
 }
 
 /**
- * Workbench warehouse id by name key. A name shared by several warehouses
+ * Workbench warehouse by name key. A name shared by several warehouses
  * resolves to the single ACTIVE one, or to none when that is still ambiguous.
  */
-async function loadWarehouseIds(config: WorkbenchConfig, requestId: string | null): Promise<Map<string, string>> {
+async function loadWarehouses(config: WorkbenchConfig, requestId: string | null): Promise<Map<string, WarehouseTarget>> {
   const byKey = new Map<string, WorkbenchWarehouse[]>();
   for (let page = 1; ; page += 1) {
     const { data, meta } = await workbenchRequest<WorkbenchWarehouse[]>(config, "GET", "/api/v1/warehouses", {
@@ -270,12 +282,42 @@ async function loadWarehouseIds(config: WorkbenchConfig, requestId: string | nul
     if (data.length < WAREHOUSE_PAGE_SIZE || page * WAREHOUSE_PAGE_SIZE >= total) break;
   }
 
-  const ids = new Map<string, string>();
+  const targets = new Map<string, WarehouseTarget>();
   for (const [key, warehouses] of byKey) {
     const candidates = warehouses.length === 1 ? warehouses : warehouses.filter((w) => w.status === "ACTIVE");
-    if (candidates.length === 1) ids.set(key, candidates[0].id);
+    if (candidates.length === 1) targets.set(key, { id: candidates[0].id, timeZone: candidates[0].timeZone });
   }
-  return ids;
+  return targets;
+}
+
+type WorkbenchRouteLocation = { id: string; name: string };
+
+/** The LA / Long Beach route location's id, registering it when Workbench has none by that name. */
+export async function resolvePortLocationId(config: WorkbenchConfig, requestId: string | null): Promise<string> {
+  const find = async () => {
+    const { data } = await workbenchRequest<WorkbenchRouteLocation[]>(config, "GET", "/api/v1/route-locations", {
+      query: { search: PORT_LOCATION.name, pageSize: 100 },
+      requestId,
+    });
+    const key = PORT_LOCATION.name.toLowerCase();
+    return data.find((location) => location.name.toLowerCase() === key)?.id ?? null;
+  };
+  const found = await find();
+  if (found) return found;
+  try {
+    const { data } = await workbenchRequest<WorkbenchRouteLocation>(config, "POST", "/api/v1/route-locations", {
+      body: PORT_LOCATION,
+      requestId,
+    });
+    return data.id;
+  } catch (error) {
+    // 409: another push registered it first.
+    if (error instanceof WorkbenchApiError && error.status === 409) {
+      const registered = await find();
+      if (registered) return registered;
+    }
+    throw error;
+  }
 }
 
 function importChunk(config: WorkbenchConfig, containers: WorkbenchImportContainer[], requestId: string | null) {
@@ -432,10 +474,13 @@ export const WorkbenchContainerPushService = {
       outcome.considered = rows.length;
       if (rows.length === 0) return finish();
 
-      const warehouseIds = await loadWarehouseIds(config, requestId);
+      const warehouses = await loadWarehouses(config, requestId);
+      const portLocationId = rows.some((row) => row.eta_lax_lgb_date)
+        ? await resolvePortLocationId(config, requestId)
+        : null;
       const ready: WorkbenchImportContainer[] = [];
       for (const row of rows) {
-        const prepared = prepareContainer(row, warehouseIds);
+        const prepared = prepareContainer(row, warehouses, portLocationId);
         if (prepared.kind === "ready") {
           ready.push(prepared.container);
         } else {
@@ -494,7 +539,7 @@ export const WorkbenchContainerPushService = {
       }
       return finish();
     } catch (error) {
-      // Reading DP's containers or Workbench's warehouses failed: nothing was sent.
+      // Reading DP's containers, Workbench's warehouses or its port failed: nothing was sent.
       outcome.failed = Math.max(0, outcome.considered - outcome.skipped);
       recordError(errorText(error));
       return finish("failed");

@@ -18,15 +18,17 @@ const {
   chunkContainers,
   parseImportRejection,
   prepareContainer,
+  resolvePortLocationId,
   warehouseNameKey,
 } = await import("@/lib/workbench-container-push/service");
 
 const config = { baseUrl: "https://staging.cowork.coverland.com", apiKey: "test-key" };
 const FULLERTON_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const TTM_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const PORT_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const warehouses = [
-  { id: FULLERTON_ID, name: "Fullerton", status: "ACTIVE" },
-  { id: TTM_ID, name: "TTM", status: "ACTIVE" },
+  { id: FULLERTON_ID, name: "Fullerton", status: "ACTIVE", timeZone: "America/Los_Angeles" },
+  { id: TTM_ID, name: "TTM", status: "ACTIVE", timeZone: "America/Chicago" },
 ];
 
 type Row = {
@@ -35,7 +37,6 @@ type Row = {
   status: string;
   dest_warehouse: string | null;
   dest_warehouse_name: string | null;
-  dest_timezone: string | null;
   eta_date: string | null;
   eta_lax_lgb_date: string | null;
   items: { sku: string; qty: number }[];
@@ -48,7 +49,6 @@ function row(overrides: Partial<Row> = {}): Row {
     status: "shipped",
     dest_warehouse: "FULLERTON",
     dest_warehouse_name: "Fullerton Primary",
-    dest_timezone: "America/Los_Angeles",
     eta_date: "2026-12-01",
     eta_lax_lgb_date: null,
     items: [{ sku: "CA-SC-10-F-10-BK-1TO", qty: 12 }],
@@ -61,6 +61,9 @@ function workbenchAnswers(importAnswer?: (containers: { containerNumber: string 
   workbenchRequestMock.mockImplementation(async (_config, method: string, path: string, options?: { body?: { containers: { containerNumber: string }[] } }) => {
     if (method === "GET" && path === "/api/v1/warehouses") {
       return { data: warehouses, meta: { pagination: { page: 1, pageSize: 100, total: warehouses.length } } };
+    }
+    if (method === "GET" && path === "/api/v1/route-locations") {
+      return { data: [{ id: PORT_ID, name: "Los Angeles / Long Beach" }] };
     }
     const containers = options?.body?.containers ?? [];
     if (importAnswer) {
@@ -80,7 +83,7 @@ function workbenchAnswers(importAnswer?: (containers: { containerNumber: string 
 }
 
 function importCalls() {
-  return workbenchRequestMock.mock.calls.filter(([, method]) => method === "POST");
+  return workbenchRequestMock.mock.calls.filter(([, , path]) => path === "/api/v1/inbound-containers/import");
 }
 
 /** A 422 as the client raises it, with Workbench's own message kept whole. */
@@ -94,9 +97,9 @@ beforeEach(() => {
 });
 
 describe("prepareContainer", () => {
-  const ids = new Map([[warehouseNameKey("Fullerton"), FULLERTON_ID]]);
+  const ids = new Map([[warehouseNameKey("Fullerton"), { id: FULLERTON_ID, timeZone: "America/Los_Angeles" }]]);
 
-  it("maps status, destination, both ETAs, and items into Workbench's import shape", () => {
+  it("maps status, destination, the route, and items into Workbench's import shape", () => {
     const prepared = prepareContainer(
       row({
         status: "packing_received",
@@ -108,6 +111,7 @@ describe("prepareContainer", () => {
         ],
       }),
       ids,
+      PORT_ID,
     );
 
     expect(prepared).toEqual({
@@ -116,45 +120,39 @@ describe("prepareContainer", () => {
         containerNumber: "137-CA",
         status: "CARGO_LOADED",
         warehouseId: FULLERTON_ID,
-        portArrival: {
-          estimatedDate: "2026-11-25",
-          timeZone: "America/Los_Angeles",
-          portLocationCode: null,
-          portName: "Los Angeles / Long Beach",
+        route: {
+          stops: [{ routeLocationId: PORT_ID, estimatedArrival: "2026-11-25", estimatedDeparture: null }],
+          warehouseStop: { estimatedArrival: "2026-12-01" },
         },
-        warehouseArrival: { estimatedDate: "2026-12-01", timeZone: "America/Los_Angeles" },
         items: [{ sku: "CA-SC-10-F-10-BK-1TO", loadedQuantity: 8 }],
       },
     });
   });
 
-  it("uses the destination's own timezone for the warehouse arrival, and LA for the port", () => {
-    const prepared = prepareContainer(
-      row({ dest_timezone: "America/Chicago", eta_lax_lgb_date: "2026-11-25" }),
-      ids,
-    );
-    expect(prepared.kind === "ready" && prepared.container.warehouseArrival.timeZone).toBe("America/Chicago");
-    expect(prepared.kind === "ready" && prepared.container.portArrival.timeZone).toBe("America/Los_Angeles");
-  });
-
-  it("falls back to LA when DP has no timezone for the destination", () => {
-    const prepared = prepareContainer(row({ dest_timezone: null }), ids);
-    expect(prepared.kind === "ready" && prepared.container.warehouseArrival.timeZone).toBe("America/Los_Angeles");
-  });
-
   it("finds a Workbench warehouse named after DP's display name instead of its code", () => {
-    const byDisplayName = new Map([[warehouseNameKey("TTM Group (East)"), TTM_ID]]);
-    const prepared = prepareContainer(row({ dest_warehouse: "TTM", dest_warehouse_name: "TTM Group (East)" }), byDisplayName);
+    const byDisplayName = new Map([[warehouseNameKey("TTM Group (East)"), { id: TTM_ID, timeZone: "America/Chicago" }]]);
+    const prepared = prepareContainer(
+      row({ dest_warehouse: "TTM", dest_warehouse_name: "TTM Group (East)" }),
+      byDisplayName,
+      null,
+    );
     expect(prepared.kind === "ready" && prepared.container.warehouseId).toBe(TTM_ID);
   });
 
-  it("sends no port name without a port date", () => {
-    const prepared = prepareContainer(row(), ids);
-    expect(prepared.kind === "ready" && prepared.container.portArrival).toEqual({
-      estimatedDate: null,
-      timeZone: "America/Los_Angeles",
-      portLocationCode: null,
-      portName: null,
+  it("skips a container with a warehouse date when the Workbench warehouse has no time zone", () => {
+    const zoneless = new Map([[warehouseNameKey("Fullerton"), { id: FULLERTON_ID, timeZone: null }]]);
+    expect(prepareContainer(row(), zoneless, null)).toEqual({
+      kind: "skip",
+      reason: "warehouse FULLERTON has no time zone in Workbench",
+    });
+    expect(prepareContainer(row({ eta_date: null }), zoneless, null).kind).toBe("ready");
+  });
+
+  it("sends the warehouse stop alone without a port date", () => {
+    const prepared = prepareContainer(row(), ids, PORT_ID);
+    expect(prepared.kind === "ready" && prepared.container.route).toEqual({
+      stops: [],
+      warehouseStop: { estimatedArrival: "2026-12-01" },
     });
   });
 
@@ -162,17 +160,17 @@ describe("prepareContainer", () => {
     ["shipped", "IN_TRANSIT"],
     ["complete", "DELIVERED"],
   ])("maps %s to %s", (dpStatus, workbenchStatus) => {
-    const prepared = prepareContainer(row({ status: dpStatus }), ids);
+    const prepared = prepareContainer(row({ status: dpStatus }), ids, null);
     expect(prepared.kind === "ready" && prepared.container.status).toBe(workbenchStatus);
   });
 
   it("does not send a draft", () => {
-    expect(prepareContainer(row({ status: "draft" }), ids)).toEqual({ kind: "skip", reason: "status draft is not sent" });
+    expect(prepareContainer(row({ status: "draft" }), ids, null)).toEqual({ kind: "skip", reason: "status draft is not sent" });
   });
 
   it("skips a container without a destination or with one Workbench does not have", () => {
-    expect(prepareContainer(row({ dest_warehouse: null }), ids)).toEqual({ kind: "skip", reason: "no destination warehouse" });
-    expect(prepareContainer(row({ dest_warehouse: "LINK ONE", dest_warehouse_name: "Link One" }), ids)).toEqual({
+    expect(prepareContainer(row({ dest_warehouse: null }), ids, null)).toEqual({ kind: "skip", reason: "no destination warehouse" });
+    expect(prepareContainer(row({ dest_warehouse: "LINK ONE", dest_warehouse_name: "Link One" }), ids, null)).toEqual({
       kind: "skip",
       reason: "warehouse LINK ONE not found in Workbench",
     });
@@ -180,7 +178,7 @@ describe("prepareContainer", () => {
 
   it("skips a container over Workbench's 500-SKU limit", () => {
     const items = Array.from({ length: 501 }, (_, index) => ({ sku: `SKU-${index}`, qty: 1 }));
-    expect(prepareContainer(row({ items }), ids)).toEqual({ kind: "skip", reason: "more than 500 SKUs in one container" });
+    expect(prepareContainer(row({ items }), ids, null)).toEqual({ kind: "skip", reason: "more than 500 SKUs in one container" });
   });
 });
 
@@ -212,13 +210,46 @@ describe("parseImportRejection", () => {
   });
 });
 
+describe("resolvePortLocationId", () => {
+  it("finds the port by its name without regard to case", async () => {
+    workbenchRequestMock.mockResolvedValueOnce({ data: [{ id: PORT_ID, name: "LOS ANGELES / LONG BEACH" }] });
+
+    expect(await resolvePortLocationId(config, null)).toBe(PORT_ID);
+    expect(workbenchRequestMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("registers the port as a US seaport when Workbench has none", async () => {
+    workbenchRequestMock.mockResolvedValueOnce({ data: [] }).mockResolvedValueOnce({ data: { id: PORT_ID } });
+
+    expect(await resolvePortLocationId(config, "req-1")).toBe(PORT_ID);
+    expect(workbenchRequestMock).toHaveBeenLastCalledWith(config, "POST", "/api/v1/route-locations", {
+      body: {
+        type: "SEAPORT",
+        name: "Los Angeles / Long Beach",
+        code: null,
+        countryCode: "US",
+        timeZone: "America/Los_Angeles",
+      },
+      requestId: "req-1",
+    });
+  });
+
+  it("reads the port again when another push registered it first", async () => {
+    workbenchRequestMock
+      .mockResolvedValueOnce({ data: [] })
+      .mockRejectedValueOnce(new WorkbenchApiError("taken", 409))
+      .mockResolvedValueOnce({ data: [{ id: PORT_ID, name: "Los Angeles / Long Beach" }] });
+
+    expect(await resolvePortLocationId(config, null)).toBe(PORT_ID);
+  });
+});
+
 describe("chunkContainers", () => {
   const container = (items: number) => ({
     containerNumber: "c",
     status: "IN_TRANSIT" as const,
     warehouseId: FULLERTON_ID,
-    portArrival: { estimatedDate: null, timeZone: "America/Los_Angeles", portLocationCode: null, portName: null },
-    warehouseArrival: { estimatedDate: null, timeZone: "America/Los_Angeles" },
+    route: { stops: [], warehouseStop: { estimatedArrival: null } },
     items: Array.from({ length: items }, (_, index) => ({ sku: `S${index}`, loadedQuantity: 1 })),
   });
 
@@ -242,6 +273,39 @@ describe("WorkbenchContainerPushService.push", () => {
     expect(result).toEqual({ status: "skipped", reason: "WORKBENCH_API_URL or WORKBENCH_API_KEY is not set" });
     expect(listContainersMock).not.toHaveBeenCalled();
     expect(workbenchRequestMock).not.toHaveBeenCalled();
+  });
+
+  it("sends a port date as a stop at the LA / Long Beach route location, and looks it up once", async () => {
+    listContainersMock.mockResolvedValue([
+      row({ container_number: "1-CA", eta_lax_lgb_date: "2026-11-25" }),
+      row({ container_number: "2-CA", eta_lax_lgb_date: "2026-11-26" }),
+    ]);
+    workbenchAnswers();
+
+    await WorkbenchContainerPushService.push();
+
+    const lookups = workbenchRequestMock.mock.calls.filter(([, , path]) => path === "/api/v1/route-locations");
+    expect(lookups).toHaveLength(1);
+    const [[, , , options]] = importCalls();
+    expect(options.body.containers.map((c: { route: unknown }) => c.route)).toEqual([
+      {
+        stops: [{ routeLocationId: PORT_ID, estimatedArrival: "2026-11-25", estimatedDeparture: null }],
+        warehouseStop: { estimatedArrival: "2026-12-01" },
+      },
+      {
+        stops: [{ routeLocationId: PORT_ID, estimatedArrival: "2026-11-26", estimatedDeparture: null }],
+        warehouseStop: { estimatedArrival: "2026-12-01" },
+      },
+    ]);
+  });
+
+  it("does not look up the port when no container has a port date", async () => {
+    listContainersMock.mockResolvedValue([row()]);
+    workbenchAnswers();
+
+    await WorkbenchContainerPushService.push();
+
+    expect(workbenchRequestMock.mock.calls.some(([, , path]) => path === "/api/v1/route-locations")).toBe(false);
   });
 
   it("reads only the sendable statuses and imports them, forwarding the job's correlation id", async () => {
@@ -415,8 +479,8 @@ describe("WorkbenchContainerPushService.push", () => {
       if (method === "GET") {
         return {
           data: [
-            { id: "old", name: "FULLERTON", status: "INACTIVE" },
-            { id: FULLERTON_ID, name: "Fullerton", status: "ACTIVE" },
+            { id: "old", name: "FULLERTON", status: "INACTIVE", timeZone: null },
+            { id: FULLERTON_ID, name: "Fullerton", status: "ACTIVE", timeZone: "America/Los_Angeles" },
           ],
           meta: { pagination: { page: 1, pageSize: 100, total: 2 } },
         };
