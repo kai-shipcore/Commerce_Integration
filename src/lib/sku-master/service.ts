@@ -7,7 +7,7 @@ import {
   type FloorMatSetWrite,
 } from "@/lib/sku-master/repository";
 import { FloorMatSetRepository } from "@/lib/sku-master/floor-mat-set-repository";
-import { normalizeMasterSku } from "@/lib/planning/master-sku";
+import { isPartMasterSku, normalizeMasterSku, parseSalesTypeCell } from "@/lib/planning/master-sku";
 import {
   FLOOR_MAT_TYPES,
   OVERRIDE_SALES_STATUSES,
@@ -84,6 +84,32 @@ export function parseFixedSizeCell(value: unknown): boolean | null | undefined {
   if (["o", "\u25cb", "\u3147", "y", "yes", "true", "1"].includes(text)) return true;
   if (["x", "n", "no", "false", "0"].includes(text)) return false;
   return undefined;
+}
+
+/**
+ * An Original/Custom import cell. Part is read from the SKU code and never
+ * stored, so the column cannot make a SKU a part or stop it being one: Part on
+ * a part SKU is accepted and changes nothing (an exported file carries it),
+ * every other mismatch is an error rather than a cell that silently does nothing.
+ */
+function parseOriginalOrCustomCell(masterSku: string, value: unknown): "Original" | "Custom" | undefined {
+  const label = masterSku || "SKU row";
+  const parsed = parseSalesTypeCell(value);
+  if (parsed === undefined) {
+    throw new ValidationError(`Invalid Original/Custom for ${label}: ${String(value)} (use Original or Custom)`);
+  }
+  if (parsed === null) return undefined;
+  const isPart = isPartMasterSku(masterSku);
+  if (parsed === "Part") {
+    if (!masterSku || isPart) return undefined;
+    throw new ValidationError(
+      `${label} cannot be set to Part: a part is a SKU with PART in its code. Use Original or Custom.`
+    );
+  }
+  if (isPart) {
+    throw new ValidationError(`${label} is a Part (PART in its SKU code) and cannot be set to ${parsed}`);
+  }
+  return parsed;
 }
 
 /** Reads one import cell that may be a string, an array, or absent. */
@@ -400,12 +426,13 @@ export const SkuMasterService = {
         throw new ValidationError(`Invalid Fixed Size for ${masterSku || "SKU row"}: ${String(row?.fixedSize)} (use O or X)`);
       }
       const fixedSize = parsedFixedSize ?? undefined;
+      const originalOrCustom = parseOriginalOrCustomCell(masterSku, row?.originalOrCustom);
       const setFields = parseSetImportFields(masterSku, row);
       const hasSetFields = hasFloorMatSetImportFields(setFields);
 
       if (
         !masterSku ||
-        (cbmPerUnit == null && moq == null && orderMultiple == null && status == null && salesStatus == null && floorMatType == null && fixedSize == null && !hasSetFields)
+        (cbmPerUnit == null && moq == null && orderMultiple == null && status == null && salesStatus == null && floorMatType == null && fixedSize == null && originalOrCustom == null && !hasSetFields)
       ) {
         continue;
       }
@@ -413,7 +440,7 @@ export const SkuMasterService = {
         throw new ValidationError(`${masterSku} is not a floor mat SKU; set links and Pre-Order flags apply to CA-FM- SKUs only`);
       }
 
-      rowsBySku.set(masterSku, { masterSku, cbmPerUnit, moq, orderMultiple, status, salesStatus, floorMatType, fixedSize, ...setFields });
+      rowsBySku.set(masterSku, { masterSku, cbmPerUnit, moq, orderMultiple, status, salesStatus, floorMatType, fixedSize, originalOrCustom, ...setFields });
     }
 
     return [...rowsBySku.values()];
@@ -458,7 +485,7 @@ export const SkuMasterService = {
   async previewExcelImport(rawRows: unknown[]) {
     const rows = this.parseExcelRows(rawRows);
     if (rows.length === 0) {
-      throw new ValidationError("No valid Master SKU / CBM / MOQ / Order Multiple / Status / Floor Mat Type / Fixed Size rows found");
+      throw new ValidationError("No valid Master SKU / CBM / MOQ / Order Multiple / Status / Original/Custom / Floor Mat Type / Fixed Size rows found");
     }
 
     const [existingBySku, { resolved: setsBySku, warnings: floorMatSetWarnings }] = await Promise.all([
@@ -486,6 +513,10 @@ export const SkuMasterService = {
         salesStatus: existing ? row.salesStatus ?? existing.salesStatus : row.salesStatus ?? null,
         floorMatType: existing ? row.floorMatType ?? existing.floorMatType : row.floorMatType ?? null,
         fixedSize: existing ? row.fixedSize ?? existing.fixedSize : row.fixedSize ?? false,
+        // A new SKU has no order data yet, so it reads Original unless the file says Custom.
+        originalOrCustom: existing
+          ? row.originalOrCustom ?? existing.originalOrCustom
+          : isPartMasterSku(row.masterSku) ? "Part" : row.originalOrCustom ?? "Original",
         floorMatSet: set ? describeFloorMatSet(set.next) : null,
       };
       const current = existing ? { ...existing, floorMatSet: set ? describeFloorMatSet(set.current) : null } : null;
@@ -498,9 +529,10 @@ export const SkuMasterService = {
             existing.salesStatus !== next.salesStatus ? "salesStatus" : null,
             existing.floorMatType !== next.floorMatType ? "floorMatType" : null,
             existing.fixedSize !== next.fixedSize ? "fixedSize" : null,
+            existing.originalOrCustom !== next.originalOrCustom ? "originalOrCustom" : null,
             set?.changed ? "floorMatSet" : null,
           ].filter((field): field is string => field !== null)
-        : ["cbmPerUnit", "moq", "orderMultiple", "status", "salesStatus", "floorMatType", ...(next.fixedSize ? ["fixedSize"] : []), ...(set ? ["floorMatSet"] : [])];
+        : ["cbmPerUnit", "moq", "orderMultiple", "status", "salesStatus", "floorMatType", ...(next.fixedSize ? ["fixedSize"] : []), ...(row.originalOrCustom ? ["originalOrCustom"] : []), ...(set ? ["floorMatSet"] : [])];
       const action: "insert" | "update" | "unchanged" = existing
         ? changedFields.length > 0
           ? "update"
@@ -521,7 +553,7 @@ export const SkuMasterService = {
   async applyExcelImport(rawRows: unknown[]) {
     const rows = this.parseExcelRows(rawRows);
     if (rows.length === 0) {
-      throw new ValidationError("No valid Master SKU / CBM / MOQ / Order Multiple / Status / Floor Mat Type / Fixed Size rows found");
+      throw new ValidationError("No valid Master SKU / CBM / MOQ / Order Multiple / Status / Original/Custom / Floor Mat Type / Fixed Size rows found");
     }
 
     const { resolved: setsBySku } = await this.resolveFloorMatSetImports(rows);

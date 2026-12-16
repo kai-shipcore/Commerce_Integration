@@ -24,6 +24,7 @@ import {
   type FloorMatType,
   type OverrideSalesStatus,
 } from "@/lib/planning/floor-mat-sets";
+import { parseSalesTypeCell } from "@/lib/planning/master-sku";
 import {
   Dialog,
   DialogContent,
@@ -136,22 +137,26 @@ type ExcelSkuImportRow = FloorMatSetImportFields & {
   floorMatType?: FloorMatType;
   /** O ticks Fixed Size, X unticks it; a blank cell leaves it. */
   fixedSize?: boolean;
+  /** Original or Custom; a blank cell leaves it. Part is sent as read and checked against the SKU code by the server. */
+  originalOrCustom?: OriginalOrCustom;
 };
 
 const SKU_IMPORT_TEMPLATE_HEADERS = [
-  "Master SKU", "CBM", "MOQ", "Order Multiple", "Status", "Sales Status", "Floor Mat Type", "Fixed Size",
+  "Master SKU", "CBM", "MOQ", "Order Multiple", "Status", "Sales Status", "Original/Custom", "Floor Mat Type", "Fixed Size",
   "1st Row SKU", "2nd Row SKU", "3rd Row SKU", "1~2 Pre-Order", "3 Pre-Order", "Old Set SKU",
 ] as const;
+// The Floor Mat columns, tinted in the template preview.
+const SKU_IMPORT_FLOOR_MAT_COLUMN_START = SKU_IMPORT_TEMPLATE_HEADERS.indexOf("Floor Mat Type");
 
 const SKU_IMPORT_TEMPLATE_ROWS: ReadonlyArray<ReadonlyArray<string | number>> = [
-  ["CC-EXAMPLE-001", 0.012345, 12, 6, "active", "Discontinued", "", "O", "", "", "", "", "", ""],
-  ["CC-EXAMPLE-002", 0.023456, 10, 5, "inactive", "Hold", "", "", "", "", "", "", "", ""],
+  ["CC-EXAMPLE-001", 0.012345, 12, 6, "active", "Discontinued", "Original", "", "O", "", "", "", "", "", ""],
+  ["CC-EXAMPLE-002", 0.023456, 10, 5, "inactive", "Hold", "Custom", "", "", "", "", "", "", "", ""],
   [
-    "CA-FM-80-EXAMPLE", 0.0957, 5, 5, "active", "", "1+2 Set", "",
+    "CA-FM-80-EXAMPLE", 0.0957, 5, 5, "active", "", "", "1+2 Set", "",
     "CA-FM-TX-80-S1-EXAMPLE", "CA-FM-TX-80-S2-EXAMPLE",
     "CA-FM-TX-80-S3-EXAMPLE-A|CA-FM-TX-80-S3-EXAMPLE-B", "Yes", "Yes|No", "CA-FM-80-EXAMPLE-C",
   ],
-  ["CA-FM-TX-80-S3-EXAMPLE-A", "", "", "", "", "Hold", "3rd Row", "", "", "", "", "", "Yes", ""],
+  ["CA-FM-TX-80-S3-EXAMPLE-A", "", "", "", "", "Hold", "", "3rd Row", "", "", "", "", "", "Yes", ""],
 ];
 
 type ImportPreviewValue = {
@@ -162,6 +167,7 @@ type ImportPreviewValue = {
   salesStatus: OverrideSalesStatus | null;
   floorMatType: FloorMatType | null;
   fixedSize: boolean;
+  originalOrCustom?: OriginalOrCustom | null;
   // One-line summary of the floor mat set, built by the server.
   floorMatSet: string | null;
 };
@@ -327,6 +333,11 @@ function extractExcelSkuRows(workbook: XLSX.WorkBook): ExcelSkuImportRow[] {
       const salesStatusIndex = normalizedHeaders.findIndex((header) => header === "salesstatus");
       const floorMatTypeIndex = normalizedHeaders.findIndex((header) => header === "floormattype");
       const fixedSizeIndex = normalizedHeaders.findIndex((header) => header === "fixedsize");
+      // "Original/Custom" in the template, original_or_custom in this page's CSV export.
+      // Not the bare "Type" header: that one is the legacy column below.
+      const originalOrCustomIndex = normalizedHeaders.findIndex((header) =>
+        ["originalcustom", "originalorcustom", "originalcustompart", "salestype"].includes(header)
+      );
       // Backward compatibility for files exported before the two attributes
       // were split: Type may contain either a lifecycle status or an FM role.
       const legacyTypeIndex = normalizedHeaders.findIndex((header) => header === "type");
@@ -341,7 +352,7 @@ function extractExcelSkuRows(workbook: XLSX.WorkBook): ExcelSkuImportRow[] {
       };
       const hasFloorMatColumns = Object.values(floorMatIndex).some((index) => index >= 0);
 
-      if (cbmIndex < 0 && moqIndex < 0 && orderMultipleIndex < 0 && statusIndex < 0 && salesStatusIndex < 0 && floorMatTypeIndex < 0 && fixedSizeIndex < 0 && legacyTypeIndex < 0 && !hasFloorMatColumns) continue;
+      if (cbmIndex < 0 && moqIndex < 0 && orderMultipleIndex < 0 && statusIndex < 0 && salesStatusIndex < 0 && floorMatTypeIndex < 0 && fixedSizeIndex < 0 && originalOrCustomIndex < 0 && legacyTypeIndex < 0 && !hasFloorMatColumns) continue;
 
       for (let dataRowIndex = rowIndex + 1; dataRowIndex < matrix.length; dataRowIndex += 1) {
         const dataRow = matrix[dataRowIndex];
@@ -373,6 +384,12 @@ function extractExcelSkuRows(workbook: XLSX.WorkBook): ExcelSkuImportRow[] {
         if (fixedSize === null) {
           throw new Error(`Invalid Fixed Size for ${masterSku || `row ${dataRowIndex + 1}`}: ${rawFixedSize} (use O or X)`);
         }
+        const rawOriginalOrCustom = originalOrCustomIndex >= 0 ? String(dataRow[originalOrCustomIndex] ?? "").trim() : "";
+        const parsedOriginalOrCustom = parseSalesTypeCell(rawOriginalOrCustom);
+        if (parsedOriginalOrCustom === undefined) {
+          throw new Error(`Invalid Original/Custom for ${masterSku || `row ${dataRowIndex + 1}`}: ${rawOriginalOrCustom} (use Original or Custom)`);
+        }
+        const originalOrCustom = parsedOriginalOrCustom ?? undefined;
 
         if (rawStatus && !status) {
           throw new Error(`Invalid Status for ${masterSku || `row ${dataRowIndex + 1}`}: ${rawStatus}`);
@@ -400,7 +417,7 @@ function extractExcelSkuRows(workbook: XLSX.WorkBook): ExcelSkuImportRow[] {
             })
           : {};
         if (
-          cbmPerUnit == null && moq == null && orderMultiple == null && status == null && salesStatus == null && floorMatType == null && fixedSize === undefined &&
+          cbmPerUnit == null && moq == null && orderMultiple == null && status == null && salesStatus == null && floorMatType == null && fixedSize === undefined && originalOrCustom === undefined &&
           Object.keys(floorMatFields).length === 0
         ) continue;
 
@@ -411,7 +428,7 @@ function extractExcelSkuRows(workbook: XLSX.WorkBook): ExcelSkuImportRow[] {
           sheetPriority < existing.sheetPriority ||
           (sheetPriority === existing.sheetPriority && precision > existing.precision)
         ) {
-          rowsBySku.set(masterSku, { masterSku, cbmPerUnit, moq, orderMultiple, status, salesStatus, floorMatType, fixedSize, ...floorMatFields, precision, sheetPriority });
+          rowsBySku.set(masterSku, { masterSku, cbmPerUnit, moq, orderMultiple, status, salesStatus, floorMatType, fixedSize, originalOrCustom, ...floorMatFields, precision, sheetPriority });
         }
       }
 
@@ -738,8 +755,9 @@ export function SkuMasterPage() {
       [...SKU_IMPORT_TEMPLATE_HEADERS],
       ...SKU_IMPORT_TEMPLATE_ROWS.map((row) => [...row]),
     ]);
+    // One width per SKU_IMPORT_TEMPLATE_HEADERS column, in order.
     worksheet["!cols"] = [
-      { wch: 28 }, { wch: 16 }, { wch: 12 }, { wch: 18 }, { wch: 12 }, { wch: 18 },
+      { wch: 28 }, { wch: 12 }, { wch: 10 }, { wch: 16 }, { wch: 12 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 12 },
       { wch: 28 }, { wch: 28 }, { wch: 52 }, { wch: 14 }, { wch: 14 }, { wch: 28 },
     ];
 
@@ -782,6 +800,7 @@ export function SkuMasterPage() {
         "category_code",
         "status",
         "sales_status",
+        "original_or_custom",
         "floor_mat_type",
         "fixed_size",
         "cbm_per_unit",
@@ -808,6 +827,7 @@ export function SkuMasterPage() {
             sku.categoryCode,
             sku.status,
             sku.salesStatus ?? "",
+            sku.originalOrCustom,
             sku.floorMatType ?? "",
             sku.fixedSize ? "O" : "",
             sku.cbmPerUnit,
@@ -1095,8 +1115,8 @@ export function SkuMasterPage() {
                 <DialogTitle>{pick("SKU Master 엑셀 가져오기", "SKU Master Excel Import")}</DialogTitle>
                 <DialogDescription>
                   {pick(
-                    "일반 SKU 기준값과 판매 상태, Floor Mat 유형·세트 연결 정보를 같은 템플릿에서 가져올 수 있습니다. 아래 형식과 예시를 확인해 주세요.",
-                    "Import regular SKU reference values, Sales Status, Floor Mat Type, and set links from the same template. Review the format and examples below."
+                    "일반 SKU 기준값과 판매 상태, Original/Custom, Floor Mat 유형·세트 연결 정보를 같은 템플릿에서 가져올 수 있습니다. 아래 형식과 예시를 확인해 주세요.",
+                    "Import regular SKU reference values, Sales Status, Original/Custom, Floor Mat Type, and set links from the same template. Review the format and examples below."
                   )}
                 </DialogDescription>
               </div>
@@ -1122,13 +1142,13 @@ export function SkuMasterPage() {
                 </div>
               </div>
               <div className="overflow-x-auto rounded-lg border border-[#d8d6ce]">
-                <table className="w-full min-w-[2020px] border-collapse text-left text-sm">
+                <table className="w-full min-w-[2160px] border-collapse text-left text-sm">
                   <thead className="bg-[#292724] text-white">
                     <tr>
                       {SKU_IMPORT_TEMPLATE_HEADERS.map((header, index) => (
                         <th
                           key={header}
-                          className={`whitespace-nowrap border-r border-white/15 px-4 py-2.5 font-semibold last:border-r-0 ${index >= 6 ? "bg-emerald-900" : ""}`}
+                          className={`whitespace-nowrap border-r border-white/15 px-4 py-2.5 font-semibold last:border-r-0 ${index >= SKU_IMPORT_FLOOR_MAT_COLUMN_START ? "bg-emerald-900" : ""}`}
                         >
                           {header}
                         </th>
@@ -1141,7 +1161,7 @@ export function SkuMasterPage() {
                         {SKU_IMPORT_TEMPLATE_HEADERS.map((header, columnIndex) => (
                           <td
                             key={header}
-                            className={`whitespace-nowrap border-r border-[#e2dfd8] px-4 py-2.5 last:border-r-0 ${columnIndex >= 6 ? "bg-emerald-50/40" : ""}`}
+                            className={`whitespace-nowrap border-r border-[#e2dfd8] px-4 py-2.5 last:border-r-0 ${columnIndex >= SKU_IMPORT_FLOOR_MAT_COLUMN_START ? "bg-emerald-50/40" : ""}`}
                           >
                             {row[columnIndex] === "" ? <span className="text-slate-300">—</span> : row[columnIndex]}
                           </td>
@@ -1159,6 +1179,10 @@ export function SkuMasterPage() {
                 <li>{pick("Master SKU는 필수이며, 나머지는 입력된 컬럼만 업데이트됩니다.", "Master SKU is required; only populated value columns are updated.")}</li>
                 <li>{pick("CBM은 0보다 큰 숫자, MOQ와 주문 배수는 1 이상의 정수로 입력해 주세요.", "CBM must be greater than zero; MOQ and Order Multiple must be integers of at least 1.")}</li>
                 <li>{pick("Status는 active 또는 inactive를 사용합니다. Sales Status는 Hold, Discontinued, TBD를 입력합니다.", "Status accepts active or inactive. Sales Status accepts Hold, Discontinued, or TBD.")}</li>
+                <li>{pick(
+                  "Original/Custom은 Original 또는 Custom을 입력합니다. Part는 SKU 코드(PART 포함)로 자동 인식되므로 여기서 지정하거나 해제할 수 없습니다.",
+                  "Original/Custom accepts Original or Custom. Part is read from the SKU code (a SKU with PART in it), so it cannot be set or removed here."
+                )}</li>
                 <li>{pick(
                   "Floor Mat Type은 1+2 Set, 1+2+3 Set, 1st Row, 2nd Row, 3rd Row입니다. 세트 SKU 행에는 오른쪽 6개 컬럼으로 부품 SKU와 Pre-Order 여부를 연결합니다.",
                   "Floor Mat types are 1+2 Set, 1+2+3 Set, 1st Row, 2nd Row, and 3rd Row. On a set SKU row, use the six columns on the right to link component SKUs and Pre-Order availability."
@@ -1263,7 +1287,7 @@ export function SkuMasterPage() {
               ) : null}
 
               <div className="max-h-[55vh] overflow-auto">
-                <table className="w-full min-w-[1120px] border-collapse text-left text-xs">
+                <table className="w-full min-w-[1240px] border-collapse text-left text-xs">
                   <thead className="sticky top-0 z-10 bg-[#292724] text-white">
                     <tr>
                       <th className="px-4 py-3 font-semibold">{pick("작업", "Action")}</th>
@@ -1273,6 +1297,7 @@ export function SkuMasterPage() {
                       <th className="px-4 py-3 font-semibold">Order Multiple</th>
                       <th className="px-4 py-3 font-semibold">Status</th>
                       <th className="px-4 py-3 font-semibold">Sales Status</th>
+                      <th className="px-4 py-3 font-semibold">Original/Custom</th>
                       <th className="px-4 py-3 font-semibold">Floor Mat Type</th>
                       <th className="px-4 py-3 font-semibold">Fixed Size</th>
                       <th className="px-4 py-3 font-semibold">{pick("세트 연결", "Set Links")}</th>
@@ -1322,6 +1347,11 @@ export function SkuMasterPage() {
                           current={row.current?.salesStatus ?? null}
                           next={row.next.salesStatus}
                           changed={row.changedFields.includes("salesStatus")}
+                        />
+                        <ImportValueChange
+                          current={row.current?.originalOrCustom ?? null}
+                          next={row.next.originalOrCustom ?? null}
+                          changed={row.changedFields.includes("originalOrCustom")}
                         />
                         <ImportValueChange
                           current={row.current?.floorMatType ?? null}

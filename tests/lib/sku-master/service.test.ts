@@ -269,6 +269,61 @@ describe("SkuMasterService excel import", () => {
     ).rejects.toThrow("Invalid Fixed Size");
   });
 
+  it("reads the Original/Custom column and shows a change only where it differs", async () => {
+    const base = { cbmPerUnit: 0.1, moq: 5, orderMultiple: 5, status: "active", salesStatus: null, floorMatType: null, fixedSize: false };
+    repositoryMock.findExistingValuesBySkus.mockResolvedValue(
+      new Map([
+        ["CA-SC-1", { ...base, originalOrCustom: "Original" }],
+        ["CA-SC-2", { ...base, originalOrCustom: "Custom" }],
+        ["CA-SC-3", { ...base, originalOrCustom: "Custom" }],
+        ["CA-SC-PART-ARM5-BR", { ...base, originalOrCustom: "Part" }],
+      ])
+    );
+
+    const result = await SkuMasterService.previewExcelImport([
+      { masterSku: "CA-SC-1", originalOrCustom: "custom" },
+      { masterSku: "CA-SC-2", originalOrCustom: "Custom" },
+      { masterSku: "CA-SC-3", originalOrCustom: "", moq: 5 },
+      { masterSku: "CA-SC-PART-ARM5-BR", originalOrCustom: "Part", moq: 6 },
+      { masterSku: "CA-SC-NEW", originalOrCustom: "Custom" },
+    ]);
+
+    expect(result.rows.map((row) => [row.masterSku, row.action, row.next.originalOrCustom, row.changedFields.includes("originalOrCustom")])).toEqual([
+      ["CA-SC-1", "update", "Custom", true],
+      ["CA-SC-2", "unchanged", "Custom", false],
+      ["CA-SC-3", "unchanged", "Custom", false],
+      ["CA-SC-PART-ARM5-BR", "update", "Part", false],
+      ["CA-SC-NEW", "insert", "Custom", true],
+    ]);
+  });
+
+  it("rejects an Original/Custom cell that cannot apply to the SKU", async () => {
+    await expect(
+      SkuMasterService.previewExcelImport([{ masterSku: "CA-SC-1", originalOrCustom: "Hold" }])
+    ).rejects.toThrow("Invalid Original/Custom");
+    await expect(
+      SkuMasterService.previewExcelImport([{ masterSku: "CA-SC-1", originalOrCustom: "Part" }])
+    ).rejects.toThrow("cannot be set to Part");
+    await expect(
+      SkuMasterService.previewExcelImport([{ masterSku: "CA-SC-PART-ARM5-BR", originalOrCustom: "Original" }])
+    ).rejects.toThrow("is a Part");
+  });
+
+  it("passes Original/Custom to the repository and drops Part", async () => {
+    repositoryMock.applyExcelImport.mockResolvedValue({ updated: 2, inserted: 0 });
+
+    await SkuMasterService.applyExcelImport([
+      { masterSku: "CA-SC-1", originalOrCustom: "CUSTOM" },
+      { masterSku: "CA-SC-PART-ARM5-BR", originalOrCustom: "Part", moq: 6 },
+    ]);
+
+    const rows = repositoryMock.applyExcelImport.mock.calls.at(-1)?.[0];
+    expect(rows).toEqual([
+      expect.objectContaining({ masterSku: "CA-SC-1", originalOrCustom: "Custom" }),
+      expect.objectContaining({ masterSku: "CA-SC-PART-ARM5-BR", originalOrCustom: undefined, moq: 6 }),
+    ]);
+  });
+
   it("normalizes and previews imported Status and Type values", async () => {
     repositoryMock.findExistingValuesBySkus.mockResolvedValue(
       new Map([["CA-FM-99", {

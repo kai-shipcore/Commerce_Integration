@@ -261,7 +261,7 @@ describe("SkuMasterRepository.applyExcelImport", () => {
     });
 
     const result = await SkuMasterRepository.applyExcelImport([
-      { masterSku: "SKU-1", moq: 5, status: "inactive", salesStatus: "Discontinued" },
+      { masterSku: "SKU-1", moq: 5, status: "inactive", salesStatus: "Discontinued", originalOrCustom: "Custom" },
     ]);
 
     expect(result).toEqual({ updated: 1, inserted: 2 });
@@ -277,6 +277,10 @@ describe("SkuMasterRepository.applyExcelImport", () => {
       typeof sql === "string" && sql.includes("UPDATE shipcore.fc_products"));
     expect(productUpdate?.[0]).toContain("status = COALESCE(stg.imported_status");
     expect(productUpdate?.[0]).toContain("sales_status = COALESCE(stg.imported_sales_status");
+    // Original/Custom: staged, and stored only where it differs from what the SKU reads as now.
+    expect(stagingInsert?.[1]?.[16]).toEqual(["Custom"]);
+    expect(productUpdate?.[0]).toContain("stg.imported_sales_type IS DISTINCT FROM (CASE WHEN BTRIM(product.master_sku)");
+    expect(productUpdate?.[0]).toContain("ELSE product.sales_type_override");
   });
 
   it("runs the CBM precision migration when scale is insufficient", async () => {

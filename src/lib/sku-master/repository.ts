@@ -54,6 +54,9 @@ export interface ExcelSkuRow extends FloorMatSetImportFields {
   floorMatType?: FloorMatType;
   /** Fixed Size column: O ticks it, X unticks it, a blank cell leaves it. */
   fixedSize?: boolean;
+  /** Original/Custom column. Stored as the override, and only when it differs
+   *  from what the SKU reads as now. A part SKU never carries one. */
+  originalOrCustom?: "Original" | "Custom";
 }
 
 /** A floor mat set the Excel import resolved to its full next state. */
@@ -70,6 +73,8 @@ export interface ExistingProductValues {
   salesStatus: OverrideSalesStatus | null;
   floorMatType: FloorMatType | null;
   fixedSize: boolean;
+  /** What the Original/Custom column shows: the override, else order data, else Original; Part by SKU code. */
+  originalOrCustom?: "Original" | "Custom" | "Part";
 }
 
 export interface UpdateProductFields {
@@ -146,7 +151,9 @@ const overrideStatusSql = `(CASE WHEN p.sales_status IN (${OVERRIDE_STATUS_SQL_L
 // one (see partMasterSkuSql — the classification is derived from the SKU
 // itself, since nothing has written fc_products.sales_status = 'Part' since
 // fc_replacement_parts was dropped).
-const originalOrCustomSql = `CASE WHEN ${partMasterSkuSql("p.master_sku")} THEN 'Part' ELSE COALESCE(p.sales_type_override, (SELECT sales_status FROM shipcore.fc_stats WHERE master_sku = p.master_sku LIMIT 1), (SELECT sales_status FROM shipcore.fc_stats_custom WHERE master_sku = p.master_sku LIMIT 1), 'Original') END`;
+const originalOrCustomSqlFor = (alias: string) =>
+  `CASE WHEN ${partMasterSkuSql(`${alias}.master_sku`)} THEN 'Part' ELSE COALESCE(${alias}.sales_type_override, (SELECT sales_status FROM shipcore.fc_stats WHERE master_sku = ${alias}.master_sku LIMIT 1), (SELECT sales_status FROM shipcore.fc_stats_custom WHERE master_sku = ${alias}.master_sku LIMIT 1), 'Original') END`;
+const originalOrCustomSql = originalOrCustomSqlFor("p");
 
 const PRODUCT_CATEGORY_MAP: Record<string, string> = { cc: "CC", fm: "FM", sc: "SC", ac: "AC", swc: "SWC" };
 
@@ -583,13 +590,15 @@ export const SkuMasterRepository = {
       sales_status: OverrideSalesStatus | null;
       floor_mat_type: FloorMatType | null;
       fixed_size: boolean;
+      original_or_custom: "Original" | "Custom" | "Part" | null;
     }>(
-      `SELECT master_sku, cbm_per_unit::text, moq, order_multiple, fixed_size,
-              status::text AS status,
-              CASE WHEN sales_status IN (${OVERRIDE_STATUS_SQL_LIST}) THEN sales_status ELSE NULL END AS sales_status,
-              CASE WHEN floor_mat_type IN (${FLOOR_MAT_TYPE_SQL_LIST}) THEN floor_mat_type ELSE NULL END AS floor_mat_type
-       FROM shipcore.fc_products
-       WHERE master_sku = ANY($1::text[])`,
+      `SELECT p.master_sku, p.cbm_per_unit::text, p.moq, p.order_multiple, p.fixed_size,
+              p.status::text AS status,
+              CASE WHEN p.sales_status IN (${OVERRIDE_STATUS_SQL_LIST}) THEN p.sales_status ELSE NULL END AS sales_status,
+              CASE WHEN p.floor_mat_type IN (${FLOOR_MAT_TYPE_SQL_LIST}) THEN p.floor_mat_type ELSE NULL END AS floor_mat_type,
+              ${originalOrCustomSql} AS original_or_custom
+       FROM shipcore.fc_products p
+       WHERE p.master_sku = ANY($1::text[])`,
       [masterSkus]
     );
     return new Map(
@@ -603,6 +612,7 @@ export const SkuMasterRepository = {
           salesStatus: row.sales_status,
           floorMatType: row.floor_mat_type,
           fixedSize: row.fixed_size === true,
+          originalOrCustom: row.original_or_custom ?? "Original",
         },
       ])
     );
@@ -635,6 +645,7 @@ export const SkuMasterRepository = {
           imported_sales_status TEXT,
           imported_floor_mat_type TEXT,
           imported_fixed_size BOOLEAN,
+          imported_sales_type TEXT,
           default_moq INT,
           default_order_multiple INT,
           default_cbm_per_unit NUMERIC,
@@ -657,6 +668,7 @@ export const SkuMasterRepository = {
           importedSalesStatus: row.salesStatus ?? null,
           importedFloorMatType: row.floorMatType ?? null,
           importedFixedSize: row.fixedSize ?? null,
+          importedSalesType: row.originalOrCustom ?? null,
         };
       });
 
@@ -665,7 +677,7 @@ export const SkuMasterRepository = {
            (master_sku, product_name, category, category_code,
             imported_moq, imported_order_multiple, imported_cbm_per_unit, imported_status, imported_sales_status, imported_floor_mat_type,
             default_moq, default_order_multiple, default_cbm_per_unit,
-            case_qty, weight_kg, imported_fixed_size)
+            case_qty, weight_kg, imported_fixed_size, imported_sales_type)
          SELECT
            unnest($1::text[]),
            unnest($2::text[]),
@@ -682,7 +694,8 @@ export const SkuMasterRepository = {
            unnest($13::numeric[]),
            unnest($14::int[]),
            unnest($15::numeric[]),
-           unnest($16::boolean[])`,
+           unnest($16::boolean[]),
+           unnest($17::text[])`,
         [
           inferredRows.map((row) => row.masterSku),
           inferredRows.map((row) => row.masterSku),
@@ -700,6 +713,7 @@ export const SkuMasterRepository = {
           inferredRows.map((row) => row.caseQty),
           inferredRows.map((row) => row.weightKg),
           inferredRows.map((row) => row.importedFixedSize),
+          inferredRows.map((row) => row.importedSalesType),
         ]
       );
 
@@ -713,6 +727,16 @@ export const SkuMasterRepository = {
           sales_status = COALESCE(stg.imported_sales_status, product.sales_status),
           floor_mat_type = COALESCE(stg.imported_floor_mat_type, product.floor_mat_type),
           fixed_size = COALESCE(stg.imported_fixed_size, product.fixed_size),
+          -- Written only when the cell differs from what the SKU reads as now.
+          -- A file exported and imported back carries every SKU's current
+          -- value: storing those would pin each one as an override, and a SKU
+          -- read as Original from order data would stop following it.
+          sales_type_override = CASE
+            WHEN stg.imported_sales_type IS NOT NULL
+              AND stg.imported_sales_type IS DISTINCT FROM (${originalOrCustomSqlFor("product")})
+              THEN stg.imported_sales_type
+            ELSE product.sales_type_override
+          END,
           product_name = COALESCE(NULLIF(product.product_name, ''), stg.product_name),
           category = COALESCE(product.category, stg.category),
           category_code = COALESCE(product.category_code, stg.category_code),
@@ -725,6 +749,7 @@ export const SkuMasterRepository = {
         INSERT INTO shipcore.fc_products (
           master_sku, product_name, category, category_code, status,
           moq, order_multiple, cbm_per_unit, case_qty, weight_kg, sales_status, floor_mat_type, fixed_size,
+          sales_type_override,
           created_at, updated_at
         )
         SELECT
@@ -733,6 +758,7 @@ export const SkuMasterRepository = {
           COALESCE(imported_order_multiple, default_order_multiple),
           COALESCE(imported_cbm_per_unit, default_cbm_per_unit),
           case_qty, weight_kg, imported_sales_status, imported_floor_mat_type, COALESCE(imported_fixed_size, FALSE),
+          imported_sales_type,
           NOW(), NOW()
         FROM stg_excel_sku stg
         WHERE NOT EXISTS (

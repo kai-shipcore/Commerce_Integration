@@ -86,6 +86,22 @@ export function partMasterSkuSql(skuExpression: string): string {
   return `BTRIM(${skuExpression}) ~* '${PART_SEGMENT_PATTERN}'`;
 }
 
+/** The SKU Master Original/Custom column. Part is never stored: see above. */
+export type SalesType = "Original" | "Custom" | "Part";
+
+/**
+ * An Original/Custom import cell, any case. Null for a blank (leave it),
+ * undefined for a value that is none of the three.
+ */
+export function parseSalesTypeCell(value: unknown): SalesType | null | undefined {
+  const text = String(value ?? "").trim().toLowerCase();
+  if (text === "") return null;
+  if (text === "original") return "Original";
+  if (text === "custom") return "Custom";
+  if (text === "part" || text === "parts") return "Part";
+  return undefined;
+}
+
 // ─── Final (current-production) master SKU ──────────────────────────────
 //
 // Distinct from normalizeMasterSku above: that one merges rows, this one only
