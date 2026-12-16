@@ -1,18 +1,23 @@
-// Pushes DP's containers to Workbench's inbound-container import
-// (POST /api/v1/inbound-containers/import) as part of the planning Sync job.
+// Sends DP's containers to Workbench's inbound-container import
+// (POST /api/v1/inbound-containers/import).
 //
 // Workbench treats each sent container as the sender's complete current state,
 // matched by containerNumber: unknown numbers are created, known ones replaced
 // (status, destination, route, item list). Repeating an unchanged state
-// changes nothing, so sending everything on every Sync is safe. Containers not
-// sent are left as Workbench stored them — a container deleted in DP stays in
-// Workbench. Received quantities are Workbench's own and never sent.
+// changes nothing. Containers not sent are left as Workbench stored them — a
+// container deleted in DP stays in Workbench. Received quantities are
+// Workbench's own and never sent.
 //
-// One request saves entirely or not at all (422 lists every problem), so a
-// rejected batch is retried container by container to keep one bad container
-// from blocking the rest.
-//
-// This never throws: a Workbench outage must not fail DP's own stats refresh.
+// Two ways in:
+//  - `sendContainer`: one container, as it is being saved. Since 2026-12-16
+//    this is how Workbench gets a container; the planning Sync job no longer
+//    sends them. It throws when Workbench refuses or cannot be reached, so the
+//    caller can leave the change unsaved.
+//  - `push`: every sendable container at once, for a write that does not go
+//    through ContainerPlanningService (the admin sheet import). It never
+//    throws. One request saves entirely or not at all (422 lists every
+//    problem), so a rejected batch is retried container by container to keep
+//    one bad container from blocking the rest.
 
 import {
   WorkbenchApiError,
@@ -21,6 +26,7 @@ import {
   workbenchTarget,
   type WorkbenchConfig,
 } from "@/lib/workbench/client";
+import { ServiceUnavailableError, ValidationError } from "@/lib/errors";
 import {
   WorkbenchContainerPushRepository,
   type PushableContainerRow,
@@ -35,7 +41,8 @@ import {
 export const WORKBENCH_STATUS_BY_DP_STATUS = {
   packing_received: "CARGO_LOADED",
   shipped: "IN_TRANSIT",
-  complete: "DELIVERED",
+  // Workbench renamed DELIVERED to ARRIVED (in production since 2026-12-15).
+  complete: "ARRIVED",
 } as const;
 
 type WorkbenchStatus = (typeof WORKBENCH_STATUS_BY_DP_STATUS)[keyof typeof WORKBENCH_STATUS_BY_DP_STATUS];
@@ -73,6 +80,12 @@ const MAX_PROBLEMS_PER_CONTAINER = 5;
 // Reading Workbench's whole catalogue only happens when a rejection was cut short.
 const CATALOGUE_PAGE_SIZE = 100;
 const MAX_CATALOGUE_PAGES = 300;
+// A person is waiting on a container sent as it is saved.
+const SEND_TIMEOUT_MS = 20_000;
+// Workbench's warehouses and the port location are read once and reused for
+// this long, so a run of cell edits does not read them again for every cell.
+const LOOKUP_TTL_MS = 5 * 60_000;
+const MAX_SKUS_NAMED = 10;
 
 export type WorkbenchImportContainer = {
   containerNumber: string;
@@ -267,12 +280,17 @@ export function chunkContainers(containers: WorkbenchImportContainer[]): Workben
  * Workbench warehouse by name key. A name shared by several warehouses
  * resolves to the single ACTIVE one, or to none when that is still ambiguous.
  */
-async function loadWarehouses(config: WorkbenchConfig, requestId: string | null): Promise<Map<string, WarehouseTarget>> {
+async function loadWarehouses(
+  config: WorkbenchConfig,
+  requestId: string | null,
+  timeoutMs?: number,
+): Promise<Map<string, WarehouseTarget>> {
   const byKey = new Map<string, WorkbenchWarehouse[]>();
   for (let page = 1; ; page += 1) {
     const { data, meta } = await workbenchRequest<WorkbenchWarehouse[]>(config, "GET", "/api/v1/warehouses", {
       query: { page, pageSize: WAREHOUSE_PAGE_SIZE },
       requestId,
+      timeoutMs,
     });
     for (const warehouse of data) {
       const key = warehouseNameKey(warehouse.name);
@@ -293,11 +311,16 @@ async function loadWarehouses(config: WorkbenchConfig, requestId: string | null)
 type WorkbenchRouteLocation = { id: string; name: string };
 
 /** The LA / Long Beach route location's id, registering it when Workbench has none by that name. */
-export async function resolvePortLocationId(config: WorkbenchConfig, requestId: string | null): Promise<string> {
+export async function resolvePortLocationId(
+  config: WorkbenchConfig,
+  requestId: string | null,
+  timeoutMs?: number,
+): Promise<string> {
   const find = async () => {
     const { data } = await workbenchRequest<WorkbenchRouteLocation[]>(config, "GET", "/api/v1/route-locations", {
       query: { search: PORT_LOCATION.name, pageSize: 100 },
       requestId,
+      timeoutMs,
     });
     const key = PORT_LOCATION.name.toLowerCase();
     return data.find((location) => location.name.toLowerCase() === key)?.id ?? null;
@@ -308,6 +331,7 @@ export async function resolvePortLocationId(config: WorkbenchConfig, requestId: 
     const { data } = await workbenchRequest<WorkbenchRouteLocation>(config, "POST", "/api/v1/route-locations", {
       body: PORT_LOCATION,
       requestId,
+      timeoutMs,
     });
     return data.id;
   } catch (error) {
@@ -320,20 +344,31 @@ export async function resolvePortLocationId(config: WorkbenchConfig, requestId: 
   }
 }
 
-function importChunk(config: WorkbenchConfig, containers: WorkbenchImportContainer[], requestId: string | null) {
+function importChunk(
+  config: WorkbenchConfig,
+  containers: WorkbenchImportContainer[],
+  requestId: string | null,
+  timeoutMs?: number,
+) {
   return workbenchRequest<ImportResponse>(config, "POST", "/api/v1/inbound-containers/import", {
     body: { containers },
     requestId,
+    timeoutMs,
   });
 }
 
 /** One retry on 409: a concurrent import created the same number first, and resending is the documented fix. */
-async function importWithRetry(config: WorkbenchConfig, containers: WorkbenchImportContainer[], requestId: string | null) {
+async function importWithRetry(
+  config: WorkbenchConfig,
+  containers: WorkbenchImportContainer[],
+  requestId: string | null,
+  timeoutMs?: number,
+) {
   try {
-    return await importChunk(config, containers, requestId);
+    return await importChunk(config, containers, requestId, timeoutMs);
   } catch (error) {
     if (error instanceof WorkbenchApiError && error.status === 409) {
-      return importChunk(config, containers, requestId);
+      return importChunk(config, containers, requestId, timeoutMs);
     }
     throw error;
   }
@@ -436,7 +471,104 @@ function createFailureLog() {
   };
 }
 
+type Lookups = { warehouses: Map<string, WarehouseTarget>; readAt: number };
+const lookupsByTarget = new Map<string, Lookups>();
+const portLocationIdByTarget = new Map<string, string>();
+
+async function cachedWarehouses(config: WorkbenchConfig, requestId: string | null, fresh: boolean) {
+  const cached = lookupsByTarget.get(config.baseUrl);
+  if (!fresh && cached && Date.now() - cached.readAt < LOOKUP_TTL_MS) return cached.warehouses;
+  const warehouses = await loadWarehouses(config, requestId, SEND_TIMEOUT_MS);
+  lookupsByTarget.set(config.baseUrl, { warehouses, readAt: Date.now() });
+  return warehouses;
+}
+
+/** The port location's id does not change once registered, so it is kept for the life of the process. */
+async function cachedPortLocationId(config: WorkbenchConfig, requestId: string | null) {
+  const cached = portLocationIdByTarget.get(config.baseUrl);
+  if (cached) return cached;
+  const id = await resolvePortLocationId(config, requestId, SEND_TIMEOUT_MS);
+  portLocationIdByTarget.set(config.baseUrl, id);
+  return id;
+}
+
+/** For tests: forget what was read from Workbench. */
+export function clearWorkbenchLookupCache(): void {
+  lookupsByTarget.clear();
+  portLocationIdByTarget.clear();
+}
+
+/** Why Workbench refused one container, in words a planner can act on. */
+export function describeRejection(containerNumber: string, error: WorkbenchApiError): string {
+  const parsed = error.apiMessage ? parseImportRejection(error.apiMessage) : null;
+  if (!parsed) return `Workbench did not accept container ${containerNumber}: ${errorText(error)}`;
+  const unknownSkus = parsed.problems.map((problem) => problem.unknownSku).filter((sku): sku is string => Boolean(sku));
+  const others = parsed.problems.filter((problem) => !problem.unknownSku).map((problem) => problem.text);
+  const parts: string[] = [];
+  if (unknownSkus.length > 0) {
+    const named = unknownSkus.slice(0, MAX_SKUS_NAMED).join(", ");
+    // Workbench lists at most 50 problems, so past that the count is of all problems.
+    const more = parsed.truncated
+      ? ` and more (${parsed.total} problems in all)`
+      : unknownSkus.length > MAX_SKUS_NAMED ? ` and ${unknownSkus.length - MAX_SKUS_NAMED} more` : "";
+    parts.push(`Workbench has no master product for ${named}${more}`);
+  }
+  parts.push(...others.slice(0, MAX_PROBLEMS_PER_CONTAINER));
+  return `Workbench did not accept container ${containerNumber}: ${parts.join("; ")}. Nothing was saved.`;
+}
+
+/** `sent`: Workbench has the container as given. `not_sent`: it cannot be sent as it is, and why. */
+export type WorkbenchContainerSendResult =
+  | { status: "sent"; result: string }
+  | { status: "not_sent"; reason: string };
+
 export const WorkbenchContainerPushService = {
+  /** false when `WORKBENCH_API_URL` or `WORKBENCH_API_KEY` is unset: nothing is sent anywhere. */
+  isConfigured(): boolean {
+    return workbenchConfig() !== null;
+  },
+
+  /** Whether a container in this DP status is one Workbench stores. Drafts are not. */
+  isSentStatus(dbStatus: string): boolean {
+    return dbStatus in WORKBENCH_STATUS_BY_DP_STATUS;
+  },
+
+  /**
+   * Sends one container as `row` describes it, which may be a state DP has not
+   * saved yet. Throws `ValidationError` when Workbench refuses it (a SKU it
+   * has no master product for, say) and `ServiceUnavailableError` when
+   * Workbench cannot be reached or does not accept the key.
+   */
+  async sendContainer(
+    row: PushableContainerRow,
+    options: { requestId?: string | null } = {},
+  ): Promise<WorkbenchContainerSendResult> {
+    const config = workbenchConfig();
+    if (!config) return { status: "not_sent", reason: "Workbench is not configured" };
+    const requestId = options.requestId ?? null;
+
+    try {
+      const portLocationId = row.eta_lax_lgb_date ? await cachedPortLocationId(config, requestId) : null;
+      let prepared = prepareContainer(row, await cachedWarehouses(config, requestId, false), portLocationId);
+      // The warehouse may have been added, or given its time zone, since the list was read.
+      if (prepared.kind === "skip" && /^warehouse /.test(prepared.reason)) {
+        prepared = prepareContainer(row, await cachedWarehouses(config, requestId, true), portLocationId);
+      }
+      if (prepared.kind === "skip") return { status: "not_sent", reason: prepared.reason };
+      const container = prepared.container;
+
+      const { data } = await importWithRetry(config, [container], requestId, SEND_TIMEOUT_MS);
+      return { status: "sent", result: data.containers[0]?.result ?? "sent" };
+    } catch (error) {
+      if (error instanceof WorkbenchApiError && error.status === 422) {
+        throw new ValidationError(describeRejection(row.container_number, error));
+      }
+      throw new ServiceUnavailableError(
+        `Container ${row.container_number} could not be saved to Workbench, so nothing was saved: ${errorText(error)}`,
+      );
+    }
+  },
+
   async push(options: { requestId?: string | null } = {}): Promise<WorkbenchContainerPushResult> {
     const config = workbenchConfig();
     if (!config) return { status: "skipped", reason: "WORKBENCH_API_URL or WORKBENCH_API_KEY is not set" };

@@ -13,8 +13,10 @@ vi.mock("@/lib/workbench/client", async () => {
 });
 
 const { WorkbenchApiError } = await import("@/lib/workbench/client");
+const { ServiceUnavailableError, ValidationError } = await import("@/lib/errors");
 const {
   WorkbenchContainerPushService,
+  clearWorkbenchLookupCache,
   chunkContainers,
   parseImportRejection,
   prepareContainer,
@@ -158,7 +160,7 @@ describe("prepareContainer", () => {
 
   it.each([
     ["shipped", "IN_TRANSIT"],
-    ["complete", "DELIVERED"],
+    ["complete", "ARRIVED"],
   ])("maps %s to %s", (dpStatus, workbenchStatus) => {
     const prepared = prepareContainer(row({ status: dpStatus }), ids, null);
     expect(prepared.kind === "ready" && prepared.container.status).toBe(workbenchStatus);
@@ -491,5 +493,85 @@ describe("WorkbenchContainerPushService.push", () => {
     await WorkbenchContainerPushService.push();
 
     expect(importCalls()[0][3].body.containers[0].warehouseId).toBe(FULLERTON_ID);
+  });
+});
+
+describe("WorkbenchContainerPushService.sendContainer", () => {
+  beforeEach(() => {
+    clearWorkbenchLookupCache();
+    workbenchConfigMock.mockReturnValue(config);
+  });
+
+  it("imports the one container as given and reports what Workbench did with it", async () => {
+    workbenchAnswers();
+
+    const result = await WorkbenchContainerPushService.sendContainer(row({ status: "complete" }), { requestId: "req-1" });
+
+    expect(result).toEqual({ status: "sent", result: "CREATED" });
+    const imports = workbenchRequestMock.mock.calls.filter(([, method, path]) => method === "POST" && path === "/api/v1/inbound-containers/import");
+    expect(imports).toHaveLength(1);
+    expect(imports[0][3].body.containers).toEqual([
+      expect.objectContaining({ containerNumber: "137-CA", status: "ARRIVED", warehouseId: FULLERTON_ID }),
+    ]);
+    expect(imports[0][3].requestId).toBe("req-1");
+  });
+
+  it("reads Workbench's warehouses once for a run of sends", async () => {
+    workbenchAnswers();
+
+    await WorkbenchContainerPushService.sendContainer(row());
+    await WorkbenchContainerPushService.sendContainer(row({ container_number: "138-CA" }));
+
+    const warehouseReads = workbenchRequestMock.mock.calls.filter(([, , path]) => path === "/api/v1/warehouses");
+    expect(warehouseReads).toHaveLength(1);
+  });
+
+  it("does not send a container with no destination, and says why", async () => {
+    workbenchAnswers();
+
+    const result = await WorkbenchContainerPushService.sendContainer(row({ dest_warehouse: null }));
+
+    expect(result).toEqual({ status: "not_sent", reason: "no destination warehouse" });
+    expect(workbenchRequestMock.mock.calls.some(([, method]) => method === "POST")).toBe(false);
+  });
+
+  it("reads the warehouses again before giving up on one it did not find", async () => {
+    workbenchAnswers();
+
+    const result = await WorkbenchContainerPushService.sendContainer(row({ dest_warehouse: "NOWHERE", dest_warehouse_name: null }));
+
+    expect(result).toEqual({ status: "not_sent", reason: "warehouse NOWHERE not found in Workbench" });
+    expect(workbenchRequestMock.mock.calls.filter(([, , path]) => path === "/api/v1/warehouses")).toHaveLength(2);
+  });
+
+  it("throws a ValidationError naming the SKUs Workbench lacks", async () => {
+    workbenchAnswers(() => new WorkbenchApiError(
+      "rejected",
+      422,
+      null,
+      "Import rejected (2 problems): container 137-CA: unknown SKU CA-SC-10-F-10-BK-1TO; container 137-CA: unknown SKU CC-03-X",
+    ));
+
+    const sending = WorkbenchContainerPushService.sendContainer(row());
+
+    await expect(sending).rejects.toBeInstanceOf(ValidationError);
+    await expect(sending).rejects.toThrow(
+      "Workbench did not accept container 137-CA: Workbench has no master product for CA-SC-10-F-10-BK-1TO, CC-03-X. Nothing was saved.",
+    );
+  });
+
+  it("throws a ServiceUnavailableError when Workbench does not answer or refuses the key", async () => {
+    workbenchAnswers(() => new WorkbenchApiError("Workbench POST → 401: Unauthorized", 401));
+
+    await expect(WorkbenchContainerPushService.sendContainer(row())).rejects.toBeInstanceOf(ServiceUnavailableError);
+  });
+
+  it("is not sent, touching nothing, when Workbench is not configured", async () => {
+    workbenchConfigMock.mockReturnValue(null);
+
+    const result = await WorkbenchContainerPushService.sendContainer(row());
+
+    expect(result).toEqual({ status: "not_sent", reason: "Workbench is not configured" });
+    expect(workbenchRequestMock).not.toHaveBeenCalled();
   });
 });

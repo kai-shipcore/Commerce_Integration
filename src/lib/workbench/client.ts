@@ -59,6 +59,8 @@ export async function workbenchRequest<T>(
     body?: unknown;
     /** Sent as `x-request-id`; Workbench logs it as the request's correlation id. */
     requestId?: string | null;
+    /** Milliseconds to wait for an answer; 60 seconds when not given. */
+    timeoutMs?: number;
   } = {},
 ): Promise<{ data: T; meta?: unknown }> {
   const url = new URL(`${config.baseUrl}${path}`);
@@ -81,7 +83,7 @@ export async function workbenchRequest<T>(
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
       redirect: "manual",
       cache: "no-store",
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal: AbortSignal.timeout(options.timeoutMs ?? REQUEST_TIMEOUT_MS),
     });
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);

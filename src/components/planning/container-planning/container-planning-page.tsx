@@ -3,6 +3,7 @@
 import { isCarCoverSku, isSteeringWheelSku } from "@/lib/planning/sku-format";
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { toast } from "sonner";
+import { warnIfNotInWorkbench } from "@/features/planning/workbench-container-note";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useSession } from "next-auth/react";
@@ -1143,6 +1144,7 @@ export function ContainerPlanningPage() {
           }),
         });
         const json = await response.json();
+        if (response.ok && json.success) warnIfNotInWorkbench(json.data, pick);
 
         if (!response.ok || !json.success) {
           if (response.status === 403) {
@@ -1177,6 +1179,7 @@ export function ContainerPlanningPage() {
         }),
       });
       const json = await response.json();
+      if (response.ok && json.success) warnIfNotInWorkbench(json.data, pick);
 
       if (!response.ok || !json.success) {
         if (response.status === 403) {
@@ -1240,6 +1243,7 @@ export function ContainerPlanningPage() {
         }
       );
       const json = await response.json();
+      if (response.ok && json.success) warnIfNotInWorkbench(json.data, pick);
 
       if (!response.ok || !json.success) {
         if (response.status === 403) {
@@ -1349,6 +1353,7 @@ export function ContainerPlanningPage() {
         body: JSON.stringify({ status: newStatus }),
       });
       const json = await response.json();
+      if (response.ok && json.success) warnIfNotInWorkbench(json.data, pick);
 
       if (!response.ok || !json.success) {
         toast.error(response.status === 403
@@ -1638,6 +1643,7 @@ export function ContainerPlanningPage() {
         method: "DELETE",
       });
       const json = await response.json();
+      if (response.ok && json.success) warnIfNotInWorkbench(json.data, pick);
 
       if (!response.ok || !json.success) {
         toast.error(response.status === 403
@@ -1810,6 +1816,7 @@ export function ContainerPlanningPage() {
       }),
     });
     const json = await response.json();
+    if (response.ok && json.success) warnIfNotInWorkbench(json.data, pick);
 
     if (!response.ok || !json.success) {
       toast.error(response.status === 403

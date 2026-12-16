@@ -12,6 +12,9 @@ vi.mock("@/lib/planning/dashboard-cache", () => ({
   invalidatePlanningDashboardCache: invalidatePlanningDashboardCacheMock,
 }));
 
+const workbenchPushMock = { isConfigured: vi.fn(), push: vi.fn() };
+vi.mock("@/lib/workbench-container-push/service", () => ({ WorkbenchContainerPushService: workbenchPushMock }));
+
 class FakeChildProcess extends EventEmitter {
   stdout = new EventEmitter();
   stderr = new EventEmitter();
@@ -48,6 +51,7 @@ async function readAllChunks(stream: ReadableStream): Promise<string[]> {
 beforeEach(async () => {
   vi.clearAllMocks();
   vi.resetModules();
+  workbenchPushMock.isConfigured.mockReturnValue(false);
   restoreLatestBackupSetMock.mockResolvedValue({
     dateSuffix: "20260814",
     tables: [
@@ -203,5 +207,42 @@ describe("ContainerImportService.rollbackLatest", () => {
     await expect(ContainerImportService.rollbackLatest(WHO)).resolves.toEqual({ conflict: true });
     expect(restoreLatestBackupSetMock).not.toHaveBeenCalled();
     lastChild.emit("close", 0);
+  });
+});
+
+// The script writes the container tables itself, so nothing else sends what it imported.
+describe("ContainerImportService: Workbench after an import", () => {
+  const pushed = {
+    status: "partial", target: "host", considered: 3, sent: 2, created: 1, updated: 1, unchanged: 0,
+    failed: 1, skipped: 0, skipReasons: {}, errors: [], durationMs: 5,
+    failedContainers: [{ containerNumber: "137-CA", missingSkuCount: 2, problems: [] }],
+  };
+
+  it("sends every container once the import succeeds, and reports done after it", async () => {
+    workbenchPushMock.isConfigured.mockReturnValue(true);
+    workbenchPushMock.push.mockResolvedValue(pushed);
+    const result = ContainerImportService.startRun({ url: "https://sheet", dryRun: false, forceDownload: false }, WHO);
+    if (result.conflict) throw new Error("expected no conflict");
+
+    const chunksPromise = readAllChunks(result.stream);
+    lastChild.emit("close", 0);
+    expect(ContainerImportService.getStatus().status).toBe("running");
+    const log = (await chunksPromise).join("");
+
+    expect(workbenchPushMock.push).toHaveBeenCalledTimes(1);
+    expect(log).toContain("Workbench: 1 new, 1 updated, 0 unchanged, 1 failed, 0 not sent");
+    expect(log).toContain("Workbench: 137-CA failed: 2 SKUs Workbench does not have");
+    expect(ContainerImportService.getStatus()).toMatchObject({ status: "done", exitCode: 0 });
+  });
+
+  it("sends nothing for a dry run or a failed import", () => {
+    workbenchPushMock.isConfigured.mockReturnValue(true);
+    ContainerImportService.startRun({ url: "https://sheet", dryRun: true, forceDownload: false }, WHO);
+    lastChild.emit("close", 0);
+    ContainerImportService.startRun({ url: "https://sheet", dryRun: false, forceDownload: false }, WHO);
+    lastChild.emit("close", 1);
+
+    expect(workbenchPushMock.push).not.toHaveBeenCalled();
+    expect(ContainerImportService.getStatus()).toMatchObject({ status: "done", exitCode: 1 });
   });
 });
