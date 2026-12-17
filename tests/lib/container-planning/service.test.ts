@@ -11,6 +11,7 @@ const repositoryMock = {
   lockContainer: vi.fn(),
   getContainerStatus: vi.fn(),
   getItemContainerId: vi.fn(),
+  getItemContainerIds: vi.fn(),
   updateStatus: vi.fn(),
   upsertPackingListFile: vi.fn(),
   getPackingListFile: vi.fn(),
@@ -675,5 +676,64 @@ describe("ContainerPlanningService saves through Workbench", () => {
 
     expect(result.workbench).toEqual({ status: "not_sent", reason: expect.stringContaining("Deleted here") });
     expect(workbenchMock.sendContainer).not.toHaveBeenCalled();
+  });
+});
+
+describe("ContainerPlanningService.deleteItems", () => {
+  const item = (id: number, masterSku: string) => ({ id, containerId: 1, masterSku, cbmUnit: 0.5, totalCbm: 1 });
+
+  it("deletes every item, with its allocations, in one transaction", async () => {
+    repositoryMock.getItemContainerIds.mockResolvedValue(["1"]);
+    repositoryMock.getItemForUpdate.mockImplementation(async (id: number) => item(id, `SKU-${id}`));
+
+    const result = await ContainerPlanningService.deleteItems([7, 8, 8]);
+
+    expect(result).toEqual({ deleted: 2 });
+    expect(withTransactionMock).toHaveBeenCalledTimes(1);
+    expect(repositoryMock.deleteItem).toHaveBeenCalledTimes(2);
+    expect(repositoryMock.deleteRemainingAllocationsForContainerItem).toHaveBeenCalledWith(
+      expect.anything(),
+      { containerId: 1, masterSku: "SKU-7" },
+    );
+    expect(invalidateCacheMock).toHaveBeenCalled();
+  });
+
+  it("skips an item that is already gone, and does nothing when all are", async () => {
+    repositoryMock.getItemContainerIds.mockResolvedValue(["1"]);
+    repositoryMock.getItemForUpdate.mockImplementation(async (id: number) => (id === 7 ? item(7, "SKU-7") : null));
+    await expect(ContainerPlanningService.deleteItems([7, 8])).resolves.toEqual({ deleted: 1 });
+
+    repositoryMock.getItemContainerIds.mockResolvedValue([]);
+    withTransactionMock.mockClear();
+    await expect(ContainerPlanningService.deleteItems([9])).resolves.toEqual({ deleted: 0 });
+    expect(withTransactionMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses items of different containers", async () => {
+    repositoryMock.getItemContainerIds.mockResolvedValue(["1", "2"]);
+    await expect(ContainerPlanningService.deleteItems([7, 8])).rejects.toThrow(ValidationError);
+    expect(repositoryMock.deleteItem).not.toHaveBeenCalled();
+  });
+
+  // The reason this exists: one delete at a time, Workbench is given a
+  // container that still holds the other SKUs it refuses.
+  it("sends Workbench the container once, as it is with all of them gone", async () => {
+    workbenchMock.isConfigured.mockReturnValue(true);
+    workbenchMock.sendContainer.mockResolvedValue({ status: "sent", result: "UPDATED" });
+    const left = {
+      id: "1", container_number: "237-CA-SEAT", status: "packing_received", dest_warehouse: "FULLERTON",
+      dest_warehouse_name: null, eta_date: "2027-01-12", eta_lax_lgb_date: null, items: [{ sku: "KEPT", qty: 5 }],
+    };
+    workbenchRepositoryMock.getContainer.mockResolvedValue(left);
+    repositoryMock.getItemContainerIds.mockResolvedValue(["1"]);
+    repositoryMock.getContainerStatus.mockResolvedValue("packing_received");
+    repositoryMock.getItemForUpdate.mockImplementation(async (id: number) => item(id, `SKU-${id}`));
+
+    await ContainerPlanningService.deleteItems([7, 8]);
+
+    expect(workbenchMock.sendContainer).toHaveBeenCalledTimes(1);
+    expect(workbenchMock.sendContainer).toHaveBeenCalledWith(left);
+    // Once in the rehearsal, once for real.
+    expect(repositoryMock.deleteItem).toHaveBeenCalledTimes(4);
   });
 });

@@ -1038,8 +1038,12 @@ export function ContainerPlanningPage() {
       const savedItems = selectedItems.filter((item) => item.id && /^\d+$/.test(item.id));
 
       try {
-        for (const item of savedItems) {
-          const response = await fetch(apiPath(`/api/planning/containers/items/${encodeURIComponent(item.id!)}`), {
+        // One request for the whole selection. Workbench refuses a container
+        // while any SKU it does not have is still in it, so such SKUs can
+        // only be taken out together: one request per SKU, each was refused.
+        if (savedItems.length > 0) {
+          const ids = savedItems.map((item) => item.id!).join(",");
+          const response = await fetch(apiPath(`/api/planning/containers/items?ids=${encodeURIComponent(ids)}`), {
             method: "DELETE",
           });
           const json = await response.json();
@@ -1049,7 +1053,7 @@ export function ContainerPlanningPage() {
               toast.error(pick("이 작업을 수행할 권한이 없습니다.", "You don't have permission to perform this action."));
               return false;
             }
-            throw new Error(json.error ?? pick(`${item.sku} 삭제에 실패했습니다.`, `Failed to delete ${item.sku}.`));
+            throw new Error(json.error ?? pick("선택한 SKU 삭제에 실패했습니다.", "Failed to delete selected SKUs."));
           }
         }
 
