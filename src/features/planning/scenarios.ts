@@ -27,7 +27,7 @@ export interface ScenarioDetail extends ScenarioSummary {
 }
 
 export interface ScenarioOverlay {
-  items: Array<{ container_id: string; master_sku: string; qty: number }>;
+  items: Array<{ container_id: string; master_sku: string; qty: number; zero_mark?: boolean }>;
   containers: Array<{ container_id: string; eta_date: string | null }>;
 }
 
@@ -36,6 +36,8 @@ export interface ScenarioItemPatch {
   master_sku: string;
   /** null drops the cell entirely; 0 means "ship none of this here". */
   qty: number | null;
+  /** With qty 0: the 0 was typed and stays on show. */
+  zero_mark?: boolean;
 }
 
 interface ScenarioApplyContainer {

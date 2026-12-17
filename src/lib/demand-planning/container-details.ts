@@ -1,4 +1,4 @@
-import type { ContainerCategoryRow, ContainerHeaderRow, ContainerOtherCbmRow, CrossRow } from "./repository";
+import type { ContainerCategoryRow, ContainerHeaderRow, ContainerOtherCbmRow, CrossRow, ZeroMarkRow } from "./repository";
 import type { ContainerMeta, ContainerRowData } from "@/types/demand-planning";
 
 // Shared by the full dashboard and its lightweight detail read.
@@ -9,6 +9,7 @@ export function mapContainerDetails(
   crossResult: CrossRow[],
   todayStr: string,
   otherCbmResult: ContainerOtherCbmRow[] = [],
+  zeroMarks: ZeroMarkRow[] = [],
 ) {
   const otherCbmByContainer = new Map(otherCbmResult.map((row) => [row.container_id, row.other_cbm]));
   const categoriesByContainer = new Map<number, string[]>();
@@ -61,6 +62,30 @@ export function mapContainerDetails(
       est_sod: r.est_sod,
       plan_sod: r.plan_sod,
       cbm: r.cbm,
+    });
+  }
+
+  // A typed 0 kept on show. Most have no item beside them, so the cell is
+  // made here, empty: the mark adds no quantity to anything.
+  for (const mark of zeroMarks) {
+    if (!crossMap.has(mark.sku)) crossMap.set(mark.sku, new Map());
+    const cells = crossMap.get(mark.sku)!;
+    const cell = cells.get(mark.container_name);
+    cells.set(mark.container_name, cell ? { ...cell, zero_mark: true } : {
+      item_id: null,
+      cbm_unit: null,
+      inbound_qty: null,
+      allocated_remaining_qty: 0,
+      zero_mark: true,
+      open_orders: null,
+      avail_qty: null,
+      est_sales: null,
+      backorder: null,
+      eta: mark.eta,
+      inv_life: null,
+      est_sod: null,
+      plan_sod: null,
+      cbm: null,
     });
   }
 

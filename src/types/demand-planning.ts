@@ -41,6 +41,8 @@ export interface ContainerRowData {
   cbm_unit?: number | null;      // fc_container_items.cbm_unit — used to recompute total_cbm on qty edit
   inbound_qty?: number | null;   // fc_container_items.qty — raw units in this container
   allocated_remaining_qty?: number | null;
+  /** A 0 typed into this Con. Qty cell and kept on show. Display only: no quantity reads it. */
+  zero_mark?: boolean;
   open_orders: number | null;
   avail_qty: number | null;
   est_sales: number | null;

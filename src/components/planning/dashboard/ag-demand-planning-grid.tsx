@@ -30,6 +30,7 @@ import {
   DEFAULT_HEADER_HEIGHT,
   COLUMN_WIDTHS_STORAGE_KEY,
   CON_SUBCOLS,
+  conQtyCellText,
   conQtyShown,
   conQtyTotalFor,
   remQtyShown,
@@ -120,6 +121,7 @@ import type { DemandPlanningGridProps, PlanningFormatHistoryChange, PlanningView
 import type { CategoryFilter, ContainerMeta, ContainerRowData, DemandRow } from "@/types/demand-planning";
 import { apiPath, withBasePath } from "@/lib/api-path";
 import { useI18n } from "@/lib/i18n/i18n-provider";
+import { filterRowsKeepingDecisions } from "@/lib/planning/filter-decisions";
 import {
   applyColumnFilters, columnFilterEquals, distinctColumnValuesExcluding, distinctColumnColorsExcluding,
   migrateLegacyValueFilters, CONDITION_OPERATORS,
@@ -176,7 +178,6 @@ const CONTAINER_BLOCK_RAIL = "2px solid #5A5750";
 // Handled here rather than in CON_SUBCOLS because that list is shared with the
 // native grid, which is deliberately unchanged.
 const EMPTY_COLUMN_FILTERS: Map<string, ColumnFilter> = new Map();
-const EMPTY_FILTER_EDIT_EXCEPTIONS: ReadonlyMap<string, ReadonlySet<string>> = new Map();
 
 const CON_QTY_COLUMN_ID = "inb_qty";
 const CON_QTY_TINT = "#CFE8F7";
@@ -195,6 +196,8 @@ type QtyOverride = {
   cbm_unit?: number | null;
   item_id?: number;
   allocated_remaining_qty?: number | null;
+  /** The cell shows a typed 0. Unset: as loaded. See conQtyCellText. */
+  zero_mark?: boolean;
   /** Cleared by an automatic order calculation: Save removes the stored item. */
   clear_on_save?: boolean;
 };
@@ -2116,7 +2119,8 @@ function QtyCellRenderer({
   onSelectCell,
   onContextMenuRequest,
 }: ICellRendererParams<DemandRow, CellContent> & {
-  onSave: (qty: number) => Promise<boolean>;
+  /** `typedZero`: a 0 was typed, as opposed to the cell being emptied. */
+  onSave: (qty: number, typedZero: boolean) => Promise<boolean>;
   onRequestEdit: () => boolean;
   onSelectCell: (rowIndex: number, columnId: string) => void;
   onContextMenuRequest: (rowIndex: number, columnId: string, x: number, y: number, preserveSelection: boolean) => void;
@@ -2175,7 +2179,10 @@ function QtyCellRenderer({
       setEditing(false);
       return false;
     }
-    if (String(nextQty) === displayValue) {
+    // An emptied cell and a typed 0 are different entries: the 0 stays on show.
+    const typedZero = nextQty === 0 && inputValue.trim() !== "";
+    const nextText = nextQty === 0 && !typedZero ? "" : String(nextQty);
+    if (nextText === displayValue) {
       if (activeQtyEditorKey === qtyEditorKey(rowId, columnId)) activeQtyEditorKey = null;
       setEditing(false);
       return true;
@@ -2185,7 +2192,7 @@ function QtyCellRenderer({
     setSaving(true);
     let saved = false;
     try {
-      saved = await onSave(nextQty);
+      saved = await onSave(nextQty, typedZero);
       if (!saved) setInputValue(displayValue);
     } catch {
       setInputValue(displayValue);
@@ -4683,13 +4690,13 @@ export function AgDemandPlanningGrid({
   const [chainReadyAfterLoad, setChainReadyAfterLoad] = useState(true);
   const [cbmOverrides, setCbmOverrides] = useState<Map<string, number>>(new Map());
   const [rowOverrides, setRowOverrides] = useState<Map<string, Partial<DemandRow>>>(new Map());
-  // Google Sheets keeps a visible row in place when an edit changes its value
-  // to one excluded by the current filter. The exception lasts until filters
-  // are changed/reapplied; other rows with that excluded value stay hidden.
-  const [filterEditExceptions, setFilterEditExceptions] = useState<{
-    source: Map<string, ColumnFilter>;
-    byFilter: Map<string, Set<string>>;
-  }>(() => ({ source: storedColumnFilters, byFilter: new Map() }));
+  // Pressing Apply in a column's filter menu judges the rows again, also when
+  // the filter itself did not change. See `filterDecisions`.
+  const [filterApplyCount, setFilterApplyCount] = useState(0);
+  // The rows and container details the chain was last computed over in full.
+  // Until it matches what is on screen, Inv. Life and the other chain figures
+  // are the previous load's, and a filter on them must not be judged yet.
+  const [chainComputedFor, setChainComputedFor] = useState<{ rows: DemandRow[]; detailsLoaded: boolean } | null>(null);
   const [gridWidth, setGridWidth] = useState(0);
   // Right-click column menu (Sort A→Z, Sort Z→A, Filter, Hide), keyed the
   // same way `colId` already is: a base column's own id, or
@@ -4848,18 +4855,6 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
     }
     return active;
   }, [categoryFilter, containers, formulaConfig, storedColumnFilters]);
-
-  const preserveEditedRowUnderFilter = useCallback((rowId: string, columnId: string) => {
-    if (!columnFilters.has(columnId)) return;
-    setFilterEditExceptions((current) => {
-      const currentExceptions = current.source === storedColumnFilters ? current.byFilter : new Map<string, Set<string>>();
-      const existing = currentExceptions.get(columnId);
-      if (existing?.has(rowId) && current.source === storedColumnFilters) return current;
-      const next = new Map(currentExceptions);
-      next.set(columnId, new Set([...(existing ?? []), rowId]));
-      return { source: storedColumnFilters, byFilter: next };
-    });
-  }, [columnFilters, storedColumnFilters]);
 
   // Raw, comparable value for a container sub-column, mirroring the "merged"
   // object each cell already builds from base data + qty override + chain
@@ -5082,20 +5077,46 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
     });
   }, [categoryFilter, cbmOverrides, data.rows, floorMatTypeFilter, salesStatusFilter, rowOverrides, search, showZeroSales, skuPartFilters, skuWorkNotes, skuWorkNotes2, skuWorkNotes3, urgencyFilter]);
 
+  // Column filters are judged when Apply is pressed, not as values change
+  // (planning team, 2026-12-17). Each row's pass / fail is kept here from the
+  // moment it is first judged, so a row being worked on stays on the list when
+  // an edit moves one of its figures past the filter: deleting a quantity
+  // under an Inv. Life filter used to drop the row at once. A new Map, and so
+  // a fresh judgement on current values, comes with: Apply (the same filter
+  // pressed again included), a filter added, changed, cleared or undone,
+  // another tab, and a reload of the data (Sync, As of, Apply to Live).
+  //
+  // It replaces the per-column exception list this grid kept before, which
+  // only covered the column that was edited, and which pressing Apply on an
+  // unchanged filter did not clear.
+  const activeFilterKeys = [...columnFilters.keys()].sort().join("\n");
+  const scenarioId = scenario?.id ?? null;
+  const filterDecisions = useMemo(
+    () => new Map<string, boolean>(),
+    // The dependencies are the list of what judges the rows again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [storedColumnFilters, activeFilterKeys, filterApplyCount, scenarioId, scenarioOverlay, data.rows],
+  );
+  const chainSettled = chainComputedFor !== null
+    && chainComputedFor.rows === data.rows
+    && chainComputedFor.detailsLoaded === containerDetailsLoaded;
+
   const visibleRows = useMemo(
-    () => applyColumnFilters(
+    () => (columnFilters.size === 0 ? bespokeFilteredRows : filterRowsKeepingDecisions(
       bespokeFilteredRows,
-      columnFilters,
-      columnMenuAccessors(columnFilters.keys()),
-      undefined,
-      columnMenuFillColorAccessors(columnFilters.keys()),
-      columnMenuTextColorAccessors(columnFilters.keys()),
-      {
-        getRowId: (row) => row.sku,
-        byFilter: filterEditExceptions.source === storedColumnFilters ? filterEditExceptions.byFilter : EMPTY_FILTER_EDIT_EXCEPTIONS,
-      },
-    ),
-    [bespokeFilteredRows, columnFilters, columnMenuAccessors, columnMenuFillColorAccessors, columnMenuTextColorAccessors, filterEditExceptions, storedColumnFilters],
+      filterDecisions,
+      (row) => row.sku,
+      (rows) => applyColumnFilters(
+        rows,
+        columnFilters,
+        columnMenuAccessors(columnFilters.keys()),
+        undefined,
+        columnMenuFillColorAccessors(columnFilters.keys()),
+        columnMenuTextColorAccessors(columnFilters.keys()),
+      ),
+      chainSettled,
+    )),
+    [bespokeFilteredRows, chainSettled, columnFilters, columnMenuAccessors, columnMenuFillColorAccessors, columnMenuTextColorAccessors, filterDecisions],
   );
 
   // The right-clicked column's distinct values, computed from every OTHER
@@ -5511,6 +5532,7 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
         // Item ids belong to the real plan; a scenario cell has none.
         item_id: undefined,
         allocated_remaining_qty: base?.allocated_remaining_qty ?? null,
+        zero_mark: item.qty === 0 && item.zero_mark === true,
       });
     }
 
@@ -5567,6 +5589,7 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
       lastChainedQtyOverridesRef.current = currentOverrides;
       chainMapRef.current = nextChainMap;
       setChainMap(nextChainMap);
+      setChainComputedFor({ rows: data.rows, detailsLoaded: containerDetailsLoaded });
       setChainReadyAfterLoad(true);
     });
     return () => { cancelled = true; };
@@ -6080,9 +6103,9 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
         const raw = row.containers?.[containerName];
         const override = qtyOverridesRef.current.get(`${row.sku}::${containerName}`);
         const cell = conQtyParts(raw, override);
-        if (cell?.inbound_qty == null) return "";
-        // The number the cell shows, so a copy pastes back as the same entry.
-        return String(conQtyShown(row, cell));
+        // What the cell shows, so a copy pastes back as the same entry: a
+        // typed 0 as 0, an empty cell as nothing.
+        return conQtyCellText(conQtyShown(row, cell), override?.zero_mark ?? raw?.zero_mark);
       }
     }
     // Ask the grid for the value before reading the DOM: only rendered rows
@@ -6173,6 +6196,16 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
   }, [columnVis, onHideColumn, onHideColumns, pushViewHistory]);
 
   const applyColumnFilterWithHistory = useCallback((key: string, nextFilter: ColumnFilter | null) => {
+    // Apply always judges the rows again, on the values as they are now. A
+    // quantity typed in the last second is still only in the refs (see
+    // scheduleQtyRenderSync), so it is brought into state with the Apply.
+    if (qtyRenderSyncTimerRef.current !== null) {
+      window.clearTimeout(qtyRenderSyncTimerRef.current);
+      qtyRenderSyncTimerRef.current = null;
+      setQtyOverrides(qtyOverridesRef.current);
+      setChainMap(chainMapRef.current);
+    }
+    setFilterApplyCount((count) => count + 1);
     const previousFilter = columnFilters.get(key) ?? null;
     if (columnFilterEquals(previousFilter, nextFilter)) return;
     pushViewHistory([{
@@ -6301,7 +6334,6 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
       }>;
     };
     if (!json.success) return false;
-    preserveEditedRowUnderFilter(row.sku, "cbm");
     if (options.recordHistory !== false) {
       pushSheetHistory([{
         rowId: row.sku,
@@ -6333,7 +6365,7 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
       });
     }
     return true;
-  }, [canEditPlanning, preserveEditedRowUnderFilter, pushSheetHistory]);
+  }, [canEditPlanning, pushSheetHistory]);
 
   const saveTotalAvgCurrent = useCallback(async (
     row: DemandRow,
@@ -6354,7 +6386,6 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
     });
     const json = await response.json().catch(() => null) as { success?: boolean } | null;
     if (!json?.success) return false;
-    preserveEditedRowUnderFilter(row.sku, columnId);
 
     if (options.recordHistory !== false) {
       pushSheetHistory([{
@@ -6398,7 +6429,7 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
     chainMapRef.current = nextChain;
     setChainMap(nextChain);
     return true;
-  }, [canCreatePlanning, containers, preserveEditedRowUnderFilter, pushSheetHistory, seasonalFactors]);
+  }, [canCreatePlanning, containers, pushSheetHistory, seasonalFactors]);
 
   /**
    * The stored item behind a Con. Qty cell, for code that writes an override
@@ -6430,7 +6461,9 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
     // production only; the remaining stock already used in this container
     // stays, so the item total (nextQty below) is the two together.
     enteredQty: number,
-    options: { recordHistory?: boolean } = {},
+    // `typedZero`: the entry was a 0, not an emptied cell. The cell then goes
+    // on showing 0. Nothing else changes: no item, no quantity anywhere.
+    options: { recordHistory?: boolean; typedZero?: boolean } = {},
   ) => {
     if (!canEditPlanning) return false;
     if (!Number.isFinite(enteredQty) || enteredQty < 0 || !container.container_id) return false;
@@ -6441,15 +6474,18 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
     const itemId = previous !== undefined ? previous.item_id : raw.item_id ?? undefined;
     if (itemId) qtyServerItemIdsRef.current.set(key, itemId);
     const oldQty = previous !== undefined ? previous.inbound_qty ?? 0 : raw.inbound_qty ?? 0;
-    if (nextQty === oldQty || (previous === undefined && !itemId && nextQty === 0)) return true;
-    preserveEditedRowUnderFilter(row.sku, `${container.name}::inb_qty`);
+    const wasMarked = previous?.zero_mark ?? raw.zero_mark ?? false;
+    const wantMark = options.typedZero === true && enteredQty === 0;
+    const markChanged = wantMark !== wasMarked;
+    const qtyChanged = nextQty !== oldQty && !(previous === undefined && !itemId && nextQty === 0);
+    if (!qtyChanged && !markChanged) return true;
     if (options.recordHistory !== false) {
       pushSheetHistory([{
         rowId: row.sku,
         columnId: `${container.name}::inb_qty`,
         // As shown in the cell, so undo and redo re-enter the same numbers.
-        before: String(conQtyShown(row, { inbound_qty: oldQty, allocated_remaining_qty: oldAllocatedQty })),
-        after: String(enteredQty),
+        before: conQtyCellText(conQtyShown(row, { inbound_qty: oldQty, allocated_remaining_qty: oldAllocatedQty }), wasMarked),
+        after: conQtyCellText(enteredQty, wantMark),
       }]);
     }
 
@@ -6460,6 +6496,7 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
       cbm_unit: previous?.cbm_unit ?? raw.cbm_unit,
       item_id: nextQty === 0 ? undefined : itemId,
       allocated_remaining_qty: nextQty === 0 ? 0 : oldAllocatedQty,
+      zero_mark: wantMark,
     };
     const nextOverrides = new Map(qtyOverridesRef.current).set(key, optimisticOverride);
     qtyOverridesRef.current = nextOverrides;
@@ -6517,6 +6554,7 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
                 container_id: container.container_id,
                 master_sku: row.sku,
                 qty: nextQty,
+                zero_mark: wantMark,
               }],
             }),
           });
@@ -6527,6 +6565,15 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
             success: saved.success,
             qty: nextQty,
             total_cbm: optimisticOverride.cbm ?? undefined,
+            allocated_qty: oldAllocatedQty,
+          };
+        } else if (!qtyChanged) {
+          // Only the typed 0 changed: the container's items are as they were.
+          json = {
+            success: true,
+            qty: nextQty,
+            total_cbm: optimisticOverride.cbm ?? undefined,
+            item_id: serverItemId,
             allocated_qty: oldAllocatedQty,
           };
         } else if (serverItemId && nextQty === 0) {
@@ -6557,6 +6604,30 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
           json = { success: true, qty: 0, allocated_qty: 0 };
         }
         if (!json.success) throw new Error(json.error || "Failed to save Con. Qty");
+        // The typed 0 is stored apart from the items (a tab stores it with its
+        // own quantity, above). The quantity is saved by now, so a failure
+        // here takes back the 0 alone and leaves the cell as saved.
+        if (!targetScenario && markChanged) {
+          const marked = await fetch(apiPath("/api/planning/containers/zero-marks"), {
+            method: "PUT",
+            headers: { "Content-Type": "application/json", ...DEMAND_PLANNING_MUTATION_HEADER },
+            body: JSON.stringify({
+              container_id: container.container_id,
+              marks: [{ master_sku: row.sku, marked: wantMark }],
+            }),
+          }).then((response) => response.json() as Promise<{ success?: boolean }>).catch(() => null);
+          if (!marked?.success) {
+            toast.error(pick("입력한 0을 저장하지 못했습니다.", "The 0 was not saved."), { id: "con-qty-zero-mark-failed" });
+            if (qtyOverridesRef.current.get(key) === optimisticOverride) {
+              optimisticOverride.zero_mark = wasMarked;
+              gridRef.current?.api.refreshCells({
+                rowNodes: [gridRef.current.api.getRowNode(row.sku)].filter((node) => node !== undefined),
+                columns: immediateColumns,
+                force: true,
+              });
+            }
+          }
+        }
         if (nextQty === 0) serverItemIds.delete(key);
         else if (json.item_id ?? serverItemId) serverItemIds.set(key, (json.item_id ?? serverItemId)!);
         if (qtyOverridesRef.current.get(key) !== optimisticOverride) return;
@@ -6673,19 +6744,18 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
       if (qtyPersistenceQueueRef.current.get(persistenceKey) === persistence) qtyPersistenceQueueRef.current.delete(persistenceKey);
     });
     return true;
-  }, [canEditPlanning, containers, pick, preserveEditedRowUnderFilter, pushSheetHistory, scheduleQtyRenderSync, seasonalFactors]);
+  }, [canEditPlanning, containers, pick, pushSheetHistory, scheduleQtyRenderSync, seasonalFactors]);
 
 const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void> => {
     if (!canEditPlanning || !onSkuCellNoteChange) return;
     await onSkuCellNoteChange(row.sku, memo);
-    preserveEditedRowUnderFilter(row.sku, "memo");
     // rowOverrides만 업데이트 — refreshCells 호출 안 함 (팝업 열린 상태 유지)
     setRowOverrides((cur) => {
       const map = new Map(cur);
       map.set(row.sku, { ...(cur.get(row.sku) ?? {}), memo });
       return map;
     });
-  }, [canEditPlanning, onSkuCellNoteChange, preserveEditedRowUnderFilter]);
+  }, [canEditPlanning, onSkuCellNoteChange]);
 
   const saveWorkNote = useCallback(async (
     row: DemandRow,
@@ -6697,13 +6767,12 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
     const normalizedNote = note.trim().replace(/\s*[\r\n]+\s*/g, " ");
     await onSkuWorkNoteChange(row.sku, normalizedNote, slot);
     const columnId = slot === 2 ? "workflow_note_2" : slot === 3 ? "workflow_note_3" : "workflow_note";
-    preserveEditedRowUnderFilter(row.sku, columnId);
     if (options.recordHistory !== false) {
       const before = slot === 2 ? row.workflow_note_2 ?? "" : slot === 3 ? row.workflow_note_3 ?? "" : row.workflow_note ?? "";
       pushSheetHistory([{ rowId: row.sku, columnId, before, after: normalizedNote }]);
     }
     return true;
-  }, [canEditPlanning, onSkuWorkNoteChange, preserveEditedRowUnderFilter, pushSheetHistory]);
+  }, [canEditPlanning, onSkuWorkNoteChange, pushSheetHistory]);
 
   // Paste and fill both need to know, for an arbitrary "rowId::columnId" key,
   // whether it's one of the few genuinely-editable cells (Con. Qty, CBM,
@@ -6757,6 +6826,8 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
     }
     return saveQty(target.row, target.container, target.raw, Math.round(numeric), {
       recordHistory: options.recordSheetHistory,
+      // "" empties the cell (Delete, a pasted blank); "0" is a typed 0.
+      typedZero: trimmed !== "",
     });
   }, [saveCbm, saveQty, saveTotalAvgCurrent, saveWorkNote]);
 
@@ -6795,13 +6866,19 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
       } else {
         const numeric = value.trim() === "" ? 0 : Number(value.trim().replace(/,/g, ""));
         if (!Number.isFinite(numeric) || numeric < 0) continue;
-        after = String(target.kind === "qty" ? Math.round(numeric) : numeric);
         if (target.kind === "cbm") {
+          after = String(numeric);
           before = String(target.row.cbm_per_unit ?? 0);
         } else {
+          // As the cell reads, so undo and redo re-enter the same thing: ""
+          // for an empty cell, "0" for a typed 0.
+          after = conQtyCellText(Math.round(numeric), value.trim() !== "");
           const qtyKey = `${target.row.sku}::${target.container.name}`;
           const override = qtyOverridesRef.current.get(qtyKey);
-          before = String(override !== undefined ? override.inbound_qty ?? 0 : target.raw.inbound_qty ?? 0);
+          before = conQtyCellText(
+            conQtyShown(target.row, conQtyParts(target.raw, override)),
+            override?.zero_mark ?? target.raw.zero_mark,
+          );
         }
       }
       seenKeys.add(key);
@@ -8620,7 +8697,7 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
               inv_life: null, est_sod: null, plan_sod: null, cbm: 0,
             };
             return {
-              onSave: (qty: number) => saveQty(row, container, raw, qty),
+              onSave: (qty: number, typedZero: boolean) => saveQty(row, container, raw, qty, { typedZero }),
               onRequestEdit: handleQtyEditRequest,
               onSelectCell: selectSingleGridCell,
               onContextMenuRequest: handleQtyContextMenu,

@@ -54,6 +54,32 @@ function overlay(items: ScenarioOverlay["items"]): ScenarioOverlay {
   return { items, containers: [] };
 }
 
+describe("projectRowsForScenario - typed 0", () => {
+  it("keeps a typed 0 as an empty cell that carries the mark", () => {
+    const projected = projectRowsForScenario(DATA, overlay([
+      { container_id: "1", master_sku: "SKU-A", qty: 0, zero_mark: true },
+      { container_id: "2", master_sku: "SKU-A", qty: 0 },
+    ]));
+
+    // The emptied cell (no mark) is still no cell at all.
+    expect(Object.keys(projected.rows[0].containers)).toEqual(["CT-01"]);
+    expect(projected.rows[0].containers["CT-01"]).toMatchObject({
+      zero_mark: true, inbound_qty: null, avail_qty: null, item_id: null, cbm: 0,
+    });
+  });
+
+  it("does not carry Live's mark onto a cell the tab holds a quantity in", () => {
+    const data = {
+      ...DATA,
+      rows: [row("SKU-A", { "CT-01": cell({ inbound_qty: null, zero_mark: true }) })],
+    };
+    const projected = projectRowsForScenario(data, overlay([
+      { container_id: "1", master_sku: "SKU-A", qty: 40 },
+    ]));
+    expect(projected.rows[0].containers["CT-01"]).toMatchObject({ inbound_qty: 40, zero_mark: false });
+  });
+});
+
 describe("projectRowsForScenario", () => {
   it("drops cells the tab has no row for, so a Live-only quantity never shows", () => {
     // SKU-A/CT-02 exists on Live but not on this tab: the Container Planning

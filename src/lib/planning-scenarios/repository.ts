@@ -29,6 +29,8 @@ export interface ScenarioItemRow {
   container_id: string;
   master_sku: string;
   qty: number;
+  /** The 0 in this cell was typed and stays on show. Only read with qty 0. */
+  zero_mark: boolean;
 }
 
 export interface ScenarioContainerRow {
@@ -41,6 +43,7 @@ export interface ScenarioItemInput {
   container_id: number;
   master_sku: string;
   qty: number;
+  zero_mark?: boolean;
 }
 
 /** The container statuses the demand grid treats as inbound, matching
@@ -185,7 +188,7 @@ export const PlanningScenarioRepository = {
 
   async getItems(scenarioId: number, client?: Queryable): Promise<ScenarioItemRow[]> {
     const result = await db(client).query<ScenarioItemRow>(
-      `SELECT container_id::text AS container_id, master_sku, qty
+      `SELECT container_id::text AS container_id, master_sku, qty, zero_mark
          FROM shipcore.fc_planning_scenario_items
         WHERE scenario_id = $1
         ORDER BY container_id, master_sku`,
@@ -199,16 +202,17 @@ export const PlanningScenarioRepository = {
 
     const params: unknown[] = [scenarioId];
     const tuples = items.map((item) => {
-      params.push(item.container_id, item.master_sku, item.qty);
-      return `($1, $${params.length - 2}, $${params.length - 1}, $${params.length})`;
+      // A mark belongs to a 0 only: a cell holding a quantity has none.
+      params.push(item.container_id, item.master_sku, item.qty, item.qty === 0 && item.zero_mark === true);
+      return `($1, $${params.length - 3}, $${params.length - 2}, $${params.length - 1}, $${params.length})`;
     });
 
     await db(client).query(
       `INSERT INTO shipcore.fc_planning_scenario_items
-         (scenario_id, container_id, master_sku, qty)
+         (scenario_id, container_id, master_sku, qty, zero_mark)
        VALUES ${tuples.join(", ")}
        ON CONFLICT (scenario_id, container_id, master_sku) DO UPDATE
-         SET qty = EXCLUDED.qty, updated_at = now()`,
+         SET qty = EXCLUDED.qty, zero_mark = EXCLUDED.zero_mark, updated_at = now()`,
       params,
     );
   },
@@ -272,12 +276,12 @@ export const PlanningScenarioRepository = {
   async copyOverlay(fromScenarioId: number, toScenarioId: number, client?: Queryable): Promise<void> {
     await db(client).query(
       `INSERT INTO shipcore.fc_planning_scenario_items
-         (scenario_id, container_id, master_sku, qty)
-       SELECT $2, container_id, master_sku, qty
+         (scenario_id, container_id, master_sku, qty, zero_mark)
+       SELECT $2, container_id, master_sku, qty, zero_mark
          FROM shipcore.fc_planning_scenario_items
         WHERE scenario_id = $1
        ON CONFLICT (scenario_id, container_id, master_sku) DO UPDATE
-         SET qty = EXCLUDED.qty, updated_at = now()`,
+         SET qty = EXCLUDED.qty, zero_mark = EXCLUDED.zero_mark, updated_at = now()`,
       [fromScenarioId, toScenarioId],
     );
     await db(client).query(
@@ -319,6 +323,18 @@ export const PlanningScenarioRepository = {
         GROUP BY i.container_id, i.master_sku
        ON CONFLICT (scenario_id, container_id, master_sku) DO UPDATE
          SET qty = EXCLUDED.qty, updated_at = now()`,
+      [toScenarioId],
+    );
+    // Live's typed 0s come along, as cells holding nothing and showing 0. A
+    // cell that also holds a quantity was copied above and is left as it is.
+    await db(client).query(
+      `INSERT INTO shipcore.fc_planning_scenario_items
+         (scenario_id, container_id, master_sku, qty, zero_mark)
+       SELECT $1, z.container_id, z.master_sku, 0, true
+         FROM shipcore.fc_container_zero_marks z
+         JOIN shipcore.fc_containers c ON c.id = z.container_id
+        WHERE c.status::text <> 'complete'
+       ON CONFLICT (scenario_id, container_id, master_sku) DO NOTHING`,
       [toScenarioId],
     );
     // A container with no ETA yet gets no row, so the tab picks the date up

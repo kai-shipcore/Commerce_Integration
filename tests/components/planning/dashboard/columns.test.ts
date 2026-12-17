@@ -12,6 +12,7 @@ import {
   DEFAULT_FREEZE,
   freezeColumnAfterHiding,
   CON_SUBCOLS,
+  conQtyCellText,
   conQtyShown,
   conQtyTotalFor,
   remQtyShown,
@@ -809,6 +810,24 @@ describe("Con. Qty / Rem. Qty split (Floor Mat)", () => {
     expect(sub("inb_qty").val(cell(30, 5), container, fm)).toBe(25);
     expect(sub("remaining").val(cell(30, 5), container, fm)).toBe(5);
     expect(conQtyShown(fm, { inbound_qty: 30, allocated_remaining_qty: 5 }) + remQtyShown(fm, { inbound_qty: 30, allocated_remaining_qty: 5 }, false)).toBe(30);
+  });
+
+  it("shows a typed 0 where the cell would be blank, and the quantity where there is one", () => {
+    const marked = (inbound_qty: number | null, allocated_remaining_qty: number | null) =>
+      ({ inbound_qty, allocated_remaining_qty, zero_mark: true }) as never;
+    expect(sub("inb_qty").val(marked(null, null), container, sc)).toBe(0);
+    expect(sub("inb_qty").val(cell(null, null), container, sc)).toBe("");
+    expect(sub("inb_qty").val(marked(12, 0), container, sc)).toBe(12);
+    // Floor Mat, everything from remaining stock: nothing newly produced.
+    expect(sub("inb_qty").val(marked(7, 7), container, fm)).toBe(0);
+    expect(sub("inb_qty").val(marked(30, 5), container, fm)).toBe(25);
+  });
+
+  it("reads an emptied cell and a typed 0 as different entries", () => {
+    expect(conQtyCellText(0, false)).toBe("");
+    expect(conQtyCellText(0, true)).toBe("0");
+    expect(conQtyCellText(0, undefined)).toBe("");
+    expect(conQtyCellText(15, true)).toBe("15");
   });
 
   it("leaves Con. Qty blank when the whole quantity comes from remaining stock", () => {

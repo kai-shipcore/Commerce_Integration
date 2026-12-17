@@ -10,6 +10,7 @@
 
 import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { ContainerPlanningService } from "@/lib/container-planning/service";
+import { ContainerZeroMarkService } from "@/lib/container-zero-marks/service";
 import {
   PlanningScenarioRepository,
   type ScenarioItemInput,
@@ -52,6 +53,8 @@ export interface ScenarioItemPatch {
   container_id: number;
   master_sku: string;
   qty: number | null;
+  /** With qty 0: the 0 was typed into the cell and stays on show. */
+  zero_mark?: boolean;
 }
 
 /** Every entry names its container (number and status) so the preview can list
@@ -300,7 +303,7 @@ export const PlanningScenarioService = {
   // ─── Overlay ─────────────────────────────────────────────────────────
 
   async getOverlay(rawId: string | number, actor: ScenarioActor): Promise<{
-    items: Array<{ container_id: string; master_sku: string; qty: number }>;
+    items: Array<{ container_id: string; master_sku: string; qty: number; zero_mark: boolean }>;
     containers: Array<{ container_id: string; eta_date: string | null }>;
   }> {
     const scenario = await loadViewable(rawId, actor);
@@ -326,7 +329,7 @@ export const PlanningScenarioService = {
       const master_sku = patch.master_sku.trim().toUpperCase();
       if (!master_sku) continue;
       if (patch.qty === null) deletes.push({ container_id: patch.container_id, master_sku });
-      else upserts.push({ container_id: patch.container_id, master_sku, qty: patch.qty });
+      else upserts.push({ container_id: patch.container_id, master_sku, qty: patch.qty, ...(patch.zero_mark === true ? { zero_mark: true } : {}) });
     }
 
     await PlanningScenarioRepository.upsertItems(id, upserts);
@@ -445,7 +448,7 @@ export const PlanningScenarioService = {
     // Reading the tab is enough to apply it — the write lands on Live, which
     // the route guards with demand-planning.edit, and a locked tab is not
     // itself modified here.
-    await loadViewable(rawId, actor);
+    const scenario = await loadViewable(rawId, actor);
     // The preview is recomputed here and the selection applied to it, so a
     // key that no longer differs from Live is simply not written.
     const diff = selectFromDiff(
@@ -481,6 +484,19 @@ export const PlanningScenarioService = {
     for (const removal of diff.removed) {
       for (const itemId of removal.item_ids) {
         await ContainerPlanningService.deleteItem(itemId);
+      }
+    }
+    // A quantity the tab took out with a typed 0 shows that 0 on Live too.
+    if (diff.removed.length > 0) {
+      const tabItems = await PlanningScenarioRepository.getItems(parseId(scenario.id));
+      const marked = new Set(tabItems.filter((item) => item.qty === 0 && item.zero_mark).map((item) => `${item.container_id}::${item.master_sku}`));
+      const byContainer = new Map<number, string[]>();
+      for (const removal of diff.removed) {
+        if (!marked.has(`${removal.container_id}::${removal.master_sku}`)) continue;
+        byContainer.set(removal.container_id, [...(byContainer.get(removal.container_id) ?? []), removal.master_sku]);
+      }
+      for (const [containerId, skus] of byContainer) {
+        await ContainerZeroMarkService.save(containerId, skus.map((master_sku) => ({ master_sku, marked: true })), actor.userId);
       }
     }
     for (const etaChange of diff.eta_changes) {
