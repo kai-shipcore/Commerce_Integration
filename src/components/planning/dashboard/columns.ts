@@ -1452,6 +1452,13 @@ type ConQtyParts = { inbound_qty?: number | null; allocated_remaining_qty?: numb
  * entries: Delete leaves the first, typing 0 the second. The typed 0 is a
  * marker that a quantity was taken out; the cell holds nothing either way.
  */
+/** Con. Qty as a column filter reads it: an empty cell is a blank (null), a
+ *  typed 0 is 0. They are separate entries in the filter's list. */
+export function conQtyFilterValue(shownQty: number, zeroMark: boolean | null | undefined): number | null {
+  if (shownQty > 0) return shownQty;
+  return zeroMark ? 0 : null;
+}
+
 export function conQtyCellText(shownQty: number, zeroMark: boolean | null | undefined): string {
   if (shownQty > 0) return String(shownQty);
   return zeroMark ? "0" : "";

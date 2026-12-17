@@ -13,6 +13,7 @@ import {
   freezeColumnAfterHiding,
   CON_SUBCOLS,
   conQtyCellText,
+  conQtyFilterValue,
   conQtyShown,
   conQtyTotalFor,
   remQtyShown,
@@ -821,6 +822,13 @@ describe("Con. Qty / Rem. Qty split (Floor Mat)", () => {
     // Floor Mat, everything from remaining stock: nothing newly produced.
     expect(sub("inb_qty").val(marked(7, 7), container, fm)).toBe(0);
     expect(sub("inb_qty").val(marked(30, 5), container, fm)).toBe(25);
+  });
+
+  it("gives a column filter a blank for an empty cell and 0 for a typed 0", () => {
+    expect(conQtyFilterValue(0, false)).toBeNull();
+    expect(conQtyFilterValue(0, undefined)).toBeNull();
+    expect(conQtyFilterValue(0, true)).toBe(0);
+    expect(conQtyFilterValue(5, true)).toBe(5);
   });
 
   it("reads an emptied cell and a typed 0 as different entries", () => {
