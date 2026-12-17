@@ -21,6 +21,7 @@ const BodySchema = z.object({
     container_id: z.number().int().positive(),
     master_sku: z.string().trim().min(1),
     qty: z.number().int().min(0).nullable(),
+    zero_mark: z.boolean().optional(),
   })).max(5000).optional(),
   containers: z.array(z.object({
     container_id: z.number().int().positive(),

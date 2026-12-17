@@ -75,11 +75,22 @@ describe("upsertItems", () => {
     ]);
 
     const [query, params] = poolQueryMock.mock.calls[0];
-    expect(sql([query])).toContain("VALUES ($1, $2, $3, $4), ($1, $5, $6, $7)");
+    expect(sql([query])).toContain("VALUES ($1, $2, $3, $4, $5), ($1, $6, $7, $8, $9)");
     expect(sql([query])).toContain(
       "ON CONFLICT (scenario_id, container_id, master_sku) DO UPDATE",
     );
-    expect(params).toEqual([5, 11, "A", 3, 12, "B", 0]);
+    expect(params).toEqual([5, 11, "A", 3, false, 12, "B", 0, false]);
+  });
+
+  it("stores a typed 0, and drops the mark from a cell that holds a quantity", async () => {
+    await PlanningScenarioRepository.upsertItems(5, [
+      { container_id: 11, master_sku: "A", qty: 0, zero_mark: true },
+      { container_id: 12, master_sku: "B", qty: 4, zero_mark: true },
+    ]);
+
+    const [query, params] = poolQueryMock.mock.calls[0];
+    expect(sql([query])).toContain("zero_mark = EXCLUDED.zero_mark");
+    expect(params).toEqual([5, 11, "A", 0, true, 12, "B", 4, false]);
   });
 
   it("does not query at all for an empty batch", async () => {
@@ -135,12 +146,23 @@ describe("snapshotLiveIntoScenario", () => {
 
   it("freezes each container's ETA in the same copy", async () => {
     await PlanningScenarioRepository.snapshotLiveIntoScenario(7);
-    expect(poolQueryMock).toHaveBeenCalledTimes(2);
-    const [query, params] = poolQueryMock.mock.calls[1];
+    expect(poolQueryMock).toHaveBeenCalledTimes(3);
+    const [query, params] = poolQueryMock.mock.calls[2];
     expect(sql([query])).toContain("INSERT INTO shipcore.fc_planning_scenario_containers");
     expect(sql([query])).toContain("SELECT $1, c.id, c.eta_date");
     expect(sql([query])).toContain("WHERE c.status::text <> 'complete'");
     expect(sql([query])).toContain("AND c.eta_date IS NOT NULL");
+    expect(params).toEqual([7]);
+  });
+});
+
+describe("snapshotLiveIntoScenario - typed 0s", () => {
+  it("copies Live's typed 0s as empty cells that show 0, leaving copied quantities alone", async () => {
+    await PlanningScenarioRepository.snapshotLiveIntoScenario(7);
+    const [query, params] = poolQueryMock.mock.calls[1];
+    expect(sql([query])).toContain("SELECT $1, z.container_id, z.master_sku, 0, true");
+    expect(sql([query])).toContain("FROM shipcore.fc_container_zero_marks z");
+    expect(sql([query])).toContain("ON CONFLICT (scenario_id, container_id, master_sku) DO NOTHING");
     expect(params).toEqual([7]);
   });
 });

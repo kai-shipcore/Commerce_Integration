@@ -10,6 +10,7 @@ const repositoryMock = {
   getContainerCategories: vi.fn(),
   getOtherCategoryCbm: vi.fn(),
   getCrossData: vi.fn(),
+  getZeroMarks: vi.fn(),
   getVelocitySnapshot: vi.fn(),
   getInventorySnapshotAsOf: vi.fn(),
   getInventoryHistoryCoverage: vi.fn(),
@@ -82,6 +83,7 @@ beforeEach(() => {
   runVelocitySyncMock.mockResolvedValue({ linkUpserted: 10, customUpserted: 5, linkDeleted: 0, customDeleted: 0 });
   repositoryMock.getContainerCategories.mockResolvedValue([]);
   repositoryMock.getCrossData.mockResolvedValue([]);
+  repositoryMock.getZeroMarks.mockResolvedValue([]);
   repositoryMock.getVelocitySnapshot.mockResolvedValue([]);
   repositoryMock.getInventorySnapshotAsOf.mockResolvedValue([]);
   repositoryMock.getInventoryHistoryCoverage.mockResolvedValue(null);
@@ -250,6 +252,43 @@ describe("DemandPlanningService.getDashboardData floor mat sets", () => {
     repositoryMock.getStatsRows.mockResolvedValue([statsRow("CA-SC-1", { category_code: "SC" })]);
     await DemandPlanningService.getDashboardData(baseQuery);
     expect(findFloorMatSetsMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("DemandPlanningService typed 0 marks", () => {
+  const query = { ...baseQuery, includeContainers: true, rawContainers: true };
+  const header = { id: 1, name: "A", eta: "2026-10-01", cbm_cap: 68, status: "draft" };
+
+  it("puts a typed 0 on the grid as an empty cell, and on a cell that holds an item", async () => {
+    repositoryMock.getContainerHeaders.mockResolvedValue([header]);
+    repositoryMock.getCrossData.mockResolvedValue([{
+      sku: "HAS-ITEM", container_name: "A", item_id: 9, cbm_unit: 0.1,
+      inbound_qty: 5, allocated_remaining_qty: 5, avail_qty: 5, cbm: 0.5,
+      eta: "2026-10-01", open_orders: null, est_sales: null, backorder: null,
+      inv_life: null, est_sod: null, plan_sod: null,
+    }]);
+    repositoryMock.getZeroMarks.mockResolvedValue([
+      { sku: "NO-ITEM", container_name: "A", eta: "2026-10-01" },
+      { sku: "HAS-ITEM", container_name: "A", eta: "2026-10-01" },
+    ]);
+
+    const result = await DemandPlanningService.getContainerDetails(query);
+    const bySku = new Map(result.data.rows.map((row) => [row.sku, row.containers]));
+    expect(bySku.get("NO-ITEM")?.A).toMatchObject({ zero_mark: true, inbound_qty: null, item_id: null, cbm: null });
+    expect(bySku.get("HAS-ITEM")?.A).toMatchObject({ zero_mark: true, inbound_qty: 5, item_id: 9 });
+  });
+
+  it("loads without marks while their table is not there yet", async () => {
+    repositoryMock.getContainerHeaders.mockResolvedValue([header]);
+    repositoryMock.getZeroMarks.mockRejectedValue(Object.assign(new Error("relation does not exist"), { code: "42P01" }));
+    const result = await DemandPlanningService.getContainerDetails(query);
+    expect(result.data.containers.map((row) => row.name)).toEqual(["Base", "A"]);
+  });
+
+  it("does not hide any other failure of the marks query", async () => {
+    repositoryMock.getContainerHeaders.mockResolvedValue([header]);
+    repositoryMock.getZeroMarks.mockRejectedValue(Object.assign(new Error("connection lost"), { code: "08006" }));
+    await expect(DemandPlanningService.getContainerDetails(query)).rejects.toThrow("connection lost");
   });
 });
 

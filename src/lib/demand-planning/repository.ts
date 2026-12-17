@@ -67,6 +67,13 @@ export interface CrossRow {
   plan_sod: null;
 }
 
+/** A Con. Qty cell showing a typed 0. See fc_container_zero_marks. */
+export interface ZeroMarkRow {
+  sku: string;
+  container_name: string;
+  eta: string | null;
+}
+
 export type VelRow = {
   master_sku: string;
   west_90d: number; west_60d: number; west_30d: number;
@@ -492,6 +499,26 @@ export const DemandPlanningRepository = {
       WHERE ${filters.rawContainers ? `c.status != 'complete'` : `c.status IN ${filters.inboundStatuses}`}
         ${categoryJoinWhere}
     `, categoryParams);
+    return result.rows;
+  },
+
+  // The cells showing a typed 0, for the same containers and categories as
+  // getCrossData. A mark usually has no item beside it, which is why it is
+  // not a column of that query.
+  async getZeroMarks(filters: Pick<DashboardFilters, "categoryCodes" | "inboundStatuses"> & { rawContainers: boolean }): Promise<ZeroMarkRow[]> {
+    const categoryCodes = filters.categoryCodes;
+    const categoryJoinWhere = categoryCodes?.length ? "AND p.category_code = ANY($1::text[])" : "";
+    const result = await primary().query<ZeroMarkRow>(`
+      SELECT
+        z.master_sku       AS sku,
+        c.container_number AS container_name,
+        c.eta_date::text   AS eta
+      FROM shipcore.fc_container_zero_marks z
+      JOIN shipcore.fc_containers c ON c.id = z.container_id
+      JOIN shipcore.fc_products p ON p.master_sku = z.master_sku
+      WHERE ${filters.rawContainers ? `c.status != 'complete'` : `c.status IN ${filters.inboundStatuses}`}
+        ${categoryJoinWhere}
+    `, categoryParamsFor(categoryCodes));
     return result.rows;
   },
 

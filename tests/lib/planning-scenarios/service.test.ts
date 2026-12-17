@@ -34,6 +34,10 @@ vi.mock("@/lib/planning-scenarios/repository", () => ({
 vi.mock("@/lib/container-planning/service", () => ({
   ContainerPlanningService: containerServiceMock,
 }));
+const zeroMarkServiceMock = { save: vi.fn() };
+vi.mock("@/lib/container-zero-marks/service", () => ({
+  ContainerZeroMarkService: zeroMarkServiceMock,
+}));
 
 const { PlanningScenarioService } = await import("@/lib/planning-scenarios/service");
 
@@ -132,6 +136,16 @@ describe("saveItems", () => {
     ]);
     expect(repositoryMock.deleteItems).toHaveBeenCalledWith(5, [
       { container_id: 2, master_sku: "DROP" },
+    ]);
+  });
+
+  it("passes a typed 0 on with its mark", async () => {
+    repositoryMock.getById.mockResolvedValue(scenario());
+    await PlanningScenarioService.saveItems("5", OWNER, [
+      { container_id: 1, master_sku: "typed", qty: 0, zero_mark: true },
+    ]);
+    expect(repositoryMock.upsertItems).toHaveBeenCalledWith(5, [
+      { container_id: 1, master_sku: "TYPED", qty: 0, zero_mark: true },
     ]);
   });
 });
@@ -332,6 +346,24 @@ describe("applyToLive", () => {
     expect(containerServiceMock.deleteItem).toHaveBeenCalledWith(102);
     expect(containerServiceMock.deleteItem).toHaveBeenCalledWith(103);
     expect(result.applied).toBe(2);
+  });
+
+  it("shows a typed 0 on Live for a quantity the tab took out with one", async () => {
+    repositoryMock.getItems.mockResolvedValue([
+      { container_id: "1", master_sku: "TYPED", qty: 0, zero_mark: true },
+      { container_id: "1", master_sku: "EMPTIED", qty: 0, zero_mark: false },
+    ]);
+    repositoryMock.getLiveQuantities.mockResolvedValue([
+      { container_id: "1", master_sku: "TYPED", qty: 7, item_ids: [102] },
+      { container_id: "1", master_sku: "EMPTIED", qty: 3, item_ids: [103] },
+    ]);
+
+    await PlanningScenarioService.applyToLive("5", OWNER, false);
+
+    expect(containerServiceMock.deleteItem).toHaveBeenCalledWith(102);
+    expect(containerServiceMock.deleteItem).toHaveBeenCalledWith(103);
+    expect(zeroMarkServiceMock.save).toHaveBeenCalledTimes(1);
+    expect(zeroMarkServiceMock.save).toHaveBeenCalledWith(1, [{ master_sku: "TYPED", marked: true }], "u1");
   });
 
   describe("with a selection from the preview", () => {

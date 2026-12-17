@@ -365,6 +365,53 @@ with a floor on the Min Sales page.
 - **Not applied to an As of view.** The hold is today's state and nothing records its past.
 - Unticking Fixed Size ends the hold at once and the next Sync deletes its row.
 
+### Column filters are judged on Apply, not as values change
+
+On the Demand Planning grid a column filter decides which rows show when Apply is pressed,
+and the list then stays as it is while it is worked on (planning team, 2026-12-17;
+`filterDecisions` in `ag-demand-planning-grid.tsx`, `src/lib/planning/filter-decisions.ts`).
+
+- **Each row's pass / fail is kept from the moment it is first judged.** A row that passed
+  stays when an edit moves it past the filter, and a hidden row stays hidden.
+- **Judged again on:** Apply (an unchanged filter included), a filter added, changed,
+  cleared or undone, another tab, and a reload of the data (Sync, As of, Apply to Live).
+- **It used to keep only the row whose own filtered column was edited.** Deleting a
+  quantity under an Inv. Life filter dropped the row at once, because Inv. Life is computed
+  from the quantity. And pressing Apply on an unchanged filter did nothing, so a row whose
+  Con. Qty had been deleted under "everything but 0" could not be filtered out.
+- **Nothing is judged while the chain is being computed after a load** (`chainSettled`):
+  Inv. Life and the other chain figures are still the previous load's.
+- The toolbar filters (search, sales status, urgency, SKU part) have no Apply and still
+  follow the values.
+
+### A typed 0 in Con. Qty stays on show, and counts for nothing
+
+Typing 0 in a Con. Qty cell on Demand Planning leaves a 0 in the cell (planning team,
+2026-12-17): a mark that a quantity was there and was taken out. Delete, or emptying the
+cell, leaves it blank as before.
+
+- **It is a mark, not a quantity.** The item is deleted exactly as when the cell is
+  emptied, so nothing reads it: container CBM, the header totals, the chain (Est. Sales,
+  Inv. Life, S.O.D.), Workbench, product types, Container Planning. A "blanks" or
+  "everything but 0" filter on Con. Qty does tell the two apart, as it reads the cell.
+- **Stored apart from the items**, in `fc_container_zero_marks` (container, master SKU),
+  for everyone (`src/lib/container-zero-marks/`, `PUT /api/planning/containers/zero-marks`).
+  The grid sets or clears it with each Con. Qty edit (`saveQty`, `typedZero`): typing 0
+  sets it, a quantity or an emptied cell clears it. Only this grid writes it.
+- **Shown only where the cell would be blank** (`inb_qty` in `CON_SUBCOLS`,
+  `conQtyCellText`). A quantity written to the cell from somewhere else (Container
+  Planning, an import, an automatic order) shows as the quantity, and the mark under it is
+  still stored: take that quantity out there and the 0 is back.
+- **"" and "0" are different entries** in edit, paste, copy and undo. Do not turn either
+  into a number on the way: `conQtyCellText` is the one place that writes them.
+- **On a tab** the mark is on the tab's own row (`fc_planning_scenario_items.zero_mark`,
+  only with `qty` 0). Copy Live copies Live's marks. Apply to Live sets the mark on Live
+  for a removal that is applied and was a typed 0; a mark on a cell Live already had empty
+  is not a change and is not listed.
+- **The dashboard loads without the table** (`zeroMarksOrNone`, Postgres `42P01`), so the
+  code can be live before the migration. Saving a 0 then fails with a toast and the
+  quantity is still removed.
+
 ### Inventory Management page (`/planning/inventory-management`)
 
 Every SKU in SKU Master, active and inactive, with stock by warehouse

@@ -1446,6 +1446,17 @@ export function splitsRemainingFromConQty(row: Pick<DemandRow, "sku" | "category
 
 type ConQtyParts = { inbound_qty?: number | null; allocated_remaining_qty?: number | null };
 
+/**
+ * What a Con. Qty cell reads, as text: the quantity, a 0 when one was typed in
+ * and kept (planning team, 2026-12-17), or nothing. "" and "0" are different
+ * entries: Delete leaves the first, typing 0 the second. The typed 0 is a
+ * marker that a quantity was taken out; the cell holds nothing either way.
+ */
+export function conQtyCellText(shownQty: number, zeroMark: boolean | null | undefined): string {
+  if (shownQty > 0) return String(shownQty);
+  return zeroMark ? "0" : "";
+}
+
 /** The number the Con. Qty cell shows and takes: new production for Floor Mat, the item total otherwise. */
 export function conQtyShown(row: Pick<DemandRow, "sku" | "category_code">, cell: ConQtyParts | undefined): number {
   const total = cell?.inbound_qty ?? 0;
@@ -1483,9 +1494,11 @@ export const CON_SUBCOLS: ConSubColDef[] = [
     return qty && cbmUnit ? (Math.round(qty * cbmUnit * 100) / 100).toFixed(2) : "";
   } },
   { id: "inb_qty", label: "Con.\nQty",   w: 48, align: "num", tint: "t-cn", val: (cd, _c, row) => {
-    if (cd.inbound_qty === null || cd.inbound_qty === undefined) return "";
+    // A typed 0 is shown where the cell would otherwise be blank.
+    const typedZero = cd.zero_mark ? 0 : "";
+    if (cd.inbound_qty === null || cd.inbound_qty === undefined) return typedZero;
     // Floor Mat with nothing newly produced: blank, the quantity is under Rem. Qty.
-    if (row && splitsRemainingFromConQty(row)) return conQtyShown(row, cd) || "";
+    if (row && splitsRemainingFromConQty(row)) return conQtyShown(row, cd) || typedZero;
     return cd.inbound_qty;
   } },
   { id: "remaining", label: "Rem. Qty",    w: 54, align: "num", tint: "t-cn",      val: (cd, container, row) => {

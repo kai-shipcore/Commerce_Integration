@@ -58,6 +58,20 @@ import { TransitStockRepository } from "@/lib/transit-stock/repository";
 import type { ContainerRowData, DemandPlanningData, DemandPlanningContainerDetails, DemandRow } from "@/types/demand-planning";
 import { mapContainerDetails } from "./container-details";
 
+/**
+ * The typed-0 marks, or none while their table is not there yet: this code can
+ * reach a server before its migration does, and a marker must not take the
+ * dashboard down. Any other failure is a real one and is thrown.
+ */
+async function zeroMarksOrNone(filters: Parameters<typeof DemandPlanningRepository.getZeroMarks>[0]) {
+  try {
+    return await DemandPlanningRepository.getZeroMarks(filters);
+  } catch (error) {
+    if ((error as { code?: string } | null)?.code === "42P01") return [];
+    throw error;
+  }
+}
+
 // ─── Shared parsing helpers ─────────────────────────────────────────────
 
 // Parses seat / no / color / tone from a master SKU string.
@@ -178,11 +192,12 @@ export const DemandPlanningService = {
         rawContainers: true,
       }),
     ]);
-    const [categories, otherCbm] = await Promise.all([
+    const [categories, otherCbm, zeroMarks] = await Promise.all([
       DemandPlanningRepository.getContainerCategories(headers.map(row => row.id)),
       DemandPlanningRepository.getOtherCategoryCbm(query.categoryCodes),
+      zeroMarksOrNone({ categoryCodes: query.categoryCodes, inboundStatuses: ACTIVE, rawContainers: true }),
     ]);
-    const { containers, crossMap } = mapContainerDetails(headers, categories, cross, todayStr, otherCbm);
+    const { containers, crossMap } = mapContainerDetails(headers, categories, cross, todayStr, otherCbm, zeroMarks);
     const data: DemandPlanningContainerDetails = {
       containers,
       rows: Array.from(crossMap, ([sku, entries]) => ({ sku, containers: Object.fromEntries(entries) })),
@@ -234,12 +249,15 @@ export const DemandPlanningService = {
     ]);
 
     const containerIds = containersResult.map((r) => r.id);
-    const [categoriesResult, crossResult, otherCbmResult] = await Promise.all([
+    const [categoriesResult, crossResult, otherCbmResult, zeroMarksResult] = await Promise.all([
       DemandPlanningRepository.getContainerCategories(containerIds),
       query.includeContainers
         ? DemandPlanningRepository.getCrossData({ ...filters, rawContainers: query.rawContainers })
         : Promise.resolve([]),
       DemandPlanningRepository.getOtherCategoryCbm(query.categoryCodes),
+      query.includeContainers
+        ? zeroMarksOrNone({ ...filters, rawContainers: query.rawContainers })
+        : Promise.resolve([]),
     ]);
 
     const availStockMap = new Map<string, { remaining: number; mistake: number }>();
@@ -380,7 +398,7 @@ export const DemandPlanningService = {
 
     // ── Assemble response ──────────────────────────────────────────────
 
-    const { containers, crossMap } = mapContainerDetails(containersResult, categoriesResult, crossResult, todayStr, otherCbmResult);
+    const { containers, crossMap } = mapContainerDetails(containersResult, categoriesResult, crossResult, todayStr, otherCbmResult, zeroMarksResult);
 
     // Stock the same way: current fc_stats columns, or the inventory history's
     // SKU total (plus current transit) when asOf != today.

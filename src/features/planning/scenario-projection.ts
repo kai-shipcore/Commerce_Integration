@@ -44,6 +44,7 @@ function projectRow(
   row: DemandRow,
   qtyByContainerName: Map<string, number> | undefined,
   etaByContainerName: Map<string, string | null>,
+  zeroMarks?: Set<string>,
 ): DemandRow {
   if (!qtyByContainerName || qtyByContainerName.size === 0) {
     return { ...row, containers: {} };
@@ -53,7 +54,18 @@ function projectRow(
   for (const [containerName, qty] of qtyByContainerName) {
     // A stored 0 is an explicit "this tab ships none of this SKU here", which
     // reads as an empty cell — the same as the Live tab shows for no row.
-    if (qty <= 0) continue;
+    // A 0 that was typed is kept on show: an empty cell that carries the mark.
+    if (qty <= 0) {
+      if (zeroMarks?.has(containerName)) {
+        const live = row.containers?.[containerName];
+        containers[containerName] = {
+          ...emptyCell(etaByContainerName.get(containerName) ?? null),
+          cbm_unit: live?.cbm_unit ?? row.cbm_per_unit ?? null,
+          zero_mark: true,
+        };
+      }
+      continue;
+    }
 
     const live = row.containers?.[containerName];
     const base = live ?? emptyCell(etaByContainerName.get(containerName) ?? null);
@@ -61,6 +73,8 @@ function projectRow(
 
     containers[containerName] = {
       ...base,
+      // Live's mark is Live's: this tab's cell holds a quantity.
+      zero_mark: false,
       item_id: null,
       cbm_unit: cbmUnit,
       inbound_qty: qty,
@@ -92,6 +106,7 @@ export function projectRowsForScenario(
   }
 
   const bySku = new Map<string, Map<string, number>>();
+  const marksBySku = new Map<string, Set<string>>();
   for (const item of overlay?.items ?? []) {
     // A container that has left the inbound set keeps its overlay rows but is
     // no longer a column, so it has no name to project onto.
@@ -104,11 +119,14 @@ export function projectRowsForScenario(
       bySku.set(item.master_sku, qtyByContainerName);
     }
     qtyByContainerName.set(containerName, item.qty);
+    if (item.qty === 0 && item.zero_mark) {
+      marksBySku.set(item.master_sku, (marksBySku.get(item.master_sku) ?? new Set()).add(containerName));
+    }
   }
 
   return {
     ...data,
-    rows: data.rows.map((row) => projectRow(row, bySku.get(row.sku), etaByContainerName)),
-    pinned_rows: data.pinned_rows?.map((row) => projectRow(row, bySku.get(row.sku), etaByContainerName)),
+    rows: data.rows.map((row) => projectRow(row, bySku.get(row.sku), etaByContainerName, marksBySku.get(row.sku))),
+    pinned_rows: data.pinned_rows?.map((row) => projectRow(row, bySku.get(row.sku), etaByContainerName, marksBySku.get(row.sku))),
   };
 }
