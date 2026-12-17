@@ -124,7 +124,7 @@ import { apiPath, withBasePath } from "@/lib/api-path";
 import { useI18n } from "@/lib/i18n/i18n-provider";
 import { filterRowsKeepingDecisions } from "@/lib/planning/filter-decisions";
 import {
-  applyColumnFilters, columnFilterEquals, distinctColumnValuesExcluding, distinctColumnColorsExcluding,
+  applyColumnFilters, BLANK_TOKEN, columnFilterEquals, distinctColumnValuesExcluding, distinctColumnColorsExcluding,
   migrateLegacyValueFilters, CONDITION_OPERATORS,
   type ColumnFilter, type ConditionFilter, type DistinctColor, type DistinctValue,
 } from "@/lib/planning/column-filter";
@@ -907,7 +907,10 @@ function GridColumnMenu({
   const shown = useMemo(() => {
     const term = search.trim().toLowerCase();
     const matched = values.filter((v) => v.label.toLowerCase().includes(term));
-    return valueSort === "asc" ? matched : matched.reverse();
+    if (valueSort === "asc") return matched;
+    // Z→A reverses the values, and the blank entry stays on top either way.
+    const blanks = matched.filter((v) => v.value === BLANK_TOKEN);
+    return [...blanks, ...matched.filter((v) => v.value !== BLANK_TOKEN).reverse()];
   }, [values, search, valueSort]);
 
   useEffect(() => () => resizeCleanupRef.current?.(), []);

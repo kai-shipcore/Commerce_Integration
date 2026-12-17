@@ -182,9 +182,9 @@ describe("distinctColumnValues", () => {
     expect(values.map((v) => v.label)).toEqual(["SKU-1", "SKU-2", "SKU-10"]);
   });
 
-  it("keeps blanks last whatever row they first appear in, with the blank label", () => {
-    const values = distinctOf([{ n: null }, { n: 7 }, { n: 2 }]);
-    expect(values.map((v) => v.label)).toEqual(["2", "7", "(Blank)"]);
+  it("puts blanks first whatever row they first appear in, with the blank label", () => {
+    const values = distinctOf([{ n: 7 }, { n: null }, { n: 2 }]);
+    expect(values.map((v) => v.label)).toEqual(["(Blank)", "2", "7"]);
   });
 
   it("puts numbers above text when one column holds both", () => {
@@ -195,9 +195,9 @@ describe("distinctColumnValues", () => {
   it("counts each distinct value regardless of the new ordering", () => {
     const values = distinctOf([{ n: 10 }, { n: 2 }, { n: 10 }, { n: null }, { n: 2 }, { n: 10 }]);
     expect(values).toEqual([
+      { value: expect.any(String), label: "(Blank)", count: 1 },
       { value: "2", label: "2", count: 2 },
       { value: "10", label: "10", count: 3 },
-      { value: expect.any(String), label: "(Blank)", count: 1 },
     ]);
   });
 
