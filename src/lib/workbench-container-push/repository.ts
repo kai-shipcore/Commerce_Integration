@@ -1,4 +1,7 @@
+import type { Pool } from "pg";
 import { getPrimaryPool } from "@/lib/db/primary-db";
+
+type SqlExecutor = Pick<Pool, "query">;
 
 export type PushableContainerRow = {
   id: string;
@@ -15,13 +18,9 @@ export type PushableContainerRow = {
   items: { sku: string; qty: number }[];
 };
 
-export const WorkbenchContainerPushRepository = {
-  /** Every container in one of `statuses`, with its full item list. */
-  async listContainers(statuses: readonly string[]): Promise<PushableContainerRow[]> {
-    // Dates go out as text: node-pg turns a DATE into a local-midnight Date,
-    // which shifts a day under any non-UTC process timezone.
-    const result = await getPrimaryPool().query<PushableContainerRow>(
-      `SELECT c.id::text AS id,
+// Dates go out as text: node-pg turns a DATE into a local-midnight Date,
+// which shifts a day under any non-UTC process timezone.
+const SELECT_CONTAINER = `SELECT c.id::text AS id,
               c.container_number,
               c.status::text AS status,
               c.dest_warehouse,
@@ -36,11 +35,30 @@ export const WorkbenchContainerPushRepository = {
            SELECT json_agg(json_build_object('sku', i.master_sku, 'qty', i.qty) ORDER BY i.id) AS items
              FROM shipcore.fc_container_items i
             WHERE i.container_id = c.id
-         ) item_list ON TRUE
+         ) item_list ON TRUE`;
+
+export const WorkbenchContainerPushRepository = {
+  /** Every container in one of `statuses`, with its full item list. */
+  async listContainers(statuses: readonly string[]): Promise<PushableContainerRow[]> {
+    const result = await getPrimaryPool().query<PushableContainerRow>(
+      `${SELECT_CONTAINER}
         WHERE c.status::text = ANY($1::text[])
         ORDER BY c.id`,
       [statuses],
     );
     return result.rows;
+  },
+
+  /**
+   * One container with its full item list. Given a transaction's client, it
+   * reads what that transaction has written and not yet committed.
+   */
+  async getContainer(id: string, executor: SqlExecutor = getPrimaryPool()): Promise<PushableContainerRow | null> {
+    const result = await executor.query<PushableContainerRow>(
+      `${SELECT_CONTAINER}
+        WHERE c.id = $1::bigint`,
+      [id],
+    );
+    return result.rows[0] ?? null;
   },
 };

@@ -9,7 +9,12 @@
  * an `x-planning-permission-context: demand-planning` header, checked at the
  * controller layer) — this service does not need to know which UI a call
  * came from, only what to do.
+ *
+ * A container Workbench stores (any status but Draft) is saved to Workbench
+ * as part of the same save, before DP's own tables: see `saveContainer`.
  */
+
+import type { PoolClient } from "pg";
 
 import { logContainerAudit } from "@/lib/container-audit";
 import { invalidatePlanningDashboardCache } from "@/lib/planning/dashboard-cache";
@@ -19,6 +24,7 @@ import { normalizeContainerProductTypes } from "@/lib/planning/container-product
 import {
   ContainerPlanningRepository,
   withTransaction,
+  withRolledBackTransaction,
   type ContainerListFilters,
   type ContainerListRow,
   type ContainerSaveInput,
@@ -27,6 +33,8 @@ import {
   type AuditHistoryFilters,
   type AuditHistoryRow,
 } from "@/lib/container-planning/repository";
+import { WorkbenchContainerPushRepository } from "@/lib/workbench-container-push/repository";
+import { WorkbenchContainerPushService } from "@/lib/workbench-container-push/service";
 
 export type ContainerStatus = "draft" | "final-list-sent" | "packing-list-received" | "complete";
 
@@ -51,6 +59,103 @@ function fromDbStatus(s: string): ContainerStatus {
   return "draft";
 }
 
+/**
+ * On a save's result when the container is saved in DP but is not in
+ * Workbench as DP has it, with the reason. Absent when Workbench has it, for
+ * a draft, and when Workbench is not configured.
+ */
+export type WorkbenchNote = { status: "not_sent"; reason: string };
+
+type Saved<T> = { saved: T; workbench?: WorkbenchNote };
+
+type SaveTarget<T> =
+  | {
+      id: string | number;
+      /** The status before the write, when the caller has just read it. */
+      status?: string;
+      /** The write sets the status, so a draft may become a container Workbench stores. */
+      statusChanges?: boolean;
+    }
+  /** A container being created: how to read its id from what the write returns. */
+  | { created: (saved: T) => string };
+
+const savesInProgress = new Map<string, Promise<unknown>>();
+
+/** Runs the saves of one container one after another, in the order they were asked for. */
+function oneAtATime<T>(containerId: string, task: () => Promise<T>): Promise<T> {
+  const before = savesInProgress.get(containerId) ?? Promise.resolve();
+  const result = before.then(task, task);
+  const settled = result.catch(() => undefined);
+  savesInProgress.set(containerId, settled);
+  void settled.then(() => {
+    if (savesInProgress.get(containerId) === settled) savesInProgress.delete(containerId);
+  });
+  return result;
+}
+
+/**
+ * Saves a container change to Workbench first, then to DP (2026-12-16: the
+ * planning Sync job no longer sends containers; each save does).
+ *
+ * Workbench takes a container as a whole, so it has to be given the state the
+ * change leaves. `write` is therefore run twice: once in a transaction that is
+ * rolled back, to read that state, and again for real once Workbench has
+ * accepted it. If Workbench refuses or cannot be reached, the error is thrown
+ * and DP is left unchanged. `write` must touch nothing but the database
+ * through `client`.
+ *
+ * - No database connection is held while Workbench answers: the pool has five.
+ * - A draft is not sent, and its saves are not slowed down: they take the
+ *   plain path unless the write may change the status.
+ * - Saves of one container run one at a time, so Workbench never ends on a
+ *   state that misses a change made beside it. That holds within one server
+ *   process, which is how the app is deployed.
+ * - A container that cannot be sent as it is (no destination, a warehouse
+ *   Workbench lacks) is still saved; the reason comes back as `workbench`.
+ */
+async function saveContainer<T>(target: SaveTarget<NoInfer<T>>, write: (client: PoolClient) => Promise<T>): Promise<Saved<T>> {
+  const plain = async (): Promise<Saved<T>> => ({ saved: await withTransaction(write) });
+  if (!WorkbenchContainerPushService.isConfigured()) return plain();
+
+  const id = "id" in target ? String(target.id) : null;
+  if ("id" in target && !target.statusChanges) {
+    const status = target.status ?? (await ContainerPlanningRepository.getContainerStatus(String(target.id)));
+    if (status === null || !WorkbenchContainerPushService.isSentStatus(status)) return plain();
+  }
+
+  const throughWorkbench = async (): Promise<Saved<T>> => {
+    const row = await withRolledBackTransaction(async (client) => {
+      const saved = await write(client);
+      const containerId = "id" in target ? String(target.id) : target.created(saved);
+      return WorkbenchContainerPushRepository.getContainer(containerId, client);
+    });
+    let workbench: WorkbenchNote | undefined;
+    if (row && WorkbenchContainerPushService.isSentStatus(row.status)) {
+      const sent = await WorkbenchContainerPushService.sendContainer(row);
+      if (sent.status === "not_sent") workbench = sent;
+    }
+    const saved = await withTransaction(write);
+    return workbench ? { saved, workbench } : { saved };
+  };
+  return id === null ? throughWorkbench() : oneAtATime(id, throughWorkbench);
+}
+
+/** A write to one item, saved through the container it is in. An item that is gone has no container to send. */
+async function saveItem<T>(itemId: number, write: (client: PoolClient) => Promise<T>): Promise<Saved<T>> {
+  const containerId = WorkbenchContainerPushService.isConfigured()
+    ? await ContainerPlanningRepository.getItemContainerId(itemId)
+    : null;
+  if (containerId === null) return { saved: await withTransaction(write) };
+  return saveContainer({ id: containerId }, write);
+}
+
+/** Workbench has no way to take a container back or remove it, so it is said instead. */
+function keptInWorkbench(dbStatusBefore: string, what: string): WorkbenchNote | undefined {
+  if (!WorkbenchContainerPushService.isConfigured()) return undefined;
+  if (!WorkbenchContainerPushService.isSentStatus(dbStatusBefore)) return undefined;
+  return { status: "not_sent", reason: `${what}: Workbench keeps the container as it last received it` };
+}
+
 export const ContainerPlanningService = {
   // ─── List ───────────────────────────────────────────────────────────
 
@@ -60,7 +165,7 @@ export const ContainerPlanningService = {
 
   // ─── Create ─────────────────────────────────────────────────────────
 
-  async createContainer(input: ContainerSaveInput, who: Who): Promise<{ id: string }> {
+  async createContainer(input: ContainerSaveInput, who: Who): Promise<{ id: string; workbench?: WorkbenchNote }> {
     const createStatus = input.status ?? "draft";
     if (createStatus === "packing-list-received") {
       throw new ValidationError("A Packing List file is required before changing the status to Shipped.");
@@ -74,7 +179,7 @@ export const ContainerPlanningService = {
     }
     const distinctSkus = [...new Set(input.items.map((item) => item.sku.trim().toUpperCase()))];
 
-    const { containerId, productTypes } = await withTransaction(async (client) => {
+    const { saved: { containerId, productTypes }, workbench } = await saveContainer<{ containerId: string; productTypes: string[] }>({ created: (saved) => saved.containerId }, async (client) => {
       const missingSkus = await ContainerPlanningRepository.findMissingSkus(distinctSkus, client);
       if (missingSkus.length > 0) {
         throw new ValidationError(`SKU does not exist in fc_products: ${missingSkus.join(", ")}`);
@@ -112,7 +217,7 @@ export const ContainerPlanningService = {
       ip: who.ip,
     });
 
-    return { id: containerId };
+    return { id: containerId, ...(workbench ? { workbench } : {}) };
   },
 
   // ─── PATCH branches ─────────────────────────────────────────────────
@@ -129,13 +234,21 @@ export const ContainerPlanningService = {
     }
   },
 
-  async updateStatus(id: string, existing: ExistingContainerRow, newStatus: ContainerStatus, who: Who): Promise<{ id: string }> {
+  async updateStatus(
+    id: string,
+    existing: ExistingContainerRow,
+    newStatus: ContainerStatus,
+    who: Who,
+  ): Promise<{ id: string; workbench?: WorkbenchNote }> {
     const oldStatus = fromDbStatus(existing.status);
     if (newStatus === "packing-list-received" && oldStatus !== newStatus && !existing.packingListFileId) {
       throw new ValidationError("A Packing List file is required before changing the status to Shipped.");
     }
-    const updated = await ContainerPlanningRepository.updateStatus(id, toDbStatus(newStatus));
-    if (!updated) throw new NotFoundError("Container not found");
+    const { workbench } = await saveContainer({ id, statusChanges: true }, async (client) => {
+      const updated = await ContainerPlanningRepository.updateStatus(id, toDbStatus(newStatus), client);
+      if (!updated) throw new NotFoundError("Container not found");
+    });
+    const note = workbench ?? (newStatus === "draft" ? keptInWorkbench(existing.status, "Set back to Draft") : undefined);
 
     await invalidatePlanningDashboardCache();
 
@@ -153,7 +266,7 @@ export const ContainerPlanningService = {
       });
     }
 
-    return { id };
+    return { id, ...(note ? { workbench: note } : {}) };
   },
 
   async uploadPackingList(id: string, file: File, who: Who): Promise<{ id: string; originalName: string }> {
@@ -280,16 +393,23 @@ export const ContainerPlanningService = {
     return { id };
   },
 
-  async updateDetails(id: string, existing: ExistingContainerRow, details: ContainerDetailsInput, who: Who): Promise<{ id: string; updated: "details" }> {
-    const updated = await ContainerPlanningRepository.updateDetails(id, details);
-    if (!updated) throw new NotFoundError("Container not found");
+  async updateDetails(
+    id: string,
+    existing: ExistingContainerRow,
+    details: ContainerDetailsInput,
+    who: Who,
+  ): Promise<{ id: string; updated: "details"; workbench?: WorkbenchNote }> {
+    const { saved: productTypes, workbench } = await saveContainer({ id, status: existing.status }, async (client) => {
+      const updated = await ContainerPlanningRepository.updateDetails(id, details, client);
+      if (!updated) throw new NotFoundError("Container not found");
 
-    // A caller that does not send product types (the Timeline's date editor)
-    // leaves them as they are. What comes back can be more than was asked
-    // for: the type of a SKU the container holds is always kept.
-    const productTypes = details.productTypes === undefined
-      ? existing.productTypes
-      : await ContainerPlanningRepository.saveProductTypes(id, normalizeContainerProductTypes(details.productTypes));
+      // A caller that does not send product types (the Timeline's date editor)
+      // leaves them as they are. What comes back can be more than was asked
+      // for: the type of a SKU the container holds is always kept.
+      return details.productTypes === undefined
+        ? existing.productTypes
+        : ContainerPlanningRepository.saveProductTypes(id, normalizeContainerProductTypes(details.productTypes), client);
+    });
 
     await invalidatePlanningDashboardCache();
 
@@ -341,12 +461,14 @@ export const ContainerPlanningService = {
       });
     }
 
-    return { id, updated: "details" };
+    return { id, updated: "details", ...(workbench ? { workbench } : {}) };
   },
 
-  async updateEta(id: string, existing: ExistingContainerRow, eta: string, who: Who): Promise<{ id: string }> {
-    const updated = await ContainerPlanningRepository.updateEta(id, eta);
-    if (!updated) throw new NotFoundError("Container not found");
+  async updateEta(id: string, existing: ExistingContainerRow, eta: string, who: Who): Promise<{ id: string; workbench?: WorkbenchNote }> {
+    const { workbench } = await saveContainer({ id, status: existing.status }, async (client) => {
+      const updated = await ContainerPlanningRepository.updateEta(id, eta, client);
+      if (!updated) throw new NotFoundError("Container not found");
+    });
 
     await invalidatePlanningDashboardCache();
 
@@ -360,12 +482,19 @@ export const ContainerPlanningService = {
       });
     }
 
-    return { id };
+    return { id, ...(workbench ? { workbench } : {}) };
   },
 
-  async updateEtaLaxLgb(id: string, existing: ExistingContainerRow, etaLaxLgbDate: string, who: Who): Promise<{ id: string }> {
-    const updated = await ContainerPlanningRepository.updateEtaLaxLgb(id, etaLaxLgbDate);
-    if (!updated) throw new NotFoundError("Container not found");
+  async updateEtaLaxLgb(
+    id: string,
+    existing: ExistingContainerRow,
+    etaLaxLgbDate: string,
+    who: Who,
+  ): Promise<{ id: string; workbench?: WorkbenchNote }> {
+    const { workbench } = await saveContainer({ id, status: existing.status }, async (client) => {
+      const updated = await ContainerPlanningRepository.updateEtaLaxLgb(id, etaLaxLgbDate, client);
+      if (!updated) throw new NotFoundError("Container not found");
+    });
 
     await invalidatePlanningDashboardCache();
 
@@ -379,13 +508,18 @@ export const ContainerPlanningService = {
       });
     }
 
-    return { id };
+    return { id, ...(workbench ? { workbench } : {}) };
   },
 
-  async replaceContainer(id: string, existing: ExistingContainerRow, validated: ContainerSaveInput, who: Who): Promise<{ id: string }> {
+  async replaceContainer(
+    id: string,
+    existing: ExistingContainerRow,
+    validated: ContainerSaveInput,
+    who: Who,
+  ): Promise<{ id: string; workbench?: WorkbenchNote }> {
     const distinctSkus = [...new Set(validated.items.map((item) => item.sku.trim().toUpperCase()))];
 
-    const itemsBefore = await withTransaction(async (client) => {
+    const { saved: itemsBefore, workbench } = await saveContainer({ id, status: existing.status }, async (client) => {
       const locked = await ContainerPlanningRepository.lockContainer(id, client);
       if (!locked) throw new NotFoundError("Container not found");
 
@@ -449,12 +583,12 @@ export const ContainerPlanningService = {
       }
     }
 
-    return { id };
+    return { id, ...(workbench ? { workbench } : {}) };
   },
 
   // ─── Delete ─────────────────────────────────────────────────────────
 
-  async deleteContainer(id: string, who: Who & { role: string | null }): Promise<{ id: string }> {
+  async deleteContainer(id: string, who: Who & { role: string | null }): Promise<{ id: string; workbench?: WorkbenchNote }> {
     const { deletedId, existing } = await withTransaction(async (client) => {
       const found = await ContainerPlanningRepository.getContainerForDelete(id, client);
       if (!found) throw new NotFoundError("Container not found");
@@ -484,7 +618,8 @@ export const ContainerPlanningService = {
       ip: who.ip,
     });
 
-    return { id: deletedId };
+    const workbench = keptInWorkbench(existing.status, "Deleted here");
+    return { id: deletedId, ...(workbench ? { workbench } : {}) };
   },
 
   // ─── Audit history ──────────────────────────────────────────────────
@@ -542,7 +677,7 @@ export const ContainerPlanningService = {
   ): Promise<{ item_id: number; qty: number; allocated_qty: number; cbm_unit: number; total_cbm: number; sku_memo: string | null }> {
     const normalizedSku = masterSku.toUpperCase();
 
-    const result = await withTransaction(async (client) => {
+    const { saved: result } = await saveContainer({ id: containerId }, async (client) => {
       let cbmUnit = rawCbmUnit;
       if (cbmUnit <= 0) {
         cbmUnit = (await ContainerPlanningRepository.getProductCbm(normalizedSku, client)) ?? 0;
@@ -576,7 +711,7 @@ export const ContainerPlanningService = {
   },
 
   async updateItem(itemId: number, qty: number, skuMemo: string | null): Promise<{ qty: number; allocated_qty: number; cbm_unit: number; total_cbm: number }> {
-    const result = await withTransaction(async (client) => {
+    const { saved: result } = await saveItem(itemId, async (client) => {
       const existing = await ContainerPlanningRepository.getItemForUpdate(itemId, client);
       if (!existing) throw new NotFoundError("Item not found");
 
@@ -596,7 +731,7 @@ export const ContainerPlanningService = {
   },
 
   async deleteItem(itemId: number): Promise<void> {
-    await withTransaction(async (client) => {
+    await saveItem(itemId, async (client) => {
       const existing = await ContainerPlanningRepository.getItemForUpdate(itemId, client);
       // DELETE is intentionally idempotent. The dashboard can briefly hold a
       // cached item id after another request already removed the row; treating
@@ -621,7 +756,7 @@ export const ContainerPlanningService = {
   ): Promise<Array<{ sku: string; item_id: number; qty: number; cbm_unit: number; total_cbm: number; allocated_qty: number }>> {
     const skus = items.map((i) => i.sku.toUpperCase());
 
-    const results = await withTransaction(async (client) => {
+    const { saved: results } = await saveContainer({ id: containerId }, async (client) => {
       const cbmMap = await ContainerPlanningRepository.getProductCbmMap(skus, client);
       const out: Array<{ sku: string; item_id: number; qty: number; cbm_unit: number; total_cbm: number; allocated_qty: number }> = [];
 

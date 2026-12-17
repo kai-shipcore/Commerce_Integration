@@ -45,6 +45,24 @@ export async function withTransaction<T>(fn: (client: PoolClient) => Promise<T>)
   }
 }
 
+/**
+ * Runs `fn` in a transaction that is always rolled back, and returns what it
+ * read. For seeing what a write would leave behind without leaving it.
+ */
+export async function withRolledBackTransaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
+  const client = await getPrimaryPool().connect();
+  try {
+    await client.query("BEGIN");
+    return await fn(client);
+  } finally {
+    try {
+      await client.query("ROLLBACK");
+    } finally {
+      client.release();
+    }
+  }
+}
+
 // ─── Types ──────────────────────────────────────────────────────────────
 
 export interface ContainerListFilters {
@@ -551,6 +569,24 @@ export const ContainerPlanningRepository = {
       [id, requested, [...CONTAINER_PRODUCT_TYPES]],
     );
     return normalizeContainerProductTypes(result.rows[0]?.product_types);
+  },
+
+  /** The container's status as stored, without locking the row; null when there is no such container. */
+  async getContainerStatus(id: string, executor: SqlExecutor = pool()): Promise<string | null> {
+    const result = await executor.query<{ status: string }>(
+      `SELECT status::text AS status FROM shipcore.fc_containers WHERE id = $1::bigint`,
+      [id],
+    );
+    return result.rows[0]?.status ?? null;
+  },
+
+  /** The container an item is in, without locking the row; null when there is no such item. */
+  async getItemContainerId(itemId: number, executor: SqlExecutor = pool()): Promise<string | null> {
+    const result = await executor.query<{ container_id: string }>(
+      `SELECT container_id::text AS container_id FROM shipcore.fc_container_items WHERE id = $1`,
+      [itemId],
+    );
+    return result.rows[0]?.container_id ?? null;
   },
 
   async lockContainer(id: string, executor: SqlExecutor): Promise<boolean> {

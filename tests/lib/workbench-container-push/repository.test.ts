@@ -37,3 +37,23 @@ describe("WorkbenchContainerPushRepository.listContainers", () => {
     expect(sql).toContain("LEFT JOIN shipcore.fc_warehouses w");
   });
 });
+
+describe("WorkbenchContainerPushRepository.getContainer", () => {
+  it("reads one container through the executor it is given, so a transaction sees its own writes", async () => {
+    const client = { query: vi.fn().mockResolvedValue({ rows: [{ id: "7", container_number: "137-CA" }] }) };
+
+    const found = await WorkbenchContainerPushRepository.getContainer("7", client as never);
+
+    expect(found).toEqual({ id: "7", container_number: "137-CA" });
+    expect(queryMock).not.toHaveBeenCalled();
+    const [sql, params] = client.query.mock.calls[0];
+    expect(params).toEqual(["7"]);
+    expect(sql).toContain("WHERE c.id = $1::bigint");
+    expect(sql).toContain("FROM shipcore.fc_container_items i");
+  });
+
+  it("is null when there is no such container", async () => {
+    queryMock.mockResolvedValue({ rows: [] });
+    expect(await WorkbenchContainerPushRepository.getContainer("7")).toBeNull();
+  });
+});

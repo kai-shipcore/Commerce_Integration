@@ -4,6 +4,7 @@ import { isCarCoverSku, isSteeringWheelSku } from "@/lib/planning/sku-format";
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
+import { warnIfNotInWorkbench } from "@/features/planning/workbench-container-note";
 import { AgGridProvider, AgGridReact, type CustomCellEditorProps } from "ag-grid-react";
 import { ArrowUpDown, CalendarDays, ChartColumn, ChevronLeft, ChevronRight, ClipboardPaste, Copy, ExternalLink, Scissors, Search } from "lucide-react";
 import {
@@ -6258,15 +6259,16 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
         headers: { "Content-Type": "application/json", ...DEMAND_PLANNING_MUTATION_HEADER },
         body: JSON.stringify({ eta }),
       });
-    if (!response.ok) {
-      toast.error(pick("ETA 변경에 실패했습니다.", "Failed to update ETA."));
+    // The server's reason is shown when it gives one: Workbench refusing the
+    // container is something the planner has to act on.
+    const result = await response.json().catch(() => null) as { success?: boolean; error?: string; data?: unknown } | null;
+    if (!response.ok || !result?.success) {
+      toast.error(pick("ETA 변경에 실패했습니다.", "Failed to update ETA."), {
+        description: typeof result?.error === "string" ? result.error : undefined,
+      });
       return;
     }
-    const result = await response.json().catch(() => null) as { success?: boolean } | null;
-    if (!result?.success) {
-      toast.error(pick("ETA 변경에 실패했습니다.", "Failed to update ETA."));
-      return;
-    }
+    if (!scenario) warnIfNotInWorkbench(result.data, pick);
     setEtaOverrides((current) => new Map(current).set(container.container_id!, eta));
     // The page orders the columns. It is told which tab the date belongs to,
     // so a scenario's ETA never reaches Live's.
@@ -6488,7 +6490,7 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
     const previousPersistence = qtyPersistenceQueueRef.current.get(persistenceKey) ?? Promise.resolve();
     const persistence = previousPersistence.catch(() => {}).then(async () => {
       try {
-        type SavedItem = { success: boolean; qty?: number; total_cbm?: number; item_id?: number; allocated_qty?: number };
+        type SavedItem = { success: boolean; error?: string; qty?: number; total_cbm?: number; item_id?: number; allocated_qty?: number };
         let json: SavedItem;
         // Creates the item, or replaces its quantity if the container already
         // holds the SKU.
@@ -6554,7 +6556,7 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
         } else {
           json = { success: true, qty: 0, allocated_qty: 0 };
         }
-        if (!json.success) throw new Error("Failed to save Con. Qty");
+        if (!json.success) throw new Error(json.error || "Failed to save Con. Qty");
         if (nextQty === 0) serverItemIds.delete(key);
         else if (json.item_id ?? serverItemId) serverItemIds.set(key, (json.item_id ?? serverItemId)!);
         if (qtyOverridesRef.current.get(key) !== optimisticOverride) return;
@@ -6632,7 +6634,14 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
             return next;
           });
         }
-      } catch {
+      } catch (error) {
+        // The cell goes back to what it was, which on its own looks like the
+        // edit was never made. A save Workbench refuses carries the reason.
+        // One toast id, so a run of failed cells does not stack up.
+        toast.error(pick("수량을 저장하지 못했습니다.", "The quantity was not saved."), {
+          id: "con-qty-save-failed",
+          description: error instanceof Error && error.message !== "Failed to save Con. Qty" ? error.message : undefined,
+        });
         // A Live save that fails after Live was left: take the quantity back
         // out of what Live will show on return.
         const parked = targetScenario ? undefined : liveSessionRef.current?.qty;
@@ -6664,7 +6673,7 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
       if (qtyPersistenceQueueRef.current.get(persistenceKey) === persistence) qtyPersistenceQueueRef.current.delete(persistenceKey);
     });
     return true;
-  }, [canEditPlanning, containers, preserveEditedRowUnderFilter, pushSheetHistory, scheduleQtyRenderSync, seasonalFactors]);
+  }, [canEditPlanning, containers, pick, preserveEditedRowUnderFilter, pushSheetHistory, scheduleQtyRenderSync, seasonalFactors]);
 
 const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void> => {
     if (!canEditPlanning || !onSkuCellNoteChange) return;

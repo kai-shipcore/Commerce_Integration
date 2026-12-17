@@ -950,7 +950,6 @@ function SyncConfirmationDialog({
               <li>{pick("Transit 재고와 품절 이력·손실 수요를 다시 계산", "Reconcile transit stock and recalculate OOS history and lost demand")}</li>
               <li>{pick("Link/Custom 판매 통계와 일평균 판매량을 다시 계산", "Recalculate Link/Custom sales statistics and daily averages")}</li>
               <li>{pick("누락된 Master SKU를 보완하고 화면 캐시를 갱신", "Backfill missing Master SKUs and refresh dashboard caches")}</li>
-              <li>{pick("Container 정보를 Workbench System으로 동기화", "Sync Container information to the Workbench System")}</li>
               <li>{pick("활성 SKU의 일평균 판매량(T.Avg 현재)을 Workbench System으로 전송", "Send each active SKU's daily sales rate (T.Avg current) to the Workbench System")}</li>
             </ul>
           </div>
@@ -2134,7 +2133,8 @@ export function DemandPlanningDashboard({ gridMode = "native" }: { gridMode?: "n
       ));
       // Re-read, not Sync. The quantities and ETAs are already in the tables
       // the dashboard reads, and the Sync after each apply took five minutes
-      // to change nothing more. Workbench gets them on the next Sync.
+      // to change nothing more. Workbench has them already: each write was
+      // sent as it was saved.
       refetch();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : pick("반영하지 못했습니다.", "Could not apply to Live."));

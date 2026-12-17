@@ -6,10 +6,6 @@ import {
 } from "@/lib/planning-stats-refresh/repository";
 import { SalesHoldService, type SalesHoldEvaluationResult } from "@/lib/sales-hold/service";
 import {
-  WorkbenchContainerPushService,
-  type WorkbenchContainerPushResult,
-} from "@/lib/workbench-container-push/service";
-import {
   WorkbenchSalesRatePushService,
   type WorkbenchSalesRatePushResult,
 } from "@/lib/workbench-sales-rate-push/service";
@@ -24,17 +20,9 @@ async function execute(jobId: string): Promise<void> {
   const job = await PlanningStatsRefreshRepository.markRunning(jobId);
   if (!job) return;
 
-  // The container push to Workbench shares nothing with the stats refresh, so
-  // it runs alongside it, and its outcome is recorded whichever way the
-  // refresh ends. It is not allowed to fail the job. The catch is attached
-  // now, not at the await below: a rejection while the refresh is still
-  // running would otherwise be an unhandled rejection.
-  const workbenchPush = WorkbenchContainerPushService.push({ requestId: job.correlation_id })
-    .catch((error: unknown): WorkbenchContainerPushResult => ({
-      status: "skipped",
-      reason: `Workbench push crashed: ${errorMessage(error)}`,
-    }));
-
+  // Containers are not sent to Workbench from here any more (2026-12-16):
+  // each container save sends its own container, in ContainerPlanningService.
+  // Jobs recorded before that carry the push's outcome as `result.workbench`.
   try {
     const result = await DemandPlanningService.refreshStats(job.payload);
     if (!result) throw new Error("No database connection available");
@@ -56,12 +44,11 @@ async function execute(jobId: string): Promise<void> {
     }));
     await PlanningStatsRefreshRepository.markSucceeded(jobId, {
       ...result,
-      workbench: await workbenchPush,
       salesHold,
       workbenchSalesRates,
     });
   } catch (error: unknown) {
-    await PlanningStatsRefreshRepository.markFailed(jobId, errorMessage(error), { workbench: await workbenchPush });
+    await PlanningStatsRefreshRepository.markFailed(jobId, errorMessage(error));
   }
 }
 

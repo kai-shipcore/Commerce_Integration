@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { toast } from "sonner";
+import { warnIfNotInWorkbench } from "@/features/planning/workbench-container-note";
 import { CalendarRange, ChevronDown, ChevronLeft, ChevronRight, ExternalLink, FileDown, History, List, Plus, Search, X } from "lucide-react";
 import { ContainerHistoryTab } from "./container-history-tab";
 import * as XLSX from "xlsx";
@@ -827,6 +828,7 @@ export function ContainerTimelinePage() {
         body: JSON.stringify(requestBody),
       });
       const json = await response.json();
+      if (response.ok && json.success) warnIfNotInWorkbench(json.data, pick);
 
       if (!response.ok || !json.success) {
         setContainers(previous);
@@ -922,7 +924,8 @@ export function ContainerTimelinePage() {
           etaLaxLgb: dates.etaLaxLgbDate,
         }),
       });
-      const json = await response.json() as { success?: boolean; error?: string };
+      const json = await response.json() as { success?: boolean; error?: string; data?: unknown };
+      if (response.ok && json.success) warnIfNotInWorkbench(json.data, pick);
       if (!response.ok || !json.success) throw new Error(json.error ?? "Failed to save calendar event");
       setCreateEventDate(null);
       setSelected(updatedContainer);

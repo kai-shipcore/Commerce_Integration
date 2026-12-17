@@ -20,6 +20,7 @@ import * as path from "path";
 import { logAudit } from "@/lib/audit";
 import { invalidatePlanningDashboardCache } from "@/lib/planning/dashboard-cache";
 import { ContainerImportRepository } from "@/lib/container-import/repository";
+import { WorkbenchContainerPushService } from "@/lib/workbench-container-push/service";
 
 export type LogEntry = { line: string; isError?: boolean };
 export type RunPayload = LogEntry | { done: true; exitCode: number; cancelled?: boolean };
@@ -107,6 +108,33 @@ function makeSseStream(run: ActiveRun): ReadableStream {
   });
 }
 
+/** Never throws: the import itself has succeeded, and what Workbench took is a line in its log. */
+async function sendImportedContainers(run: ActiveRun): Promise<void> {
+  emit(run, { line: "Sending containers to Workbench..." });
+  try {
+    const result = await WorkbenchContainerPushService.push();
+    if (result.status === "skipped") {
+      emit(run, { line: `Workbench: not sent (${result.reason})`, isError: true });
+      return;
+    }
+    emit(run, {
+      line: `Workbench: ${result.created} new, ${result.updated} updated, ${result.unchanged} unchanged, `
+        + `${result.failed} failed, ${result.skipped} not sent`,
+      ...(result.failed > 0 ? { isError: true } : {}),
+    });
+    for (const [reason, count] of Object.entries(result.skipReasons)) {
+      emit(run, { line: `Workbench: ${count} not sent: ${reason}` });
+    }
+    for (const failed of result.failedContainers ?? []) {
+      const missing = failed.missingSkuCount > 0 ? [`${failed.missingSkuCount} SKUs Workbench does not have`] : [];
+      emit(run, { line: `Workbench: ${failed.containerNumber} failed: ${[...missing, ...failed.problems].join("; ")}`, isError: true });
+    }
+    for (const error of result.errors) emit(run, { line: `Workbench: ${error}`, isError: true });
+  } catch (error) {
+    emit(run, { line: `Workbench: ${error instanceof Error ? error.message : String(error)}`, isError: true });
+  }
+}
+
 function startImportJob(run: ActiveRun, tab: string | undefined, forceDownload: boolean, who: Who) {
   // Spawn the current Node binary with the local tsx CLI directly — spawning
   // "npx" fails with ENOENT on Windows (it's npx.cmd there) and on any machine
@@ -151,9 +179,17 @@ function startImportJob(run: ActiveRun, tab: string | undefined, forceDownload: 
 
   child.on("close", (code) => {
     if (run.cancelled) return;
-    emit(run, { done: true, exitCode: code ?? 1 });
-    if (code === 0 && !run.dryRun) {
-      void invalidatePlanningDashboardCache();
+    const imported = code === 0 && !run.dryRun;
+    if (imported) void invalidatePlanningDashboardCache();
+    if (imported && WorkbenchContainerPushService.isConfigured()) {
+      // The script writes the container tables itself, past
+      // ContainerPlanningService, so nothing has sent these containers to
+      // Workbench. Send every sendable one before the run is reported done.
+      void sendImportedContainers(run).finally(() => {
+        if (!run.done) emit(run, { done: true, exitCode: 0 });
+      });
+    } else {
+      emit(run, { done: true, exitCode: code ?? 1 });
     }
     void logAudit({
       entityType: "container_import",

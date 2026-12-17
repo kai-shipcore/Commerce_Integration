@@ -40,7 +40,7 @@ Several pages pull from the Supabase lookup DB (or reconcile purely within the p
 | Demand Planning dashboard, SKU Forecasts, OOS Impact | Supabase `ecommerce_data.coverland_inventory_by_warehouse`, `vw_coverland_inventory_history`, and (via the Velocity sync it runs first) `vw_sales_order_items_link_new` / `_custom_new` | `shipcore.fc_velocity_link_snapshot`, `fc_velocity_custom_snapshot`, `fc_stats`, `fc_stats_custom`, `fc_inventory_history_snapshot`, `fc_products` (backfill only) |
 | SKU Master admin (`/planning/sku-master`) | Supabase `ecommerce_data.coverland_inventory_by_warehouse` | `shipcore.fc_products` |
 | Transit Stock (`/planning/transit-stock`) | primary `fc_transit_records` only | `fc_stats.transit_stock`, `fc_stats_custom.transit_stock` |
-| Demand Planning Sync (same job, outbound) | primary `fc_containers`, `fc_container_items` | **Workbench** `POST /api/v1/inbound-containers/import` (external, via `WORKBENCH_API_*`) |
+| Every container save (not the Sync: Container Planning, Container Timeline, the Demand Planning grid, Apply to Live) | the container as the save leaves it | **Workbench** `POST /api/v1/inbound-containers/import` (external, via `WORKBENCH_API_*`), then primary `fc_containers`, `fc_container_items` |
 | Demand Planning Sync (same job, outbound, after the refresh) | the dashboard's T.Avg current for every active SKU | **Workbench** `POST /api/v1/master-product-sales-rates/import` (external, via `WORKBENCH_API_*`) |
 
 - The Demand Planning row is **one shared pipeline** (`DemandPlanningService.refreshStats()`, queued via `PlanningStatsRefreshService`) triggered from three different pages' "Sync" buttons — clicking any of them runs the identical job, not three separate ones.
@@ -56,18 +56,19 @@ Several pages pull from the Supabase lookup DB (or reconcile purely within the p
   - `fc_sku_min_sales.min_total_avg_curr` is nullable since this change: a registration is a fixed T.Avg floor, a reference, or both.
 - That pipeline's `fc_products` backfill (`SkuMasterRepository.insertMissingProducts`) is **insert-only**: it fills in a `fc_products` row for any master SKU seen in inventory/velocity data that doesn't have one yet, but never touches a row that already exists — so it can't undo a manual deactivation. The SKU Master admin page's own sync (`upsertProductsFromSync`) is a true upsert that fills in blank `product_name` / `category` on existing rows, but it **no longer touches `status`** on conflict either. It used to force `status = 'active'`, so every manual Inactive was silently reverted by the next "Sync Inventory" click (reported 2026-11 for `CC-03-CLSS-J-GR-1TO`). Consequence: a SKU that was deactivated and later reappears in inventory stays inactive until someone sets it back to Active via Edit.
 - **Every Active SKU is on the grid, with or without stock and sales** (planning team, 2026-12-03). The grid lists `fc_stats` / `fc_stats_custom` rows, and the refresh only wrote one for a SKU found in the inventory feed or the sales snapshot. A product registered ahead of its first container had neither, so it was missing, and its container quantity with it (11 floor mats on `10-CA-FLOOR`; 23 Active SKUs in all). Step 1a (`insertMissingStatsRows`) now inserts a zero row for every Active `fc_products` SKU that has none, before the transit reconciliation. Insert-only, and it runs in the Sync: a SKU set to Active shows after the next Sync, not at once. The job result counts them as `statsRowsAdded`.
-- The same Sync job also **pushes DP's containers to Coverland Workbench** (`WorkbenchContainerPushService`, `src/lib/workbench-container-push/`).
-  - **When it runs:** alongside `refreshStats()`, not as one of its steps. Its outcome lands in the job's `result.workbench` whether the refresh succeeds or fails, and it never fails the job. With `WORKBENCH_API_URL` or `WORKBENCH_API_KEY` unset it is skipped.
-  - **Where people see it:** the Demand Planning dashboard shows the outcome as a toast once the Sync finishes (`workbenchPushNotice` in `src/features/planning/workbench-push-notice.ts`), and the Sync History dialog lists it per job. No toast appears when the push is not configured.
-  - **What it sends:** `packing_received` → `CARGO_LOADED`, `shipped` → `IN_TRANSIT`, `complete` → `DELIVERED`. Drafts are not sent.
-  - **Each container is a complete replacement.** Workbench replaces status, destination, both ETAs and the item list on every Sync, so an edit made to those in Workbench is overwritten. Received quantities are Workbench's own and are never sent.
-  - **Deleted containers stay in Workbench.** A container deleted in DP is never sent again, so Workbench keeps it.
-  - **Destination:** `dest_warehouse` is a DP warehouse *code*. It is matched to a Workbench warehouse by name, against either that code or its `fc_warehouses.warehouse_name`, ignoring case, spaces and punctuation. A container with no destination, or one Workbench does not have, is skipped and counted in `skipReasons`.
-  - **Timezones:** the warehouse ETA is sent in that warehouse's `fc_warehouses.timezone`, because not every destination is in California (TTM is America/Chicago). The port ETA is always LA / Long Beach.
-  - **Errors:** a 422 rejects the whole request, so the batch is resent one container at a time and only the bad ones fail. A 401, 404 or outage stops the push.
-  - **Why containers failed:** each rejected container's 422 is parsed (`parseImportRejection`) into `failedContainers` and a de-duplicated `missingSkus` / `missingSkuCount` (SKUs with no Workbench master product).
-    - Workbench lists at most 50 problems per rejection. When one is cut short, the push pages through `GET /api/v1/master-products` to finish the list; `missingSkusComplete: false` means it could not.
-    - `errors` holds only failures that are not about a container. The Sync History detail pane explains every result field (`sync-result-details.tsx`).
+- **A container is saved to Workbench as it is saved here, not by the Sync** (Taeho, 2026-12-16; `saveContainer` in `src/lib/container-planning/service.ts`, `WorkbenchContainerPushService.sendContainer` in `src/lib/workbench-container-push/`). Workbench is to become the only store of containers; this is the first of two steps, and DP's container tables are still what every DP screen reads.
+  - **Workbench first, then DP.** The write is run once in a transaction that is rolled back, to read the container as the change leaves it; that is sent; only when Workbench accepts it is the write run for real. Workbench takes a container whole, which is why it needs the state and not the change.
+  - **Workbench refusing stops the save.** A 422 (a SKU with no Workbench master product, a draft product, an item removed that has a received quantity) is a 400 with Workbench's reason, and a 401, 404 or outage is a 503. Nothing is saved in DP either way. The Sync used to record these quietly in `result.workbench`.
+  - **Drafts are not sent and not slowed down.** `packing_received` → `CARGO_LOADED`, `shipped` → `IN_TRANSIT`, `complete` → `ARRIVED` (Workbench's name for `DELIVERED` since 2026-12-15). A draft save takes the plain path. A draft whose status changes is sent then.
+  - **Saves of one container run one at a time** (`oneAtATime`), so two cells edited together cannot leave Workbench on a state that misses one. That holds inside one server process, which is how the app runs (`pm2`, `next start`). No database connection is held while Workbench answers: the pool has five.
+  - **A container that cannot be sent as it is, is still saved.** No destination, a warehouse Workbench lacks or has no time zone for, more than 500 SKUs: the save answers with `data.workbench` (`{ status: "not_sent", reason }`) and the screen shows a warning (`warnIfNotInWorkbench`). Item and auto-fill saves do not return it.
+  - **Workbench cannot take a container back.** Set back to Draft or deleted here, it stays in Workbench as last received, and the save says so through the same `data.workbench`. A changed container number is a new container to Workbench, and the old number stays.
+  - **A write path that skips `ContainerPlanningService` sends nothing.** The admin sheet import writes the tables from its own script, so `ContainerImportService` sends every sendable container (`WorkbenchContainerPushService.push`) when the script succeeds. Stock allocation is Draft-only and the CBM cascade changes nothing Workbench stores. A new write path has to go through `saveContainer`.
+  - **Each container is a complete replacement.** Workbench replaces status, destination, both ETAs and the item list, so an edit made to those in Workbench is overwritten by the next save of that container here. Received quantities are Workbench's own and are never sent.
+  - **Destination:** `dest_warehouse` is a DP warehouse *code*. It is matched to a Workbench warehouse by name, against either that code or its `fc_warehouses.warehouse_name`, ignoring case, spaces and punctuation. Workbench's warehouse list is kept for five minutes and read again before a warehouse is reported missing.
+  - **Timezones:** dates are sent as the day alone. Workbench reads the warehouse stop in its own warehouse's time zone and the port stop in the route location's (LA / Long Beach, registered by the first send that needs it).
+  - **With `WORKBENCH_API_URL` or `WORKBENCH_API_KEY` unset** nothing is sent and every save goes straight to DP.
+  - **Sync History:** jobs from before this change carry the old push's outcome as `result.workbench`, which the detail pane (`sync-result-details.tsx`) and `workbenchPushNotice` still read. New jobs have none.
   - **Auth:** `X-Api-Key`, never `Authorization: Bearer`. Workbench's CloudFront strips `Authorization` from GETs.
 - After a successful refresh the Sync job also **pushes each active SKU's daily sales rate to Workbench** (`WorkbenchSalesRatePushService`, `src/lib/workbench-sales-rate-push/`), for the pre-order team, which reads `master_product_sales_rate` in Workbench's database.
   - **What it sends:** the dashboard's **T.Avg current** per master SKU: the figure the order calculation reads, with a manual override, the Min Sales floor and reference sales applied. It is read through `DemandPlanningService.getDashboardData` (link mode, no category filter, the Sync's own sales-window weights), so it cannot drift from the dashboard. Only active SKUs are sent (planning team, 2026-11-23).
@@ -199,8 +200,10 @@ too. From then on the tab follows Live for neither; both stay editable in the ta
     before the copy change still leaves Live's draft quantities alone.
   - **It re-reads the dashboard, it does not Sync** (`refetch` in
     `demand-planning-data.ts`). It used to call `reload()`, which is the full Sync: five
-    minutes after every apply for a change already in `fc_container_items`. Consequence:
-    Workbench gets the applied containers on the next Sync, not at once.
+    minutes after every apply for a change already in `fc_container_items`.
+  - **Each applied cell and ETA is its own container save**, so Workbench has them when
+    the apply returns. One that Workbench refuses stops the apply there, with the earlier
+    ones saved.
 
 ### A container shows on the product types set on it, not on what it holds
 
@@ -487,9 +490,9 @@ Inngest (`src/lib/inngest/`) handles event-driven background workflows. The clie
 - `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM` — Password reset email
 - `NEXT_PUBLIC_APP_URL` — Public-facing URL
 
-**Coverland Workbench** (the container push in the planning Sync job):
+**Coverland Workbench** (container saves, and the sales rate push in the planning Sync job):
 - `WORKBENCH_API_URL` — Workbench origin, no path: `https://staging.cowork.coverland.com` or `https://cowork.coverland.com`.
-- `WORKBENCH_API_KEY` — The Demand Pilot service account's key for that same environment. Each environment has its own key, so a staging key against production answers 401. It is a password: keep it in server env only. Hand it over through a password manager, never chat or git. With either variable unset, the push is skipped.
+- `WORKBENCH_API_KEY` — The Demand Pilot service account's key for that same environment. Each environment has its own key, so a staging key against production answers 401. It is a password: keep it in server env only. Hand it over through a password manager, never chat or git. With either variable unset, nothing is sent. A wrong key does more than skip: every save of a non-draft container fails with a 503 until it is fixed.
 
 **Forecasting service** (the Planning pages: Demand Forecast, Action List, Forecast Validation):
 - `AI_SERVICE_URL` — Where the FastAPI forecast service lives. Defaults to `http://localhost:8000`.
