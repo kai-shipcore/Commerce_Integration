@@ -589,6 +589,17 @@ export const ContainerPlanningRepository = {
     return result.rows[0]?.container_id ?? null;
   },
 
+  /** The containers these items are in, without locking; an item that is gone is left out. */
+  async getItemContainerIds(itemIds: number[], executor: SqlExecutor = pool()): Promise<string[]> {
+    const result = await executor.query<{ container_id: string }>(
+      `SELECT DISTINCT container_id::text AS container_id
+         FROM shipcore.fc_container_items
+        WHERE id = ANY($1::bigint[])`,
+      [itemIds],
+    );
+    return result.rows.map((row) => row.container_id);
+  },
+
   async lockContainer(id: string, executor: SqlExecutor): Promise<boolean> {
     const result = await executor.query(`SELECT id FROM shipcore.fc_containers WHERE id = $1::bigint FOR UPDATE`, [id]);
     return (result.rowCount ?? 0) > 0;

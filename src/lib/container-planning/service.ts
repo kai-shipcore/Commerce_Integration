@@ -748,6 +748,44 @@ export const ContainerPlanningService = {
     await invalidatePlanningDashboardCache();
   },
 
+  /**
+   * Deletes several items of one container as one save.
+   *
+   * Workbench takes a container whole and refuses it while any SKU in it has
+   * no Workbench master product. Deleting such SKUs one request at a time
+   * therefore never gets through when there are two or more: each delete is
+   * refused for the ones still there (237-CA-SEAT, 2026-12-16: seven dead
+   * seat cover part SKUs, cleared by hand). In one save the state Workbench
+   * is given has none of them.
+   *
+   * Like `deleteItem`, an item that is already gone is skipped.
+   */
+  async deleteItems(itemIds: number[]): Promise<{ deleted: number }> {
+    const ids = [...new Set(itemIds)];
+    if (ids.length === 0) return { deleted: 0 };
+    const containerIds = await ContainerPlanningRepository.getItemContainerIds(ids);
+    if (containerIds.length === 0) return { deleted: 0 };
+    if (containerIds.length > 1) throw new ValidationError("Selected SKUs must belong to the same container.");
+
+    const { saved: deleted } = await saveContainer({ id: containerIds[0] }, async (client) => {
+      let count = 0;
+      for (const itemId of ids) {
+        const existing = await ContainerPlanningRepository.getItemForUpdate(itemId, client);
+        if (!existing) continue;
+        await ContainerPlanningRepository.deleteRemainingAllocationsForContainerItem(client, {
+          containerId: existing.containerId,
+          masterSku: existing.masterSku,
+        });
+        await ContainerPlanningRepository.deleteItem(itemId, client);
+        count += 1;
+      }
+      return count;
+    });
+
+    await invalidatePlanningDashboardCache();
+    return { deleted };
+  },
+
   // ─── Auto-fill ──────────────────────────────────────────────────────
 
   async autoFill(
