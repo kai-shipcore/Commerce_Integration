@@ -31,6 +31,7 @@ import {
   COLUMN_WIDTHS_STORAGE_KEY,
   CON_SUBCOLS,
   conQtyCellText,
+  conQtyFilterValue,
   conQtyShown,
   conQtyTotalFor,
   remQtyShown,
@@ -4964,9 +4965,24 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
     return parsed.kind === "base" ? baseColumnValue(parsed.id, row) : containerSubColumnValue(parsed.container, parsed.sub, row);
   }, [containerSubColumnValue, formulaEvaluator]);
 
+  /**
+   * What a column filter reads. The same as `columnMenuValue`, except Con. Qty:
+   * an empty cell is a blank here and a typed 0 is 0, as the cell shows them.
+   * Sorting and formulas go on reading both as the number 0.
+   */
+  const columnFilterValue = useCallback((key: string, row: DemandRow): unknown => {
+    const parsed = isFormulaId(key) ? null : parseColumnMenuKey(key);
+    if (parsed?.kind === "con" && parsed.sub === "inb_qty") {
+      const raw = row.containers?.[parsed.container];
+      const override = qtyOverrides.get(`${row.sku}::${parsed.container}`);
+      return conQtyFilterValue(conQtyShown(row, conQtyParts(raw, override)), override?.zero_mark ?? raw?.zero_mark);
+    }
+    return columnMenuValue(key, row);
+  }, [columnMenuValue, qtyOverrides]);
+
   const columnMenuAccessors = useCallback((keys: Iterable<string>): Record<string, (row: DemandRow) => unknown> =>
-    Object.fromEntries([...new Set(keys)].map((key) => [key, (row: DemandRow) => columnMenuValue(key, row)])),
-  [columnMenuValue]);
+    Object.fromEntries([...new Set(keys)].map((key) => [key, (row: DemandRow) => columnFilterValue(key, row)])),
+  [columnFilterValue]);
 
   /**
    * Converts pre-`hidden` column filters, once there are rows to invert them
@@ -4995,9 +5011,9 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
   }, [columnMenuAccessors, containerDetailsLoaded, data.rows, onColumnFiltersChange, storedColumnFilters]);
 
   const columnMenuLabel = useCallback((key: string, row: DemandRow): string => {
-    const value = columnMenuValue(key, row);
+    const value = columnFilterValue(key, row);
     return value === null || value === undefined ? "" : String(value);
-  }, [columnMenuValue]);
+  }, [columnFilterValue]);
 
   // Default white/tint backgrounds stay out of the Sheets-style menu. Edited
   // ADS is the exception: its automatic red is meaningful user state and must

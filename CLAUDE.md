@@ -392,8 +392,12 @@ cell, leaves it blank as before.
 
 - **It is a mark, not a quantity.** The item is deleted exactly as when the cell is
   emptied, so nothing reads it: container CBM, the header totals, the chain (Est. Sales,
-  Inv. Life, S.O.D.), Workbench, product types, Container Planning. A "blanks" or
-  "everything but 0" filter on Con. Qty does tell the two apart, as it reads the cell.
+  Inv. Life, S.O.D.), Workbench, product types, Container Planning.
+- **A column filter on Con. Qty lists the two apart**: `(Blank)` for an empty cell, `0`
+  for a typed 0 (`columnFilterValue`, `conQtyFilterValue`). Until 2026-12-17 the filter
+  read every empty cell as the number 0, so the list had one `0` entry for both. A filter
+  saved before then that hides `0` no longer hides the empty cells, and a condition such
+  as `= 0` or `< 5` no longer matches them. Sorting and formulas still read both as 0.
 - **Stored apart from the items**, in `fc_container_zero_marks` (container, master SKU),
   for everyone (`src/lib/container-zero-marks/`, `PUT /api/planning/containers/zero-marks`).
   The grid sets or clears it with each Con. Qty edit (`saveQty`, `typedZero`): typing 0
