@@ -53,9 +53,12 @@ type WorkbenchStatus = (typeof WORKBENCH_STATUS_BY_DP_STATUS)[keyof typeof WORKB
  * warehouse stop's in the Workbench warehouse's: DP's dates are sent as the
  * day alone and no time zone is sent.
  */
+/** The route location DP's port ETA is the arrival at. */
+export const PORT_LOCATION_NAME = "Los Angeles / Long Beach";
+
 const PORT_LOCATION = {
   type: "SEAPORT",
-  name: "Los Angeles / Long Beach",
+  name: PORT_LOCATION_NAME,
   code: null,
   countryCode: "US",
   timeZone: "America/Los_Angeles",

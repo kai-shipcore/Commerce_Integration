@@ -140,7 +140,7 @@ describe("snapshotLiveIntoScenario", () => {
     const [query, params] = poolQueryMock.mock.calls[0];
     expect(sql([query])).toContain("INSERT INTO shipcore.fc_planning_scenario_items");
     // Not a status list: a list is what left draft containers out of the copy.
-    expect(sql([query])).toContain("WHERE c.status::text <> 'complete'");
+    expect(sql([query])).toContain("WHERE c.status::text NOT IN ('complete', 'cancelled')");
     expect(params).toEqual([7]);
   });
 
@@ -150,7 +150,7 @@ describe("snapshotLiveIntoScenario", () => {
     const [query, params] = poolQueryMock.mock.calls[2];
     expect(sql([query])).toContain("INSERT INTO shipcore.fc_planning_scenario_containers");
     expect(sql([query])).toContain("SELECT $1, c.id, c.eta_date");
-    expect(sql([query])).toContain("WHERE c.status::text <> 'complete'");
+    expect(sql([query])).toContain("WHERE c.status::text NOT IN ('complete', 'cancelled')");
     expect(sql([query])).toContain("AND c.eta_date IS NOT NULL");
     expect(params).toEqual([7]);
   });

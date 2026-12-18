@@ -66,7 +66,7 @@ describe("DemandPlanningRepository.getOtherCategoryCbm", () => {
     expect(sql).toContain("AND NOT COALESCE((UPPER(p.category_code) = ANY($1::text[])");
     // An Inactive SKU stays out of the total, as it stays off the grid.
     expect(sql).toContain("p.status = 'active'");
-    expect(sql).toContain("c.status != 'complete'");
+    expect(sql).toContain("c.status NOT IN ('complete', 'cancelled')");
     expect(sql).toContain("COALESCE(s.cbm_unit, p.cbm_per_unit, 0)");
   });
 });
@@ -256,7 +256,7 @@ describe("raw container detail scope", () => {
       inboundStatuses: "('shipped', 'packing_received')", rawContainers: true,
     });
     const [sql, params] = primaryQueryMock.mock.calls[0];
-    expect(sql).toContain("WHERE c.status != 'complete'");
+    expect(sql).toContain("WHERE c.status NOT IN ('complete', 'cancelled')");
     expect(sql).not.toContain("WHERE c.status IN");
     expect(sql).toContain("COALESCE(ar.allocated_remaining_qty, 0)");
     expect(sql).toContain("s.source_type IN ('remaining', 'mistake')");

@@ -1,5 +1,6 @@
 "use client";
 
+import { workbenchStatusWord } from "@/lib/planning/workbench-container-status";
 import { isCarCoverSku, isSteeringWheelSku } from "@/lib/planning/sku-format";
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { useSearchParams } from "next/navigation";
@@ -66,6 +67,8 @@ interface Container {
   confirmedDate: string | null;
   confirmedTime: string | null;
   status: ContainerStatus;
+  /** Workbench's own status, shown in place of DP's step when known. */
+  workbenchStatus: string | null;
   calendarColor: string | null;
   cbmCapacity: number;
   factoryName: string | null;
@@ -91,6 +94,7 @@ interface ContainerApiItem {
 
 interface ContainerApiRow {
   id?: unknown;
+  workbenchStatus?: unknown;
   containerNumber?: unknown;
   etaDate?: unknown;
   actualArrivalDate?: unknown;
@@ -138,6 +142,7 @@ function mapTimelineContainers(rows: ContainerApiRow[]): Container[] {
     confirmedDate: row.confirmedDate ? String(row.confirmedDate) : null,
     confirmedTime: row.confirmedTime ? String(row.confirmedTime) : null,
     status: normalizeStatus(String(row.status ?? "")),
+    workbenchStatus: typeof row.workbenchStatus === "string" ? row.workbenchStatus : null,
     calendarColor: typeof row.calendarColor === "string" ? row.calendarColor : null,
     cbmCapacity: Number(row.cbmCapacity ?? 0),
     factoryName: row.factoryName ? String(row.factoryName) : null,
@@ -206,6 +211,11 @@ const STATUS_LABEL_FULL: Record<ContainerStatus, string> = {
   draft: "Draft",
   complete: "Complete",
 };
+
+/** Workbench's word for the container's status when known, else DP's step. */
+function statusWord(container: Pick<Container, "status" | "workbenchStatus">): string {
+  return workbenchStatusWord(container.workbenchStatus) ?? STATUS_LABEL_FULL[container.status];
+}
 
 const STATUS_COLOR: Record<ContainerStatus, string> = {
   "packing-list-received": "#378add",
@@ -1006,7 +1016,7 @@ export function ContainerTimelinePage() {
       ["Container", "Status", "ETA", "Factory", "Warehouse", "SKU Count", "Total Qty", "Total CBM (m³)"],
       ...visibleContainers.map((c) => [
         c.containerNumber,
-        STATUS_LABEL_FULL[c.status],
+        statusWord(c),
         c.etaDate ?? "",
         c.factoryName ?? "",
         c.destWarehouse ?? "",
@@ -1466,7 +1476,7 @@ export function ContainerTimelinePage() {
                             <span
                               className={`text-[10px] font-semibold px-1.5 py-px rounded-md ${STATUS_PILL[c.status]}`}
                             >
-                              {STATUS_LABEL_FULL[c.status]}
+                              {statusWord(c)}
                             </span>
                             {containerProductKeys.map((key) => (
                               <span
@@ -1792,7 +1802,7 @@ function CalendarDayCell({
                 event.stopPropagation();
                 setSelected(isSelected ? null : c);
               }}
-              title={`${c.containerNumber} · ${STATUS_LABEL_FULL[c.status]}${c.confirmedDate ? ` · ${pick("확정", "Confirmed")} ${c.confirmedDate}${c.confirmedTime ? ` ${c.confirmedTime}` : ""}${c.destWarehouse ? ` · ${c.destWarehouse}` : ""}` : ""}`}
+              title={`${c.containerNumber} · ${statusWord(c)}${c.confirmedDate ? ` · ${pick("확정", "Confirmed")} ${c.confirmedDate}${c.confirmedTime ? ` ${c.confirmedTime}` : ""}${c.destWarehouse ? ` · ${c.destWarehouse}` : ""}` : ""}`}
               className={`flex w-full items-center gap-1 rounded px-1.5 py-0.5 text-left text-[10px] font-semibold text-white transition-opacity hover:opacity-90 ${canDragDrop ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"} ${
                 isSelected ? "ring-2 ring-white ring-offset-1" : ""
               }`}
@@ -1874,7 +1884,7 @@ function CalendarDayCell({
                 >
                   <span className="flex-1 truncate text-[11px] font-bold">{confirmedChipLabel(c, pick)}</span>
                   <span className="shrink-0 text-[9px] font-semibold opacity-80">
-                    {STATUS_LABEL_FULL[c.status]}
+                    {statusWord(c)}
                   </span>
                   {c.itemCount > 0 && (
                     <span className="shrink-0 rounded bg-black/15 px-1 py-px text-[9px] font-semibold">
@@ -2232,7 +2242,7 @@ function ContainerScheduleView({
                               {confirmedChipLabel(container, pick)}
                             </span>
                             <span className={`shrink-0 rounded px-1.5 py-px text-[10px] font-semibold ${STATUS_PILL[container.status]}`}>
-                              {STATUS_LABEL_FULL[container.status]}
+                              {statusWord(container)}
                             </span>
                           </span>
                           <span className="mt-px flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0 text-[10px] text-muted-foreground">
@@ -2416,7 +2426,7 @@ function ContainerDetailDrawer({
               <span
                 className={`inline-flex h-7 items-center rounded-md px-2 text-[11px] font-semibold ${STATUS_PILL[c.status]}`}
               >
-                {STATUS_LABEL_FULL[c.status]}
+                {statusWord(c)}
               </span>
               <ContainerColorPicker
                 value={c.calendarColor}

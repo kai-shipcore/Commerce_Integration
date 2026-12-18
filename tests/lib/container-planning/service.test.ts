@@ -562,7 +562,7 @@ describe("ContainerPlanningService saves through Workbench", () => {
     eta_date: eta, eta_lax_lgb_date: null, items: [{ sku: "SKU-1", qty: 5 }],
     cbm_capacity: 80, note: null, calendar_color: null, workbench_container_id: "wb-1",
   });
-  const SENT = { status: "sent", workbenchContainerId: "wb-1", updatedAt: "2026-12-18T10:00:00.000Z" };
+  const SENT = { status: "sent", workbenchContainerId: "wb-1", updatedAt: "2026-12-18T10:00:00.000Z", workbenchStatus: "CARGO_LOADED" };
 
   beforeEach(() => {
     workbenchMock.isConfigured.mockReturnValue(true);
@@ -585,7 +585,7 @@ describe("ContainerPlanningService saves through Workbench", () => {
     // Workbench first, DP after.
     expect(workbenchMock.save.mock.invocationCallOrder[0]).toBeLessThan(withTransactionMock.mock.invocationCallOrder[0]);
     expect(repositoryMock.updateEta).toHaveBeenCalledTimes(2);
-    expect(workbenchRepositoryMock.setWorkbenchLink).toHaveBeenCalledWith("1", "wb-1", SENT.updatedAt, expect.anything());
+    expect(workbenchRepositoryMock.setWorkbenchLink).toHaveBeenCalledWith("1", SENT, expect.anything());
   });
 
   it("leaves DP unchanged when Workbench refuses the change", async () => {
@@ -619,7 +619,7 @@ describe("ContainerPlanningService saves through Workbench", () => {
     expect(result).toEqual({ id: "42" });
     expect(workbenchRepositoryMock.getContainer).toHaveBeenCalledWith("41", DRY_RUN_CLIENT);
     expect(workbenchMock.save.mock.calls[0][0]).toBeNull();
-    expect(workbenchRepositoryMock.setWorkbenchLink).toHaveBeenCalledWith("42", "wb-1", SENT.updatedAt, expect.anything());
+    expect(workbenchRepositoryMock.setWorkbenchLink).toHaveBeenCalledWith("42", SENT, expect.anything());
   });
 
   it("saves a container that cannot be saved to Workbench as it is, and returns the reason", async () => {
@@ -769,6 +769,7 @@ describe("ContainerPlanningService.linkContainersToWorkbench", () => {
     id, container_number: `C-${id}`, status, dest_warehouse: "LA", dest_warehouse_name: null,
     eta_date: null, eta_lax_lgb_date: null, items: [], cbm_capacity: null, note: null, calendar_color: null,
     workbench_container_id: linked,
+    workbench_updated_at: null,
   });
 
   beforeEach(() => {
@@ -779,7 +780,7 @@ describe("ContainerPlanningService.linkContainersToWorkbench", () => {
     workbenchRepositoryMock.listUnlinkedContainerIds.mockResolvedValue(["1", "2", "3"]);
     workbenchRepositoryMock.getContainer.mockImplementation(async (id: string) => row(id, id === "2" ? "complete" : "draft"));
     workbenchMock.save
-      .mockResolvedValueOnce({ status: "sent", workbenchContainerId: "wb-1", updatedAt: "2026-12-18T10:00:00.000Z" })
+      .mockResolvedValueOnce({ status: "sent", workbenchContainerId: "wb-1", updatedAt: "2026-12-18T10:00:00.000Z", workbenchStatus: "DRAFT" })
       .mockResolvedValueOnce({ status: "not_sent", reason: "not in Workbench" })
       .mockRejectedValueOnce(new ValidationError("Workbench did not accept container C-3"));
 
@@ -788,7 +789,12 @@ describe("ContainerPlanningService.linkContainersToWorkbench", () => {
     expect(workbenchMock.save).toHaveBeenNthCalledWith(1, row("1", "draft"), row("1", "draft"), { createIfMissing: true });
     expect(workbenchMock.save).toHaveBeenNthCalledWith(2, row("2", "complete"), row("2", "complete"), { createIfMissing: false });
     expect(workbenchRepositoryMock.setWorkbenchLink).toHaveBeenCalledTimes(1);
-    expect(workbenchRepositoryMock.setWorkbenchLink).toHaveBeenCalledWith("1", "wb-1", "2026-12-18T10:00:00.000Z");
+    expect(workbenchRepositoryMock.setWorkbenchLink).toHaveBeenCalledWith("1", {
+      status: "sent",
+      workbenchContainerId: "wb-1",
+      updatedAt: "2026-12-18T10:00:00.000Z",
+      workbenchStatus: "DRAFT",
+    });
     expect(result).toEqual({
       outcomes: [
         { containerNumber: "C-1", status: "draft", outcome: "linked" },

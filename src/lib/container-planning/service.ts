@@ -20,6 +20,7 @@ import type { PoolClient } from "pg";
 import { getPrimaryPool } from "@/lib/db/primary-db";
 import { logContainerAudit } from "@/lib/container-audit";
 import { invalidatePlanningDashboardCache } from "@/lib/planning/dashboard-cache";
+import { oneAtATime } from "@/lib/container-planning/one-at-a-time";
 import { isPOApproverRole } from "@/components/layout/navigation-config";
 import { NotFoundError, ValidationError, ConflictError, ForbiddenError, ServiceUnavailableError } from "@/lib/errors";
 import { normalizeContainerProductTypes } from "@/lib/planning/container-product-types";
@@ -75,20 +76,6 @@ type SaveTarget<T> =
   /** A container being created: how to read its id from what the write returns. */
   | { created: (saved: T) => string };
 
-const savesInProgress = new Map<string, Promise<unknown>>();
-
-/** Runs the saves of one container one after another, in the order they were asked for. */
-function oneAtATime<T>(containerId: string, task: () => Promise<T>): Promise<T> {
-  const before = savesInProgress.get(containerId) ?? Promise.resolve();
-  const result = before.then(task, task);
-  const settled = result.catch(() => undefined);
-  savesInProgress.set(containerId, settled);
-  void settled.then(() => {
-    if (savesInProgress.get(containerId) === settled) savesInProgress.delete(containerId);
-  });
-  return result;
-}
-
 /**
  * Saves a container change to Workbench first, then to DP (since 2026-12-16;
  * through Workbench's container API since 2026-12-18, drafts included).
@@ -121,7 +108,7 @@ async function saveContainer<T>(target: SaveTarget<NoInfer<T>>, write: (client: 
       return WorkbenchContainerPushRepository.getContainer(containerId, client);
     });
     let workbench: WorkbenchNote | undefined;
-    let link: { workbenchContainerId: string; updatedAt: string } | undefined;
+    let link: { workbenchContainerId: string; updatedAt: string | null; workbenchStatus: string } | undefined;
     if (after) {
       const sent = await WorkbenchContainerWriter.save(before, after);
       if (sent.status === "not_sent") workbench = sent;
@@ -131,7 +118,7 @@ async function saveContainer<T>(target: SaveTarget<NoInfer<T>>, write: (client: 
       const result = await write(client);
       if (link) {
         const containerId = "id" in target ? String(target.id) : target.created(result);
-        await WorkbenchContainerPushRepository.setWorkbenchLink(containerId, link.workbenchContainerId, link.updatedAt, client);
+        await WorkbenchContainerPushRepository.setWorkbenchLink(containerId, link, client);
       }
       return result;
     });
@@ -186,7 +173,7 @@ export const ContainerPlanningService = {
         try {
           const sent = await WorkbenchContainerWriter.save(row, row, { createIfMissing: row.status !== "complete" });
           if (sent.status === "not_sent") return { ...base, outcome: "not_sent", reason: sent.reason };
-          await WorkbenchContainerPushRepository.setWorkbenchLink(id, sent.workbenchContainerId, sent.updatedAt);
+          await WorkbenchContainerPushRepository.setWorkbenchLink(id, sent);
           return { ...base, outcome: "linked" };
         } catch (error) {
           return { ...base, outcome: "failed", reason: error instanceof Error ? error.message : String(error) };

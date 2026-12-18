@@ -33,6 +33,8 @@ export interface MockContainer {
   confirmedDate?: string | null;
   confirmedTime?: string | null;
   status: ContainerStatus;
+  /** Workbench's own status, shown in place of DP's step when known. */
+  workbenchStatus?: string | null;
   calendarColor?: string | null;
   packingListFileId?: string | null;
   packingListFileName?: string | null;

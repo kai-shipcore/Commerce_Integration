@@ -59,6 +59,8 @@ function dp(overrides: Partial<PushableContainerRow> = {}): PushableContainerRow
     note: null,
     calendar_color: null,
     workbench_container_id: "wb-1",
+    // As Workbench last answered DP: DP's copy is up to date unless a test says otherwise.
+    workbench_updated_at: "2026-12-18T10:00:00.000Z",
     ...overrides,
   };
 }
@@ -145,7 +147,8 @@ describe("WorkbenchContainerWriter.save", () => {
 
     const result = await WorkbenchContainerWriter.save(null, dp({ workbench_container_id: null, note: " Rush ", calendar_color: "#aabbcc" }));
 
-    expect(result).toEqual({ status: "sent", workbenchContainerId: "wb-1", updatedAt: "2026-12-18T10:00:02.000Z" });
+    // Made here, so read back once by the next pull: null.
+    expect(result).toEqual({ status: "sent", workbenchContainerId: "wb-1", updatedAt: null, workbenchStatus: "CARGO_LOADED" });
     expect(written().map((call) => `${call.method} ${call.path}`)).toEqual([
       "POST /api/v1/inbound-containers",
       "PATCH /api/v1/inbound-containers/wb-1",
@@ -196,6 +199,33 @@ describe("WorkbenchContainerWriter.save", () => {
         expectedUpdatedAt: "2026-12-18T10:00:00.000Z",
       },
     }]);
+  });
+
+  it("leaves changes made in Workbench since DP last read it for the next pull", async () => {
+    // Staff changed the container in Workbench after DP's last save (10:00:00).
+    handler = (call) => {
+      if (call.method === "GET" && call.path === "/api/v1/inbound-containers/wb-1") return ok(wb({ updatedAt: "2026-12-18T10:00:03.000Z" }));
+      if (call.method === "PATCH") return ok(wb({ note: "n", updatedAt: "2026-12-18T10:00:05.000Z" }));
+      throw new Error(`unexpected ${call.method} ${call.path}`);
+    };
+
+    const result = await WorkbenchContainerWriter.save(dp(), dp({ note: "n" }));
+
+    expect(result).toEqual({ status: "sent", workbenchContainerId: "wb-1", updatedAt: null, workbenchStatus: "CARGO_LOADED" });
+    expect(written()[0].body).toEqual({ note: "n", expectedUpdatedAt: "2026-12-18T10:00:03.000Z" });
+  });
+
+  it("refuses any change to a container cancelled in Workbench, and writes nothing", async () => {
+    handler = () => ok(wb({ status: "CANCELLED" }));
+    await expect(WorkbenchContainerWriter.save(dp(), dp({ note: "n" }))).rejects.toThrow(ValidationError);
+    expect(written()).toEqual([]);
+  });
+
+  it("refuses a change to DP's copy of a cancelled container without asking Workbench", async () => {
+    handler = () => ok(wb({ status: "CANCELLED" }));
+    await expect(WorkbenchContainerWriter.save(dp({ status: "cancelled" }), dp({ status: "cancelled", note: "n" })))
+      .rejects.toThrow(/cancelled in Workbench/);
+    expect(calls).toEqual([]);
   });
 
   it("sends an ETA change as the route, keeping the stops Workbench has by location", async () => {

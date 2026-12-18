@@ -28,6 +28,7 @@ export function mapContainerDetails(
       eta: r.eta,
       cbm_cap: r.cbm_cap ?? 0,
       status: r.status,
+      workbench_status: r.workbench_status ?? null,
       categories: categoriesByContainer.get(r.id) ?? [],
       other_category_cbm: otherCbmByContainer.get(r.id) ?? 0,
     })),

@@ -31,6 +31,8 @@ export interface ContainerHeaderRow {
   eta: string;
   cbm_cap: number;
   status: string;
+  /** Workbench's own status; null until the container is saved or read through Workbench. */
+  workbench_status: string | null;
 }
 
 export interface ContainerOtherCbmRow {
@@ -197,15 +199,16 @@ export const DemandPlanningRepository = {
   // never left without its column: the chain is computed over the columns.
   async getContainerHeaders(categoryCodes: DashboardFilters["categoryCodes"]): Promise<ContainerHeaderRow[]> {
     const categoryParams = categoryParamsFor(categoryCodes);
-    const result = await primary().query<{ id: number; name: string; eta: string; cbm_cap: number; status: string }>(`
+    const result = await primary().query<ContainerHeaderRow>(`
       SELECT
         id::int                   AS id,
         container_number          AS name,
         eta_date::text            AS eta,
         cbm_capacity::float8      AS cbm_cap,
-        status
+        status,
+        workbench_status
       FROM shipcore.fc_containers
-      WHERE status != 'complete'
+      WHERE status NOT IN ('complete', 'cancelled')
         ${categoryCodes?.length ? `AND (
           product_types = '{}'
           OR product_types && $1::text[]
@@ -452,7 +455,7 @@ export const DemandPlanningRepository = {
       FROM shipcore.fc_container_items s
       JOIN shipcore.fc_containers c ON c.id = s.container_id
       JOIN shipcore.fc_products p ON p.master_sku = s.master_sku
-      WHERE c.status != 'complete'
+      WHERE c.status NOT IN ('complete', 'cancelled')
         AND s.qty > 0
         AND ${ACTIVE_PRODUCT_ONLY}
         AND NOT COALESCE(${productCategoryWhere(categoryCodes)}, false)
@@ -496,7 +499,7 @@ export const DemandPlanningRepository = {
         GROUP BY a.container_id, s.master_sku
       ) ar ON ar.container_id = ci.container_id
            AND ar.master_sku = ci.master_sku
-      WHERE ${filters.rawContainers ? `c.status != 'complete'` : `c.status IN ${filters.inboundStatuses}`}
+      WHERE ${filters.rawContainers ? `c.status NOT IN ('complete', 'cancelled')` : `c.status IN ${filters.inboundStatuses}`}
         ${categoryJoinWhere}
     `, categoryParams);
     return result.rows;
@@ -516,7 +519,7 @@ export const DemandPlanningRepository = {
       FROM shipcore.fc_container_zero_marks z
       JOIN shipcore.fc_containers c ON c.id = z.container_id
       JOIN shipcore.fc_products p ON p.master_sku = z.master_sku
-      WHERE ${filters.rawContainers ? `c.status != 'complete'` : `c.status IN ${filters.inboundStatuses}`}
+      WHERE ${filters.rawContainers ? `c.status NOT IN ('complete', 'cancelled')` : `c.status IN ${filters.inboundStatuses}`}
         ${categoryJoinWhere}
     `, categoryParamsFor(categoryCodes));
     return result.rows;

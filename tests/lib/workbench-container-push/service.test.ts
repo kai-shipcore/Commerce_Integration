@@ -44,6 +44,7 @@ type Row = {
   note: string | null;
   calendar_color: string | null;
   workbench_container_id: string | null;
+  workbench_updated_at: string | null;
 };
 
 function row(overrides: Partial<Row> = {}): Row {
@@ -60,6 +61,7 @@ function row(overrides: Partial<Row> = {}): Row {
     note: null,
     calendar_color: null,
     workbench_container_id: null,
+    workbench_updated_at: null,
     ...overrides,
   };
 }

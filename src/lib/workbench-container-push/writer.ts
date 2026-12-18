@@ -96,7 +96,14 @@ type ItemInput = { sku: string; loadedQuantity: number };
 
 /** `sent`: Workbench has the change; DP records the link. `not_sent`: the container cannot be saved there as it is, and why. */
 export type WorkbenchWriteResult =
-  | { status: "sent"; workbenchContainerId: string; updatedAt: string }
+  | {
+      status: "sent";
+      workbenchContainerId: string;
+      /** Workbench's `updatedAt` after the save; null when it held changes DP has not read, so the next pull reads them. */
+      updatedAt: string | null;
+      /** Workbench's own status after the save. */
+      workbenchStatus: string;
+    }
   | { status: "not_sent"; reason: string };
 
 function statusRank(status: string): number {
@@ -253,6 +260,9 @@ async function attempt(
   createIfMissing: boolean,
 ): Promise<WorkbenchWriteResult> {
   const number = after.container_number.trim();
+  if (after.status === "cancelled") {
+    throw new ValidationError(`Container ${number} is cancelled in Workbench and cannot be changed. Nothing was saved.`);
+  }
   const target = WORKBENCH_STATUS_FOR_DP[after.status as keyof typeof WORKBENCH_STATUS_FOR_DP];
   if (!target) throw new NotSent(`status ${after.status} is not saved to Workbench`);
 
@@ -263,6 +273,13 @@ async function attempt(
     container = await findByNumber(config, (before ?? after).container_number);
     if (!container && before && before.container_number.trim() !== number) container = await findByNumber(config, number);
   }
+
+  if (container?.status === "CANCELLED") {
+    throw new ValidationError(`Container ${number} is cancelled in Workbench and cannot be changed. Nothing was saved.`);
+  }
+  // DP's copy is Workbench's as of the last save or read only when nothing changed there since.
+  const caughtUp = !linking && container !== null && Boolean(before?.workbench_updated_at) &&
+    Date.parse(container.updatedAt) === Date.parse(before!.workbench_updated_at!);
 
   const warehouse = await resolveWarehouse(config, after);
   const destination = after.dest_warehouse?.trim();
@@ -349,7 +366,12 @@ async function attempt(
   }
   if (moveStatus && !backward) await setStatus();
 
-  return { status: "sent", workbenchContainerId: container.id, updatedAt: container.updatedAt };
+  return {
+    status: "sent",
+    workbenchContainerId: container.id,
+    updatedAt: caughtUp ? container.updatedAt : null,
+    workbenchStatus: container.status,
+  };
 }
 
 /**
