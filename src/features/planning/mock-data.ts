@@ -52,6 +52,8 @@ export interface MockContainer {
     qty: number;
     cbm: number;
     skuMemo?: string;
+    /** SKU Master's category_code (FM, CC, SC, SWC, AC), when known. */
+    categoryCode?: string | null;
     remainingStockQty?: number;
     allocations?: Array<{
       id: string;
