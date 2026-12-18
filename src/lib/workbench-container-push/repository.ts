@@ -16,6 +16,13 @@ export type PushableContainerRow = {
   /** YYYY-MM-DD; the planned arrival at the LA / Long Beach port. */
   eta_lax_lgb_date: string | null;
   items: { sku: string; qty: number }[];
+  /** Cubic metres; null when not entered. */
+  cbm_capacity: number | null;
+  note: string | null;
+  /** #RRGGBB, as the Timeline stores it. */
+  calendar_color: string | null;
+  /** The Workbench container this one is saved as; null until its first save there. */
+  workbench_container_id: string | null;
 };
 
 // Dates go out as text: node-pg turns a DATE into a local-midnight Date,
@@ -27,7 +34,11 @@ const SELECT_CONTAINER = `SELECT c.id::text AS id,
               w.warehouse_name AS dest_warehouse_name,
               to_char(c.eta_date, 'YYYY-MM-DD') AS eta_date,
               to_char(c.eta_lax_lgb_date, 'YYYY-MM-DD') AS eta_lax_lgb_date,
-              COALESCE(item_list.items, '[]'::json) AS items
+              COALESCE(item_list.items, '[]'::json) AS items,
+              c.cbm_capacity::float8 AS cbm_capacity,
+              c.note,
+              c.calendar_color,
+              c.workbench_container_id::text AS workbench_container_id
          FROM shipcore.fc_containers c
          LEFT JOIN shipcore.fc_warehouses w
            ON upper(w.warehouse_code) = upper(btrim(c.dest_warehouse))
@@ -60,5 +71,47 @@ export const WorkbenchContainerPushRepository = {
       [id],
     );
     return result.rows[0] ?? null;
+  },
+
+  /** Ids of containers not linked to Workbench yet, in id order after `afterId`. */
+  async listUnlinkedContainerIds(afterId: string, limit: number): Promise<string[]> {
+    const result = await getPrimaryPool().query<{ id: string }>(
+      `SELECT id::text AS id
+         FROM shipcore.fc_containers
+        WHERE workbench_container_id IS NULL
+          AND id > $1::bigint
+        ORDER BY id
+        LIMIT $2`,
+      [afterId, limit],
+    );
+    return result.rows.map((row) => row.id);
+  },
+
+  /** Containers not linked to Workbench yet, by DP status. */
+  async countUnlinkedByStatus(): Promise<Record<string, number>> {
+    const result = await getPrimaryPool().query<{ status: string; count: number }>(
+      `SELECT status::text AS status, count(*)::int AS count
+         FROM shipcore.fc_containers
+        WHERE workbench_container_id IS NULL
+        GROUP BY 1
+        ORDER BY 1`,
+    );
+    return Object.fromEntries(result.rows.map((row) => [row.status, row.count]));
+  },
+
+  /** Records which Workbench container this one is, and the `updatedAt` Workbench gave its last save. */
+  async setWorkbenchLink(
+    id: string,
+    workbenchContainerId: string,
+    workbenchUpdatedAt: string,
+    executor: SqlExecutor = getPrimaryPool(),
+  ): Promise<void> {
+    await executor.query(
+      `UPDATE shipcore.fc_containers
+          SET workbench_container_id = $2::uuid,
+              workbench_updated_at = $3::timestamptz
+        WHERE id = $1::bigint`,
+      [id, workbenchContainerId, workbenchUpdatedAt],
+    );
   },
 };

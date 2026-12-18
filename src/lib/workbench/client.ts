@@ -52,7 +52,7 @@ type Envelope<T> =
 
 export async function workbenchRequest<T>(
   config: WorkbenchConfig,
-  method: "GET" | "POST",
+  method: "GET" | "POST" | "PATCH",
   path: string,
   options: {
     query?: Record<string, string | number | undefined>;
