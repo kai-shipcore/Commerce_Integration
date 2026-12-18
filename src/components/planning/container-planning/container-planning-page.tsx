@@ -126,6 +126,7 @@ type InlineEditDraft = {
 type SkuMasterLookup = {
   masterSku: string;
   cbmPerUnit: number;
+  categoryCode?: string | null;
   /** SKU Master's status: "active" or "inactive". */
   status?: string;
 };
@@ -174,7 +175,7 @@ type ApiContainer = {
   note: string | null;
   productTypes?: string[];
   heldProductTypes?: string[];
-  items?: Array<{ id?: string; sku: string; qty: number; cbm: number; skuMemo?: string | null; remainingStockQty?: number; allocations?: StockAllocation[] }>;
+  items?: Array<{ id?: string; sku: string; qty: number; cbm: number; skuMemo?: string | null; categoryCode?: string | null; remainingStockQty?: number; allocations?: StockAllocation[] }>;
 };
 
 type FactoryOption = {
@@ -257,7 +258,22 @@ function updateTimelineColorCache(containerId: string, calendarColor: string | n
   }
 }
 
+// SKU Master's category for each SKU this page has seen: from the container
+// list (every line carries it) and from the SKU Master lookup that runs when
+// a SKU is typed. The tag on a line used to be guessed from the SKU text
+// alone, and the guess for anything it did not recognise was Seat Cover, so
+// an Accessories SKU read SC (CA-LP-15-L-01-BK-1TO, 2026-12-18).
+const productKeyBySku = new Map<string, ContainerProductKey>();
+
+function rememberProductKey(sku: string, categoryCode: string | null | undefined) {
+  const key = String(categoryCode ?? "").trim().toLowerCase();
+  if (key in productBadgeClasses) productKeyBySku.set(sku.trim().toUpperCase(), key as ContainerProductKey);
+}
+
 function inferProductKey(sku: string): ContainerProductKey {
+  const known = productKeyBySku.get(sku.trim().toUpperCase());
+  if (known) return known;
+  // Only a SKU that is not in SKU Master (yet) is read from its text.
   const matchedSku = mockSkus.find((item) => item.id === sku);
   if (matchedSku) return matchedSku.product;
   const normalized = sku.toUpperCase();
@@ -314,6 +330,7 @@ function normalizeContainerStatus(status: string): ContainerStatus {
 }
 
 function mapApiContainer(container: ApiContainer): MockContainer {
+  for (const item of container.items ?? []) rememberProductKey(item.sku, item.categoryCode);
   return {
     id: container.id,
     number: container.containerNumber,
@@ -341,6 +358,7 @@ function mapApiContainer(container: ApiContainer): MockContainer {
       qty: Number(item.qty ?? 0),
       cbm: Number(item.cbm ?? 0),
       skuMemo: item.skuMemo ?? undefined,
+      categoryCode: item.categoryCode ?? null,
       remainingStockQty: item.remainingStockQty ?? 0,
       allocations: (item.allocations ?? []).map((allocation) => ({
         ...allocation,
@@ -829,7 +847,9 @@ export function ContainerPlanningPage() {
         cache: "no-store",
       });
       const json = await response.json();
-      return response.ok && json.success ? (json.data as SkuMasterLookup) : null;
+      const found = response.ok && json.success ? (json.data as SkuMasterLookup) : null;
+      if (found) rememberProductKey(sku, found.categoryCode);
+      return found;
     } catch {
       return null;
     }

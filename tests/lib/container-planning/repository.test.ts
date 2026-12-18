@@ -76,6 +76,16 @@ describe("ContainerPlanningRepository.listContainers", () => {
     expect(row.heldProductTypes).toEqual(["CC"]);
   });
 
+  it("selects categoryCode next to allocations in the list view", async () => {
+    poolQueryMock.mockResolvedValue({ rows: [] });
+    await ContainerPlanningRepository.listContainers({
+      warehouseCode: "", warehouseName: "", city: "", includeReceived: true, includeDetails: false, timelineView: false, categoryCode: null,
+    });
+    const [sql] = poolQueryMock.mock.calls[0];
+    expect(sql).toContain("'categoryCode', p_item.category_code");
+    expect(sql).toContain("'allocations', COALESCE");
+  });
+
   it("selects categoryCode instead of allocations when timelineView is true", async () => {
     poolQueryMock.mockResolvedValue({ rows: [] });
     await ContainerPlanningRepository.listContainers({
@@ -92,7 +102,7 @@ describe("ContainerPlanningRepository.listContainers", () => {
         id: "1", container_number: "C-1", eta_date: "2026-01-01", actual_arrival_date: null,
         status: "draft", cbm_capacity: "80", factory_name: "F1", origin: null, dest_warehouse: "W1", note: null, calendar_color: "#4285F4",
         est_loading_date: null, etd_ngb_date: null, eta_lax_lgb_date: null, confirmed_date: null, confirmed_time: null,
-        item_count: 1, total_qty: 10, total_cbm: "5", items: [{ id: "1", sku: "SKU-1", qty: 10, cbm: 0.5, sku_memo: null, remaining_stock_qty: 2, allocations: [] }],
+        item_count: 1, total_qty: 10, total_cbm: "5", items: [{ id: "1", sku: "SKU-1", qty: 10, cbm: 0.5, sku_memo: null, remaining_stock_qty: 2, categoryCode: "AC", allocations: [] }],
       }],
     });
 
@@ -108,7 +118,7 @@ describe("ContainerPlanningRepository.listContainers", () => {
       warehouseCode: "", warehouseName: "", city: "", includeReceived: true, includeDetails: true, timelineView: false, categoryCode: null,
     });
     expect(withDetails[0].items).toEqual([
-      { id: "1", sku: "SKU-1", qty: 10, cbm: 0.5, skuMemo: null, remainingStockQty: 2, allocations: [] },
+      { id: "1", sku: "SKU-1", qty: 10, cbm: 0.5, skuMemo: null, remainingStockQty: 2, categoryCode: "AC", allocations: [] },
     ]);
   });
 });

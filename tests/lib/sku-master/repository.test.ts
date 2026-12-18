@@ -147,6 +147,20 @@ describe("SkuMasterRepository.updateProduct", () => {
     expect(poolQueryMock.mock.calls[0][1][10]).toBe("Custom");
   });
 
+  it("carries a saved CBM over to the SKU's container lines in the same statement", async () => {
+    poolQueryMock.mockResolvedValue({ rowCount: 1 });
+    await SkuMasterRepository.updateProduct("SKU-1", {
+      moq: null, orderMultiple: null, cbmPerUnit: 0.000001, caseQty: null, weightKg: null, status: null, salesStatus: undefined, salesStatusSpecified: false, floorMatType: undefined, floorMatTypeSpecified: false, salesTypeOverride: undefined,
+    });
+    expect(poolQueryMock).toHaveBeenCalledTimes(1);
+    const [sql, params] = poolQueryMock.mock.calls[0];
+    expect(sql).toContain("UPDATE shipcore.fc_container_items ci");
+    expect(sql).toContain("SET cbm_unit = updated.cbm_per_unit::numeric(14,6)");
+    // Only when a CBM was sent: saving another field leaves the lines alone.
+    expect(sql).toContain("WHERE $4::numeric IS NOT NULL");
+    expect(params[3]).toBe(0.000001);
+  });
+
   it("clears an override only when salesStatus was named, and never a non-override value", async () => {
     poolQueryMock.mockResolvedValue({ rowCount: 1 });
     await SkuMasterRepository.updateProduct("SKU-1", {
@@ -281,6 +295,13 @@ describe("SkuMasterRepository.applyExcelImport", () => {
     expect(stagingInsert?.[1]?.[16]).toEqual(["Custom"]);
     expect(productUpdate?.[0]).toContain("stg.imported_sales_type IS DISTINCT FROM (CASE WHEN BTRIM(product.master_sku)");
     expect(productUpdate?.[0]).toContain("ELSE product.sales_type_override");
+
+    // An imported CBM goes on to the container lines, inside the transaction.
+    const calls = clientQueryMock.mock.calls.map(([sql]) => String(sql));
+    const lineUpdate = calls.findIndex((sql) => sql.includes("UPDATE shipcore.fc_container_items ci"));
+    expect(calls[lineUpdate]).toContain("SET cbm_unit = stg.imported_cbm_per_unit::numeric(14,6)");
+    expect(lineUpdate).toBeGreaterThan(calls.findIndex((sql) => sql.includes("UPDATE shipcore.fc_products")));
+    expect(lineUpdate).toBeLessThan(calls.indexOf("COMMIT"));
   });
 
   it("runs the CBM precision migration when scale is insufficient", async () => {

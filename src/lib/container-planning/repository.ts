@@ -349,7 +349,8 @@ export const ContainerPlanningRepository = {
                  WHERE s.master_sku = fc_container_items.master_sku
                    AND s.source_type = 'remaining'
                ), 0),
-               ${filters.timelineView ? `'categoryCode', p_item.category_code` : `'allocations', COALESCE((
+               'categoryCode', p_item.category_code${filters.timelineView ? "" : `,
+               'allocations', COALESCE((
                  SELECT json_agg(
                    json_build_object(
                      'id', allocation.id::text,
@@ -427,7 +428,9 @@ export const ContainerPlanningRepository = {
               cbm: Number(item.cbm ?? 0),
               skuMemo: item.sku_memo ?? null,
               remainingStockQty: Number(item.remaining_stock_qty ?? 0),
-              ...(filters.timelineView ? { categoryCode: item.categoryCode ?? null } : {}),
+              // SKU Master's category, for the product tag on each line. The
+              // list view used to go without it and guess from the SKU text.
+              categoryCode: item.categoryCode ?? null,
               ...(!filters.timelineView
                 ? {
                     allocations: (item.allocations ?? []).map((allocation) => ({

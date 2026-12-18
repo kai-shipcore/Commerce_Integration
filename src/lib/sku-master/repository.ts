@@ -536,8 +536,17 @@ export const SkuMasterRepository = {
 
   async updateProduct(masterSku: string, fields: UpdateProductFields): Promise<boolean> {
     const pool = getPrimaryPool();
+    // One statement, so the product and its container lines change together.
+    // A container line keeps its own copy of the CBM (fc_container_items.cbm_unit,
+    // taken from here when the SKU was added), and Container Planning and the
+    // Demand Planning container header read that copy. A CBM saved here used
+    // to stop at fc_products, so those two kept the old figure for good
+    // (CA-LP-15-L-01-BK-1TO, 2026-12-18: 0.000001 here, 0.05 in FM05-CA-FLOOR).
+    // The CBM cell on the Demand Planning grid already carried it over
+    // (PlanningDashboardRepository.cascadeContainerItemsCbm).
     const result = await pool.query(
-      `UPDATE shipcore.fc_products
+      `WITH updated AS (
+       UPDATE shipcore.fc_products
        SET moq = COALESCE($2, moq),
            order_multiple = COALESCE($3, order_multiple),
            cbm_per_unit = COALESCE($4, cbm_per_unit),
@@ -559,7 +568,19 @@ export const SkuMasterRepository = {
            fixed_size = COALESCE($13::boolean, fixed_size),
            updated_at = NOW()
        WHERE master_sku = $1
-       RETURNING master_sku`,
+       RETURNING master_sku, cbm_per_unit
+       ),
+       container_lines AS (
+         UPDATE shipcore.fc_container_items ci
+         SET cbm_unit = updated.cbm_per_unit::numeric(14,6),
+             updated_at = NOW()
+         FROM updated
+         WHERE $4::numeric IS NOT NULL
+           AND ci.master_sku = updated.master_sku
+           AND updated.cbm_per_unit > 0
+           AND ci.cbm_unit IS DISTINCT FROM updated.cbm_per_unit::numeric(14,6)
+       )
+       SELECT master_sku FROM updated`,
       [
         masterSku,
         fields.moq,
@@ -743,6 +764,18 @@ export const SkuMasterRepository = {
           updated_at = NOW()
         FROM stg_excel_sku stg
         WHERE product.master_sku = stg.master_sku
+      `);
+
+      // A CBM in the file goes on to the container lines of that SKU, as a
+      // single edit does (see updateProduct). Only rows whose file had a CBM.
+      await client.query(`
+        UPDATE shipcore.fc_container_items ci
+        SET cbm_unit = stg.imported_cbm_per_unit::numeric(14,6),
+            updated_at = NOW()
+        FROM stg_excel_sku stg
+        WHERE ci.master_sku = stg.master_sku
+          AND stg.imported_cbm_per_unit > 0
+          AND ci.cbm_unit IS DISTINCT FROM stg.imported_cbm_per_unit::numeric(14,6)
       `);
 
       const insertedResult = await client.query(`
