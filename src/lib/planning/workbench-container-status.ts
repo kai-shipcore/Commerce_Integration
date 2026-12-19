@@ -17,6 +17,22 @@ export const WORKBENCH_STATUS_WORD: Record<string, string> = {
   CANCELLED: "Cancelled",
 };
 
+/**
+ * Why Workbench will not take the container one DP step back, or null when it
+ * will. A container never returns to Draft there, and one being received or
+ * received is past the point of going back to Shipped.
+ */
+export function workbenchRevertBlock(
+  workbenchStatus: string | null | undefined,
+  revertTo: string | undefined,
+): "draft" | "receiving" | "cancelled" | null {
+  if (!workbenchStatus || !revertTo) return null;
+  if (workbenchStatus === "CANCELLED") return "cancelled";
+  if (workbenchStatus === "RECEIVING" || workbenchStatus === "RECEIVED") return "receiving";
+  if (revertTo === "draft") return "draft";
+  return null;
+}
+
 /** Workbench's word for the status; null when DP has none from Workbench. */
 export function workbenchStatusWord(status: string | null | undefined): string | null {
   if (!status) return null;

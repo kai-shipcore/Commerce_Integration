@@ -698,16 +698,26 @@ describe("ContainerPlanningService saves through Workbench", () => {
     expect(order).toEqual(["first sent", "first saved", "second sent", "second saved"]);
   });
 
-  it("asks Workbench to remove a deleted container first, and says when Workbench keeps it", async () => {
-    repositoryMock.getContainerForDelete.mockResolvedValue({ id: "1", status: "shipped", containerNumber: "C-1", eta: null });
+  it("asks Workbench to remove a deleted container first, then deletes it here", async () => {
+    repositoryMock.getContainerForDelete.mockResolvedValue({ id: "1", status: "draft", containerNumber: "C-1", eta: null });
     repositoryMock.deleteContainerCascade.mockResolvedValue("1");
-    workbenchMock.remove.mockResolvedValue({ status: "not_sent", reason: "Deleted here: Workbench keeps container C-1 (IN_TRANSIT)" });
 
     const result = await ContainerPlanningService.deleteContainer("1", { ...WHO, role: "admin" });
 
     expect(workbenchMock.remove).toHaveBeenCalledWith(row("shipped", "2026-01-01"));
     expect(workbenchMock.remove.mock.invocationCallOrder[0]).toBeLessThan(withTransactionMock.mock.invocationCallOrder[0]);
-    expect(result.workbench).toEqual({ status: "not_sent", reason: expect.stringContaining("Deleted here") });
+    expect(result).toEqual({ id: "1" });
+  });
+
+  it("refuses to delete a container Workbench keeps: the next read would bring it back", async () => {
+    repositoryMock.getContainerForDelete.mockResolvedValue({ id: "1", status: "shipped", containerNumber: "C-1", eta: null });
+    workbenchMock.remove.mockResolvedValue({ status: "not_sent", reason: "Workbench keeps container C-1 (IN_TRANSIT)" });
+
+    await expect(ContainerPlanningService.deleteContainer("1", { ...WHO, role: "admin" }))
+      .rejects.toThrow(/Workbench keeps container C-1 \(IN_TRANSIT\), so it cannot be deleted here\. Cancel it in Workbench/);
+
+    expect(repositoryMock.deleteContainerCascade).not.toHaveBeenCalled();
+    expect(withTransactionMock).not.toHaveBeenCalled();
   });
 
   it("deletes nothing when Workbench cannot archive the draft", async () => {

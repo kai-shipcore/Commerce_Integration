@@ -668,8 +668,9 @@ export const ContainerPlanningService = {
   },
 
   async deleteContainerNow(id: string, who: Who & { role: string | null }): Promise<{ id: string; workbench?: WorkbenchNote }> {
-    // Workbench first: a draft is archived there before it goes here.
-    let workbench: WorkbenchNote | undefined;
+    // Workbench first: a linked container still in Draft there is archived
+    // before it goes here. One Workbench keeps (past Draft, or cancelled) is
+    // not deleted: the next read from Workbench would bring it straight back.
     if (WorkbenchContainerWriter.isConfigured()) {
       const found = await ContainerPlanningRepository.getContainerForDelete(id, getPrimaryPool());
       if (!found) throw new NotFoundError("Container not found");
@@ -679,7 +680,11 @@ export const ContainerPlanningService = {
       const row = await WorkbenchContainerPushRepository.getContainer(id);
       if (row && !staysInDp(row)) {
         const removed = await WorkbenchContainerWriter.remove(row);
-        if (removed.status === "not_sent") workbench = removed;
+        if (removed.status === "not_sent") {
+          throw new ValidationError(
+            `${removed.reason}, so it cannot be deleted here. Cancel it in Workbench: it then shows here as cancelled, out of every calculation.`,
+          );
+        }
       }
     }
 
@@ -712,7 +717,7 @@ export const ContainerPlanningService = {
       ip: who.ip,
     });
 
-    return { id: deletedId, ...(workbench ? { workbench } : {}) };
+    return { id: deletedId };
   },
 
   // ─── Audit history ──────────────────────────────────────────────────

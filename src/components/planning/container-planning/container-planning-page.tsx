@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import { workbenchStatusWord } from "@/lib/planning/workbench-container-status";
+import { workbenchRevertBlock, workbenchStatusWord } from "@/lib/planning/workbench-container-status";
 import { isCarCoverSku, isSteeringWheelSku } from "@/lib/planning/sku-format";
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -2829,6 +2829,7 @@ export function ContainerPlanningPage() {
           onConfirm={(newStatus, file) => changeContainerStatus(statusModalContainerId, newStatus, file)}
           onClose={() => setStatusModalContainerId(null)}
           canRevert={session?.user?.role === "admin" || session?.user?.role === "planner"}
+          workbenchStatus={containers.find((c) => c.id === statusModalContainerId)?.workbenchStatus ?? null}
           confirmedDate={containers.find((c) => c.id === statusModalContainerId)?.confirmedDate ?? null}
           confirmedTime={containers.find((c) => c.id === statusModalContainerId)?.confirmedTime ?? null}
           destWarehouseName={containers.find((c) => c.id === statusModalContainerId)?.destination ?? null}
@@ -3581,6 +3582,11 @@ function ContainerCard({
   const cbmColor = cbmUsage > 95 ? "#c42b2b" : cbmUsage > 80 ? "#ef9f27" : "#1a5cdb";
   const isStructureLocked = false;
   const isStockInCompleted = container.status === "complete";
+  // Cancelled in Workbench: kept here, locked, and counted nowhere.
+  const isCancelled = container.workbenchStatus === "CANCELLED";
+  // Workbench keeps every container it has past Draft; deleting DP's copy
+  // would only have it read back. The server refuses it too.
+  const keptByWorkbench = Boolean(container.workbenchStatus);
   const isFullyLocked = container.status === "packing-list-received" || isStockInCompleted;
   const canEditContainer = !isStockInCompleted;
   const canEditQuantity = !isFullyLocked;
@@ -3733,7 +3739,9 @@ function ContainerCard({
           {isFullyLocked ? (
             <div className="flex items-center gap-2 border-b border-[#bfdbfe] bg-[#eff6ff] px-5 py-2 text-xs text-[#1d4ed8]">
               <span>
-                {isStockInCompleted
+                {isCancelled
+                  ? pick("Workbench에서 취소됨: 모든 계산에서 제외되며 수정할 수 없습니다.", "Cancelled in Workbench: left out of every calculation, and cannot be changed.")
+                  : isStockInCompleted
                   ? pick("입고 완료: 수정 및 첨부 작업이 잠겼습니다.", "Stock-in completed: edits and attachment actions are locked.")
                   : pick("선적 완료: 실물 수량이 확정되어 모든 SKU 수정이 잠겼습니다.", "Shipped: all SKU edits are locked because physical quantities are confirmed.")}
               </span>
@@ -3962,16 +3970,24 @@ function ContainerCard({
               </button>
             ) : null}
             <div className="ml-auto flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => onChangeStatus(container.id)}
-                className="shrink-0 whitespace-nowrap rounded-lg border border-[#e2dfd8] bg-white px-4 py-2 text-sm font-medium text-muted-foreground hover:bg-[#f8f7f4]"
-              >
-                {container.status === "complete" && !canRevertStatus
-                  ? pick("입고 확정", "Confirm Delivery")
-                  : pick("상태 변경", "Change Status")}
-              </button>
-              {canDeleteThisContainer ? (
+              {isCancelled ? null : (
+                <button
+                  type="button"
+                  onClick={() => onChangeStatus(container.id)}
+                  className="shrink-0 whitespace-nowrap rounded-lg border border-[#e2dfd8] bg-white px-4 py-2 text-sm font-medium text-muted-foreground hover:bg-[#f8f7f4]"
+                >
+                  {container.status === "complete" && !canRevertStatus
+                    ? pick("입고 확정", "Confirm Delivery")
+                    : pick("상태 변경", "Change Status")}
+                </button>
+              )}
+              {canDeleteThisContainer && keptByWorkbench ? (
+                <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground">
+                  {isCancelled
+                    ? pick("Workbench에서 취소된 컨테이너는 삭제할 수 없습니다.", "A container cancelled in Workbench cannot be deleted.")
+                    : pick("삭제 대신 Workbench에서 취소하세요.", "To remove it, cancel it in Workbench.")}
+                </span>
+              ) : canDeleteThisContainer ? (
                 <button
                   type="button"
                   onClick={() => {
@@ -5017,11 +5033,14 @@ function StatusChangeModal({
   packingListDownloadUrl,
   onDeletePackingList,
   canRevert = false,
+  workbenchStatus = null,
   confirmedDate = null,
   confirmedTime = null,
   destWarehouseName = null,
   onSaveConfirmed,
 }: {
+  /** Workbench's own status; null for a container that is DP's alone. */
+  workbenchStatus?: string | null;
   currentStatus: ContainerStatus;
   onConfirm: (newStatus: ContainerStatus, packingListFile?: File) => boolean | Promise<boolean>;
   onClose: () => void;
@@ -5045,7 +5064,9 @@ function StatusChangeModal({
   const currentIdx = STATUS_ORDER.indexOf(currentStatus);
   const nextStatus = STATUS_ORDER[currentIdx + 1];
   const prevStatus = STATUS_ORDER[currentIdx - 1];
-  const showRevert = canRevert && prevStatus !== undefined;
+  // Workbench refuses these moves; say so here instead of after the click.
+  const revertBlock = canRevert ? workbenchRevertBlock(workbenchStatus, prevStatus) : null;
+  const showRevert = canRevert && prevStatus !== undefined && !revertBlock;
   const needsPackingList = nextStatus === "packing-list-received";
   const hasPackingList = Boolean(packingListFileId || packingListFile);
   // Reverting Stock-in completed → Shipped needs the Packing List too. A
@@ -5221,6 +5242,15 @@ function StatusChangeModal({
               </div>
             ) : null}
           </div>
+        ) : null}
+        {revertBlock ? (
+          <p className="mt-4 text-xs text-muted-foreground">
+            {revertBlock === "draft"
+              ? pick("Workbench에 있는 컨테이너는 Draft로 되돌릴 수 없습니다.", "A container that is in Workbench cannot go back to Draft.")
+              : revertBlock === "receiving"
+                ? pick("Workbench에서 입고 중이거나 입고가 끝난 컨테이너는 되돌릴 수 없습니다.", "A container Workbench is receiving, or has received, cannot be moved back.")
+                : pick("Workbench에서 취소된 컨테이너입니다.", "This container is cancelled in Workbench.")}
+          </p>
         ) : null}
         <div className="mt-6 flex justify-end gap-2">
           <button

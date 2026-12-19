@@ -482,7 +482,7 @@ export const WorkbenchContainerWriter = {
       if (container.status !== "DRAFT") {
         return {
           status: "not_sent",
-          reason: `Deleted here: Workbench keeps container ${container.containerNumber} (${container.status}); cancel it there if it is not coming`,
+          reason: `Workbench keeps container ${container.containerNumber} (${container.status})`,
         };
       }
       await post(config, `/api/v1/inbound-containers/${encodeURIComponent(container.id)}/archive`, {
