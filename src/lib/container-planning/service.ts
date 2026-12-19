@@ -21,6 +21,7 @@ import { getPrimaryPool } from "@/lib/db/primary-db";
 import { logContainerAudit } from "@/lib/container-audit";
 import { invalidatePlanningDashboardCache } from "@/lib/planning/dashboard-cache";
 import { oneAtATime } from "@/lib/container-planning/one-at-a-time";
+import { WorkbenchContainerPullRepository } from "@/lib/workbench-container-pull/repository";
 import { isPOApproverRole } from "@/components/layout/navigation-config";
 import { NotFoundError, ValidationError, ConflictError, ForbiddenError, ServiceUnavailableError } from "@/lib/errors";
 import { normalizeContainerProductTypes } from "@/lib/planning/container-product-types";
@@ -96,6 +97,17 @@ type SaveTarget<T> =
  *   warehouse Workbench lacks) is still saved; the reason comes back as
  *   `workbench`.
  */
+/**
+ * A draft is DP's alone until it leaves Draft (Taeho, 2026-12-18): it is a
+ * plan still being worked out, and Workbench staff should not see it. Its
+ * first save past Draft makes it in Workbench with everything DP keeps. A
+ * draft that is linked is one Workbench has already moved on (Purchase Order
+ * Sent, Container List Sent count as Draft here), so it is saved there.
+ */
+function staysInDp(row: { status: string; workbench_container_id: string | null }): boolean {
+  return row.status === "draft" && !row.workbench_container_id;
+}
+
 async function saveContainer<T>(target: SaveTarget<NoInfer<T>>, write: (client: PoolClient) => Promise<T>): Promise<Saved<T>> {
   if (!WorkbenchContainerWriter.isConfigured()) return { saved: await withTransaction(write) };
 
@@ -109,7 +121,7 @@ async function saveContainer<T>(target: SaveTarget<NoInfer<T>>, write: (client: 
     });
     let workbench: WorkbenchNote | undefined;
     let link: { workbenchContainerId: string; updatedAt: string | null; workbenchStatus: string } | undefined;
-    if (after) {
+    if (after && !staysInDp(after)) {
       const sent = await WorkbenchContainerWriter.save(before, after);
       if (sent.status === "not_sent") workbench = sent;
       else link = sent;
@@ -139,7 +151,7 @@ async function saveItem<T>(itemId: number, write: (client: PoolClient) => Promis
 export type WorkbenchLinkOutcome = {
   containerNumber: string;
   status: string;
-  outcome: "linked" | "not_sent" | "failed";
+  outcome: "linked" | "unlinked" | "not_sent" | "failed";
   /** The reason for not_sent and failed. */
   reason?: string;
 };
@@ -170,6 +182,7 @@ export const ContainerPlanningService = {
         if (!row) return { containerNumber: `#${id}`, status: "gone", outcome: "not_sent", reason: "deleted" };
         const base = { containerNumber: row.container_number, status: row.status };
         if (row.workbench_container_id) return { ...base, outcome: "linked" };
+        if (staysInDp(row)) return { ...base, outcome: "not_sent", reason: "a draft stays in DP" };
         try {
           const sent = await WorkbenchContainerWriter.save(row, row, { createIfMissing: row.status !== "complete" });
           if (sent.status === "not_sent") return { ...base, outcome: "not_sent", reason: sent.reason };
@@ -181,6 +194,40 @@ export const ContainerPlanningService = {
       }));
     }
     if (outcomes.some((outcome) => outcome.outcome === "linked")) await invalidatePlanningDashboardCache();
+    return { outcomes, nextAfterId: ids.length === limit ? ids[ids.length - 1] : null };
+  },
+
+  /**
+   * Takes DP's drafts back out of Workbench (Taeho, 2026-12-18: a draft is
+   * DP's alone). The drafts were put there on 2026-12-18 by the link. Each
+   * linked DP draft whose Workbench container is still DRAFT is archived
+   * there and unlinked here; one Workbench has moved on stays linked. A batch
+   * answers `nextAfterId` until there are no more.
+   */
+  async releaseDraftsFromWorkbench(
+    afterId: string,
+    limit: number,
+  ): Promise<{ outcomes: WorkbenchLinkOutcome[]; nextAfterId: string | null }> {
+    if (!WorkbenchContainerWriter.isConfigured()) throw new ServiceUnavailableError("Workbench is not configured.");
+    const ids = await WorkbenchContainerPullRepository.listLinkedDraftIds(afterId, limit);
+    const outcomes: WorkbenchLinkOutcome[] = [];
+    for (const id of ids) {
+      outcomes.push(await oneAtATime(id, async (): Promise<WorkbenchLinkOutcome> => {
+        const row = await WorkbenchContainerPushRepository.getContainer(id);
+        if (!row) return { containerNumber: `#${id}`, status: "gone", outcome: "not_sent", reason: "deleted" };
+        const base = { containerNumber: row.container_number, status: row.status };
+        if (row.status !== "draft" || !row.workbench_container_id) return { ...base, outcome: "not_sent", reason: "not a linked draft" };
+        try {
+          const removed = await WorkbenchContainerWriter.remove(row);
+          if (removed.status === "not_sent") return { ...base, outcome: "linked", reason: "Workbench has moved it past Draft" };
+          await WorkbenchContainerPullRepository.clearLink(id);
+          return { ...base, outcome: "unlinked" };
+        } catch (error) {
+          return { ...base, outcome: "failed", reason: error instanceof Error ? error.message : String(error) };
+        }
+      }));
+    }
+    if (outcomes.some((outcome) => outcome.outcome === "unlinked")) await invalidatePlanningDashboardCache();
     return { outcomes, nextAfterId: ids.length === limit ? ids[ids.length - 1] : null };
   },
 
@@ -630,7 +677,7 @@ export const ContainerPlanningService = {
         throw new ForbiddenError("Only Planner or Admin can delete Stock-in completed containers.");
       }
       const row = await WorkbenchContainerPushRepository.getContainer(id);
-      if (row) {
+      if (row && !staysInDp(row)) {
         const removed = await WorkbenchContainerWriter.remove(row);
         if (removed.status === "not_sent") workbench = removed;
       }

@@ -34,6 +34,7 @@ const pullRepo = {
   listItems: vi.fn(),
   setItemQuantity: vi.fn(),
   deleteItems: vi.fn(),
+  clearLink: vi.fn(),
 };
 vi.mock("@/lib/workbench-container-pull/repository", () => ({ WorkbenchContainerPullRepository: pullRepo }));
 
@@ -257,7 +258,7 @@ describe("WorkbenchContainerPullService.pullNow", () => {
     expect(pullRepo.insertContainer).not.toHaveBeenCalled();
   });
 
-  it("deletes DP's copy of a draft archived in Workbench, and adds no archived one", async () => {
+  it("unlinks DP's draft when its Workbench container is archived, and adds no archived one", async () => {
     workbenchContainers = [
       wb({ status: "DRAFT", archivedAt: "2026-12-18T09:00:00.000Z" }),
       wb({ id: "wb-old", containerNumber: "OLD", archivedAt: "2026-12-01T00:00:00.000Z" }),
@@ -267,9 +268,28 @@ describe("WorkbenchContainerPullService.pullNow", () => {
 
     const result = await WorkbenchContainerPullService.pullNow();
 
-    expect(result).toMatchObject({ changed: 1, outcomes: [{ containerNumber: "C-1", outcome: "deleted" }] });
-    expect(planningRepo.deleteContainerCascade).toHaveBeenCalledWith("11", client);
+    expect(result).toMatchObject({ changed: 1, outcomes: [{ containerNumber: "C-1", outcome: "unlinked" }] });
+    expect(pullRepo.clearLink).toHaveBeenCalledWith("11", client);
+    expect(planningRepo.deleteContainerCascade).not.toHaveBeenCalled();
     expect(calls.some((call) => call.path === "/api/v1/inbound-container-items")).toBe(false);
+  });
+
+  it("leaves drafts to DP: adds no Workbench draft, reads no linked one, and matches none by number", async () => {
+    workbenchContainers = [
+      wb({ id: "wb-d1", containerNumber: "WB-DRAFT", status: "DRAFT" }),
+      wb({ status: "DRAFT" }),
+      wb({ id: "wb-d3", containerNumber: "C-3", status: "DRAFT" }),
+    ];
+    pullRepo.listContainers.mockResolvedValue([
+      dpRow({ workbench_status: "DRAFT" }),
+      dpRow({ id: "13", container_number: "C-3", workbench_container_id: null, workbench_updated_at: null, workbench_status: null }),
+    ]);
+
+    const result = await WorkbenchContainerPullService.pullNow();
+
+    expect(result).toEqual({ status: "done", read: 3, changed: 0, outcomes: [] });
+    expect(pullRepo.insertContainer).not.toHaveBeenCalled();
+    expect(pullRepo.updateContainer).not.toHaveBeenCalled();
   });
 
   it("keeps a cancelled container, counted in no step", async () => {

@@ -76,6 +76,8 @@ vi.mock("@/lib/container-planning/repository", () => ({
 vi.mock("@/lib/workbench-container-push/writer", () => ({ WorkbenchContainerWriter: workbenchMock }));
 vi.mock("@/lib/db/primary-db", () => ({ getPrimaryPool: () => POOL }));
 vi.mock("@/lib/workbench-container-push/repository", () => ({ WorkbenchContainerPushRepository: workbenchRepositoryMock }));
+const pullRepositoryMock = { listLinkedDraftIds: vi.fn(), clearLink: vi.fn() };
+vi.mock("@/lib/workbench-container-pull/repository", () => ({ WorkbenchContainerPullRepository: pullRepositoryMock }));
 vi.mock("@/lib/planning/dashboard-cache", () => ({ invalidatePlanningDashboardCache: invalidateCacheMock }));
 vi.mock("@/lib/container-audit", () => ({ logContainerAudit: logContainerAuditMock }));
 vi.mock("@/components/layout/navigation-config", () => ({ isPOApproverRole: isPOApproverRoleMock }));
@@ -598,7 +600,30 @@ describe("ContainerPlanningService saves through Workbench", () => {
     expect(invalidateCacheMock).not.toHaveBeenCalled();
   });
 
-  it("saves a draft through Workbench as well", async () => {
+  it("keeps a draft that is not in Workbench in DP alone", async () => {
+    workbenchRepositoryMock.getContainer.mockResolvedValue({ ...row("draft"), workbench_container_id: null });
+
+    const result = await ContainerPlanningService.updateEta("1", { ...shipped, status: "draft" }, "2026-02-01", WHO);
+
+    expect(result).toEqual({ id: "1" });
+    expect(workbenchMock.save).not.toHaveBeenCalled();
+    expect(workbenchRepositoryMock.setWorkbenchLink).not.toHaveBeenCalled();
+    // Rehearsed, then written.
+    expect(repositoryMock.updateEta).toHaveBeenCalledTimes(2);
+  });
+
+  it("deletes a draft that is not in Workbench without asking Workbench", async () => {
+    repositoryMock.getContainerForDelete.mockResolvedValue({ id: "1", status: "draft", containerNumber: "C-1", eta: null });
+    repositoryMock.deleteContainerCascade.mockResolvedValue("1");
+    workbenchRepositoryMock.getContainer.mockResolvedValue({ ...row("draft"), workbench_container_id: null });
+
+    await ContainerPlanningService.deleteContainer("1", { ...WHO, role: "admin" });
+
+    expect(workbenchMock.remove).not.toHaveBeenCalled();
+    expect(repositoryMock.deleteContainerCascade).toHaveBeenCalledTimes(1);
+  });
+
+  it("saves a linked draft through Workbench: one Workbench has moved on", async () => {
     workbenchRepositoryMock.getContainer.mockResolvedValue(row("draft"));
 
     await ContainerPlanningService.updateEta("1", { ...shipped, status: "draft" }, "2026-02-01", WHO);
@@ -764,6 +789,40 @@ describe("ContainerPlanningService.deleteItems", () => {
   });
 });
 
+describe("ContainerPlanningService.releaseDraftsFromWorkbench", () => {
+  const draft = (id: string, status = "draft") => ({
+    id, container_number: `C-${id}`, status, dest_warehouse: "LA", dest_warehouse_name: null,
+    eta_date: null, eta_lax_lgb_date: null, items: [], cbm_capacity: null, note: null, calendar_color: null,
+    workbench_container_id: `wb-${id}`, workbench_updated_at: null,
+  });
+
+  beforeEach(() => {
+    workbenchMock.isConfigured.mockReturnValue(true);
+  });
+
+  it("archives each draft in Workbench and unlinks it, and keeps one Workbench has moved on", async () => {
+    pullRepositoryMock.listLinkedDraftIds.mockResolvedValue(["1", "2", "3"]);
+    workbenchRepositoryMock.getContainer.mockImplementation(async (id: string) => draft(id));
+    workbenchMock.remove
+      .mockResolvedValueOnce({ status: "removed" })
+      .mockResolvedValueOnce({ status: "not_sent", reason: "Workbench keeps container C-2 (PURCHASE_ORDER_SENT)" })
+      .mockRejectedValueOnce(new Error("could not be archived"));
+
+    const result = await ContainerPlanningService.releaseDraftsFromWorkbench("0", 3);
+
+    expect(pullRepositoryMock.clearLink).toHaveBeenCalledTimes(1);
+    expect(pullRepositoryMock.clearLink).toHaveBeenCalledWith("1");
+    expect(result).toEqual({
+      outcomes: [
+        { containerNumber: "C-1", status: "draft", outcome: "unlinked" },
+        { containerNumber: "C-2", status: "draft", outcome: "linked", reason: "Workbench has moved it past Draft" },
+        { containerNumber: "C-3", status: "draft", outcome: "failed", reason: "could not be archived" },
+      ],
+      nextAfterId: "3",
+    });
+  });
+});
+
 describe("ContainerPlanningService.linkContainersToWorkbench", () => {
   const row = (id: string, status: string, linked: string | null = null) => ({
     id, container_number: `C-${id}`, status, dest_warehouse: "LA", dest_warehouse_name: null,
@@ -776,18 +835,19 @@ describe("ContainerPlanningService.linkContainersToWorkbench", () => {
     workbenchMock.isConfigured.mockReturnValue(true);
   });
 
-  it("links each container, creates none for a completed one, and reports the rest", async () => {
-    workbenchRepositoryMock.listUnlinkedContainerIds.mockResolvedValue(["1", "2", "3"]);
-    workbenchRepositoryMock.getContainer.mockImplementation(async (id: string) => row(id, id === "2" ? "complete" : "draft"));
+  it("links each container, creates none for a completed one, leaves drafts in DP, and reports the rest", async () => {
+    workbenchRepositoryMock.listUnlinkedContainerIds.mockResolvedValue(["1", "2", "3", "4"]);
+    workbenchRepositoryMock.getContainer.mockImplementation(async (id: string) => row(id, id === "2" ? "complete" : id === "4" ? "draft" : "shipped"));
     workbenchMock.save
       .mockResolvedValueOnce({ status: "sent", workbenchContainerId: "wb-1", updatedAt: "2026-12-18T10:00:00.000Z", workbenchStatus: "DRAFT" })
       .mockResolvedValueOnce({ status: "not_sent", reason: "not in Workbench" })
       .mockRejectedValueOnce(new ValidationError("Workbench did not accept container C-3"));
 
-    const result = await ContainerPlanningService.linkContainersToWorkbench("0", 3);
+    const result = await ContainerPlanningService.linkContainersToWorkbench("0", 4);
 
-    expect(workbenchMock.save).toHaveBeenNthCalledWith(1, row("1", "draft"), row("1", "draft"), { createIfMissing: true });
+    expect(workbenchMock.save).toHaveBeenNthCalledWith(1, row("1", "shipped"), row("1", "shipped"), { createIfMissing: true });
     expect(workbenchMock.save).toHaveBeenNthCalledWith(2, row("2", "complete"), row("2", "complete"), { createIfMissing: false });
+    expect(workbenchMock.save).toHaveBeenCalledTimes(3);
     expect(workbenchRepositoryMock.setWorkbenchLink).toHaveBeenCalledTimes(1);
     expect(workbenchRepositoryMock.setWorkbenchLink).toHaveBeenCalledWith("1", {
       status: "sent",
@@ -797,11 +857,12 @@ describe("ContainerPlanningService.linkContainersToWorkbench", () => {
     });
     expect(result).toEqual({
       outcomes: [
-        { containerNumber: "C-1", status: "draft", outcome: "linked" },
+        { containerNumber: "C-1", status: "shipped", outcome: "linked" },
         { containerNumber: "C-2", status: "complete", outcome: "not_sent", reason: "not in Workbench" },
-        { containerNumber: "C-3", status: "draft", outcome: "failed", reason: "Workbench did not accept container C-3" },
+        { containerNumber: "C-3", status: "shipped", outcome: "failed", reason: "Workbench did not accept container C-3" },
+        { containerNumber: "C-4", status: "draft", outcome: "not_sent", reason: "a draft stays in DP" },
       ],
-      nextAfterId: "3",
+      nextAfterId: "4",
     });
   });
 
