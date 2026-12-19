@@ -33,6 +33,24 @@ export function workbenchRevertBlock(
   return null;
 }
 
+const STEP_ORDER = ["draft", "final-list-sent", "packing-list-received", "complete"];
+
+/**
+ * Why Workbench will not take the container from one DP step to another, or
+ * null when it will. Unlike `workbenchRevertBlock` the move can be any number
+ * of steps, in either direction, as the bulk status change makes them.
+ */
+export function workbenchStepBlock(
+  workbenchStatus: string | null | undefined,
+  from: string,
+  to: string,
+): "draft" | "receiving" | "cancelled" | null {
+  if (!workbenchStatus) return null;
+  if (workbenchStatus === "CANCELLED") return "cancelled";
+  if (STEP_ORDER.indexOf(to) >= STEP_ORDER.indexOf(from)) return null;
+  return workbenchRevertBlock(workbenchStatus, to);
+}
+
 /** Where Workbench puts a container when DP moves it to one of its steps. */
 const WORKBENCH_STATUS_FOR_STEP: Record<string, string> = {
   "final-list-sent": "CARGO_LOADED",
