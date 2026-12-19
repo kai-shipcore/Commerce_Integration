@@ -15,6 +15,7 @@
 import { NextResponse } from "next/server";
 import { guardPermission } from "@/lib/permissions";
 import { DemandPlanningService } from "@/lib/demand-planning/service";
+import { WorkbenchContainerPullService } from "@/lib/workbench-container-pull/service";
 import type { DashboardCategoryCode } from "@/lib/demand-planning/repository";
 
 function errorMessage(e: unknown): string {
@@ -43,6 +44,9 @@ export async function GET(req: Request) {
     const parsedCategories = [...new Set(categoryParam.split(",").map((token) => token.trim()))]
       .filter((token): token is DashboardCategoryCode => VALID_CATEGORY_CODES.has(token as DashboardCategoryCode));
     const categoryCodes = parsedCategories.length ? parsedCategories : null;
+
+    // Containers changed in Workbench since the last read, at most once a minute.
+    await WorkbenchContainerPullService.pullIfDue();
 
     const { data, cacheStatus } = await DemandPlanningService.getDashboardData({
       mode,

@@ -1,5 +1,6 @@
 "use client";
 
+import { workbenchStatusWord } from "@/lib/planning/workbench-container-status";
 import { isCarCoverSku, isSteeringWheelSku } from "@/lib/planning/sku-format";
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -4157,6 +4158,8 @@ function ContainerGroupHeader(
     editable: boolean;
     qtyEditable: boolean;
     status?: string;
+    /** Workbench's own status, shown in place of DP's step when known. */
+    workbenchStatus?: string | null;
     totalColumns: ContainerTotalColumn[];
     onEtaEditRequest: (anchor: EtaPickerAnchor) => void;
     onAutoFill?: () => void;
@@ -4261,9 +4264,10 @@ function ContainerGroupHeader(
           ? "border-t-[3px] border-red-400 bg-red-500/20"
           : "";
   const statusLabel =
-    props.status === "shipped"          ? "Shipped" :
-    props.status === "packing_received" ? "Final" :
-    props.status === "draft"            ? "Draft" : null;
+    workbenchStatusWord(props.workbenchStatus) ??
+    (props.status === "shipped"          ? "Shipped" :
+     props.status === "packing_received" ? "Final" :
+     props.status === "draft"            ? "Draft" : null);
   const statusColor =
     props.status === "shipped"          ? "text-blue-300" :
     props.status === "packing_received" ? "text-amber-300" :
@@ -8867,6 +8871,7 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
             editable: canEditPlanning,
             qtyEditable,
             status: container.status,
+            workbenchStatus: container.workbench_status ?? null,
             totalColumns,
             onEtaEditRequest: (anchor: EtaPickerAnchor) => setEtaEditor({ container, anchor }),
             onAutoFill: () => {

@@ -106,6 +106,8 @@ export interface ContainerListRow {
   confirmedDate: string | null;
   confirmedTime: string | null;
   status: string;
+  /** Workbench's own status; null until the container is saved or read through Workbench. */
+  workbenchStatus: string | null;
   cbmCapacity: number;
   factoryName: string | null;
   origin: string | null;
@@ -269,6 +271,10 @@ export const ContainerPlanningRepository = {
     if (!filters.includeReceived) {
       dbFilters.push("c.status <> 'received'");
     }
+    // A cancelled container has no arrival to plan around.
+    if (filters.timelineView) {
+      dbFilters.push("c.status <> 'cancelled'");
+    }
 
     const destinationTerms = [filters.warehouseCode, filters.warehouseName, filters.city].filter(Boolean);
     if (destinationTerms.length > 0) {
@@ -302,6 +308,7 @@ export const ContainerPlanningRepository = {
          c.eta_date,
          c.actual_arrival_date,
          c.status::text AS status,
+         c.workbench_status,
          c.cbm_capacity::text AS cbm_capacity,
          c.factory_name,
          c.origin,
@@ -390,6 +397,7 @@ export const ContainerPlanningRepository = {
       confirmedDate: serializeDate(row.confirmed_date),
       confirmedTime: serializeTime(row.confirmed_time),
       status: row.status as string,
+      workbenchStatus: (row.workbench_status as string | null) ?? null,
       cbmCapacity: Number(row.cbm_capacity ?? 0),
       factoryName: row.factory_name as string | null,
       origin: row.origin as string | null,

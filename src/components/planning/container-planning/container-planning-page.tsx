@@ -1,5 +1,6 @@
 ﻿"use client";
 
+import { workbenchStatusWord } from "@/lib/planning/workbench-container-status";
 import { isCarCoverSku, isSteeringWheelSku } from "@/lib/planning/sku-format";
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -165,6 +166,7 @@ type ApiContainer = {
   confirmedDate: string | null;
   confirmedTime: string | null;
   status: string;
+  workbenchStatus?: string | null;
   calendarColor: string | null;
   packingListFileId: string | null;
   packingListFileName: string | null;
@@ -312,6 +314,9 @@ function formatNumber(value: number) {
 
 function normalizeContainerStatus(status: string): ContainerStatus {
   const normalized = status.toLowerCase().replace(/_/g, "-");
+  // Cancelled in Workbench: listed with the completed ones and locked like
+  // them; its label is Workbench's ("Cancelled").
+  if (normalized === "cancelled") return "complete";
   if (normalized === "complete" || normalized === "completed" || normalized === "received-complete") {
     return "complete";
   }
@@ -342,6 +347,7 @@ function mapApiContainer(container: ApiContainer): MockContainer {
     confirmedDate: container.confirmedDate ?? null,
     confirmedTime: container.confirmedTime ?? null,
     status: normalizeContainerStatus(container.status),
+    workbenchStatus: container.workbenchStatus ?? null,
     calendarColor: container.calendarColor,
     packingListFileId: container.packingListFileId,
     packingListFileName: container.packingListFileName,
@@ -2165,7 +2171,7 @@ export function ContainerPlanningPage() {
       ["Factory", container.factory || null],
       ["Destination", destinationLabel || null],
       ["Notes", container.note || null],
-      ["Status", containerStatusLabels[container.status]],
+      ["Status", (workbenchStatusWord(container.workbenchStatus) ?? containerStatusLabels[container.status])],
       [],
       ["Master SKU", "Qty", "CBM / Unit", "Total CBM", "Memo"],
       ...container.items.map((item) => [
@@ -2656,7 +2662,7 @@ export function ContainerPlanningPage() {
                       <span className="flex items-center justify-between gap-2">
                         <span className="font-mono text-xs font-bold">{container.number}</span>
                         <span className={`rounded-md px-2 py-0.5 text-[10px] font-semibold ${statusPillClasses[container.status]}`}>
-                          {containerStatusLabels[container.status]}
+                          {(workbenchStatusWord(container.workbenchStatus) ?? containerStatusLabels[container.status])}
                         </span>
                       </span>
                       <span className="mt-1 block truncate text-xs text-muted-foreground">
@@ -3702,7 +3708,7 @@ function ContainerCard({
         </div>
 
         <span className={`hidden rounded-full px-3 py-1 text-xs font-semibold xl:inline-flex ${statusPillClasses[container.status]}`}>
-          {containerStatusLabels[container.status]}
+          {(workbenchStatusWord(container.workbenchStatus) ?? containerStatusLabels[container.status])}
         </span>
 
         {detailMode ? null : (

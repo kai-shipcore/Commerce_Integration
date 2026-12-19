@@ -13,6 +13,7 @@ import { canDo, guardPermission } from "@/lib/permissions";
 import { apiSuccess, apiError, handleApiError } from "@/lib/api-response";
 import { z } from "zod";
 import { ContainerPlanningService } from "@/lib/container-planning/service";
+import { WorkbenchContainerPullService } from "@/lib/workbench-container-pull/service";
 import { CONTAINER_PRODUCT_TYPES } from "@/lib/planning/container-product-types";
 
 const ContainerStatusSchema = z.enum(["draft", "final-list-sent", "packing-list-received", "complete"]);
@@ -75,6 +76,9 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const product = searchParams.get("product")?.trim().toLowerCase() ?? "";
     const categoryCode = product === "fm" ? "FM" as const : product === "cc" ? "CC" as const : product === "sc" ? "SC" as const : null;
+
+    // Containers changed in Workbench since the last read, at most once a minute.
+    await WorkbenchContainerPullService.pullIfDue();
 
     const data = await ContainerPlanningService.listContainers({
       warehouseCode: searchParams.get("warehouseCode")?.trim() ?? "",

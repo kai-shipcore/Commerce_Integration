@@ -29,6 +29,8 @@ export interface ContainerMeta {
   eta: string;
   cbm_cap: number;
   status?: string;
+  /** Workbench's own status, shown in the header in place of DP's step when known. */
+  workbench_status?: string | null;
   /** Categories of the SKUs on board. The API scopes container visibility by the container's saved product types. */
   categories?: string[];
   /** CBM this container holds in Active SKUs of categories the view is not

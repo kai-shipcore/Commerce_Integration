@@ -302,7 +302,7 @@ export const PlanningScenarioRepository = {
    * point the tab follows neither, and only its own edits change them.
    *
    * Every container the grid shows as a column is copied, drafts included
-   * (`status <> 'complete'`, the same set as
+   * (`status NOT IN ('complete', 'cancelled')`, the same set as
    * `DemandPlanningRepository.getContainerHeaders`). The copy used to take
    * shipped and packing-received containers only, so a draft column opened
    * empty on the new tab while Live showed its quantities, and it wrote no ETA
@@ -319,7 +319,7 @@ export const PlanningScenarioRepository = {
        SELECT $1, i.container_id, i.master_sku, SUM(i.qty)::int
          FROM shipcore.fc_container_items i
          JOIN shipcore.fc_containers c ON c.id = i.container_id
-        WHERE c.status::text <> 'complete'
+        WHERE c.status::text NOT IN ('complete', 'cancelled')
         GROUP BY i.container_id, i.master_sku
        ON CONFLICT (scenario_id, container_id, master_sku) DO UPDATE
          SET qty = EXCLUDED.qty, updated_at = now()`,
@@ -333,7 +333,7 @@ export const PlanningScenarioRepository = {
        SELECT $1, z.container_id, z.master_sku, 0, true
          FROM shipcore.fc_container_zero_marks z
          JOIN shipcore.fc_containers c ON c.id = z.container_id
-        WHERE c.status::text <> 'complete'
+        WHERE c.status::text NOT IN ('complete', 'cancelled')
        ON CONFLICT (scenario_id, container_id, master_sku) DO NOTHING`,
       [toScenarioId],
     );
@@ -344,7 +344,7 @@ export const PlanningScenarioRepository = {
          (scenario_id, container_id, eta_date)
        SELECT $1, c.id, c.eta_date
          FROM shipcore.fc_containers c
-        WHERE c.status::text <> 'complete'
+        WHERE c.status::text NOT IN ('complete', 'cancelled')
           AND c.eta_date IS NOT NULL
        ON CONFLICT (scenario_id, container_id) DO UPDATE
          SET eta_date = EXCLUDED.eta_date, updated_at = now()`,

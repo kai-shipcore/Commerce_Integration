@@ -23,6 +23,8 @@ export type PushableContainerRow = {
   calendar_color: string | null;
   /** The Workbench container this one is saved as; null until its first save there. */
   workbench_container_id: string | null;
+  /** The `updatedAt` Workbench gave the container when DP last saved or read it; null when DP has not caught up with it. */
+  workbench_updated_at: string | null;
 };
 
 // Dates go out as text: node-pg turns a DATE into a local-midnight Date,
@@ -38,7 +40,8 @@ const SELECT_CONTAINER = `SELECT c.id::text AS id,
               c.cbm_capacity::float8 AS cbm_capacity,
               c.note,
               c.calendar_color,
-              c.workbench_container_id::text AS workbench_container_id
+              c.workbench_container_id::text AS workbench_container_id,
+              to_char(c.workbench_updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS workbench_updated_at
          FROM shipcore.fc_containers c
          LEFT JOIN shipcore.fc_warehouses w
            ON upper(w.warehouse_code) = upper(btrim(c.dest_warehouse))
@@ -99,19 +102,23 @@ export const WorkbenchContainerPushRepository = {
     return Object.fromEntries(result.rows.map((row) => [row.status, row.count]));
   },
 
-  /** Records which Workbench container this one is, and the `updatedAt` Workbench gave its last save. */
+  /**
+   * Records which Workbench container this one is, and the `updatedAt`
+   * Workbench gave its last save. Null when Workbench held changes DP has not
+   * read: the next pull reads the container then.
+   */
   async setWorkbenchLink(
     id: string,
-    workbenchContainerId: string,
-    workbenchUpdatedAt: string,
+    link: { workbenchContainerId: string; updatedAt: string | null; workbenchStatus: string },
     executor: SqlExecutor = getPrimaryPool(),
   ): Promise<void> {
     await executor.query(
       `UPDATE shipcore.fc_containers
           SET workbench_container_id = $2::uuid,
-              workbench_updated_at = $3::timestamptz
+              workbench_updated_at = $3::timestamptz,
+              workbench_status = $4
         WHERE id = $1::bigint`,
-      [id, workbenchContainerId, workbenchUpdatedAt],
+      [id, link.workbenchContainerId, link.updatedAt, link.workbenchStatus],
     );
   },
 };

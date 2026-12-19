@@ -59,7 +59,7 @@ const CATEGORIZED_CTE = `
         SELECT 1 FROM shipcore.fc_container_items ci
         JOIN shipcore.fc_containers con ON con.id = ci.container_id
         WHERE ci.master_sku = s.master_sku
-          AND con.status NOT IN ('complete')
+          AND con.status NOT IN ('complete', 'cancelled')
           AND con.eta_date >= CURRENT_DATE
       ) AS has_inbound
     FROM stats_source s
@@ -136,7 +136,7 @@ export const HomeStatsRepository = {
         COUNT(DISTINCT ci.master_sku)::text                  AS sku_count
       FROM shipcore.fc_containers c
       LEFT JOIN shipcore.fc_container_items ci ON ci.container_id = c.id
-      WHERE c.status NOT IN ('complete')
+      WHERE c.status NOT IN ('complete', 'cancelled')
         AND (c.eta_date IS NULL OR c.eta_date >= CURRENT_DATE - INTERVAL '14 days')
       GROUP BY c.id, c.container_number, c.eta_date, c.confirmed_date, c.confirmed_time, c.status, c.cbm_capacity
       ORDER BY c.eta_date ASC NULLS LAST
@@ -186,7 +186,7 @@ export const HomeStatsRepository = {
                     FROM shipcore.fc_container_items ci
                     JOIN shipcore.fc_containers con ON con.id = ci.container_id
                     WHERE ci.master_sku = c.master_sku
-                      AND con.status NOT IN ('complete')
+                      AND con.status NOT IN ('complete', 'cancelled')
                       AND con.eta_date IS NOT NULL
                       AND con.eta_date >= CURRENT_DATE
                   ), 0)
@@ -226,7 +226,7 @@ export const HomeStatsRepository = {
           FROM shipcore.fc_container_items ci
           JOIN shipcore.fc_containers c ON c.id = ci.container_id
           WHERE ci.master_sku = r.master_sku
-            AND c.status NOT IN ('complete')
+            AND c.status NOT IN ('complete', 'cancelled')
             AND c.eta_date >= CURRENT_DATE
         ) AS next_eta
       FROM ranked r
@@ -244,7 +244,7 @@ export const HomeStatsRepository = {
         (CURRENT_DATE - c.eta_date)::text AS delay_days,
         c.status
       FROM shipcore.fc_containers c
-      WHERE c.status NOT IN ('complete')
+      WHERE c.status NOT IN ('complete', 'cancelled')
         AND c.eta_date IS NOT NULL
         AND c.eta_date < CURRENT_DATE
       ORDER BY c.eta_date ASC
