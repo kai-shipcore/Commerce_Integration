@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import { workbenchRevertBlock, workbenchStatusWord, workbenchStepWord } from "@/lib/planning/workbench-container-status";
+import { workbenchRevertBlock, workbenchStatusWord, workbenchStepBlock, workbenchStepWord } from "@/lib/planning/workbench-container-status";
 import { isCarCoverSku, isSteeringWheelSku } from "@/lib/planning/sku-format";
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -1471,7 +1471,9 @@ export function ContainerPlanningPage() {
       return;
     }
 
-    const targetContainers = selectedExportContainers.filter((container) => container.status !== newStatus);
+    // A move Workbench refuses is left out, as the dialog said it would be.
+    const targetContainers = selectedExportContainers.filter((container) =>
+      container.status !== newStatus && !workbenchStepBlock(container.workbenchStatus, container.status, newStatus));
 
     if (targetContainers.length === 0) {
       toast.info(pick("선택한 컨테이너가 이미 해당 상태입니다.", "Selected containers already have that status."));
@@ -4939,14 +4941,33 @@ function BulkStatusChangeModal({
   onClose: () => void;
 }) {
   const { pick } = useI18n();
-  const statusCounts = useMemo(() => {
-    const counts = new Map<ContainerStatus, number>();
-    for (const option of statusOptions) counts.set(option.value, 0);
+  // Counted under the status each container shows in the list: Workbench's
+  // word for one that is in Workbench, DP's step for one that is not.
+  const currentStatuses = useMemo(() => {
+    const rows = new Map<string, { word: string; color: string; count: number }>();
     for (const container of containers) {
-      counts.set(container.status, (counts.get(container.status) ?? 0) + 1);
+      const word = workbenchStatusWord(container.workbenchStatus) ?? containerStatusLabels[container.status];
+      const row = rows.get(word) ?? { word, color: statusColors[container.status], count: 0 };
+      row.count += 1;
+      rows.set(word, row);
     }
-    return counts;
+    return [...rows.values()];
   }, [containers]);
+  // Per target step: how many containers move, how many Workbench will not
+  // move, and what the step is called where the moved ones end up.
+  const targets = useMemo(() => statusOptions.map((status) => {
+    const notThere = containers.filter((container) => container.status !== status.value);
+    const moving = notThere.filter((container) => !workbenchStepBlock(container.workbenchStatus, container.status, status.value));
+    const words = new Set(moving.map((container) =>
+      workbenchStepWord(container.workbenchStatus, container.status, status.value) ?? containerStatusLabels[status.value]));
+    return {
+      value: status.value,
+      label: words.size === 1 ? [...words][0] : containerStatusLabels[status.value],
+      moving: moving.length,
+      kept: notThere.length - moving.length,
+      alreadyThere: notThere.length === 0,
+    };
+  }), [containers]);
 
   return (
     <div
@@ -4979,16 +5000,16 @@ function BulkStatusChangeModal({
             {pick("현재 상태 분포", "Current Status")}
           </div>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {statusOptions.map((status) => (
+            {currentStatuses.map((status) => (
               <div
-                key={status.value}
+                key={status.word}
                 className="grid grid-cols-[1fr_auto] items-center gap-3 rounded-md bg-white px-3 py-2 text-xs dark:bg-slate-950"
               >
                 <div className="flex min-w-0 items-center gap-2">
-                  <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: statusColors[status.value] }} />
-                  <span className="truncate font-medium">{containerStatusLabels[status.value]}</span>
+                  <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: status.color }} />
+                  <span className="truncate font-medium">{status.word}</span>
                 </div>
-                <div className="min-w-8 text-right font-mono text-sm font-semibold">{statusCounts.get(status.value) ?? 0}</div>
+                <div className="min-w-8 text-right font-mono text-sm font-semibold">{status.count}</div>
               </div>
             ))}
           </div>
@@ -4998,25 +5019,30 @@ function BulkStatusChangeModal({
           <div className="text-xs font-semibold text-muted-foreground">
             {pick("변경할 상태 선택", "Select Target Status")}
           </div>
-          {statusOptions.map((status) => {
-            const sameStatusCount = statusCounts.get(status.value) ?? 0;
-            const allSelectedAlreadyMatch = sameStatusCount === containers.length;
+          {targets.map((status) => {
             return (
               <button
                 key={status.value}
                 type="button"
-                disabled={saving || allSelectedAlreadyMatch}
+                disabled={saving || status.moving === 0}
                 onClick={() => onConfirm(status.value)}
                 className="flex w-full items-center justify-between gap-3 rounded-lg border border-[#e2dfd8] bg-white px-4 py-3 text-left text-sm transition-colors hover:border-[#1a5cdb] hover:bg-[#ebf0fd] disabled:cursor-not-allowed disabled:bg-[#f5f4f0] disabled:text-muted-foreground disabled:opacity-70 dark:border-slate-700 dark:bg-slate-950 dark:hover:bg-slate-900"
               >
                 <span className="flex items-center gap-2">
                   <span className="h-3 w-3 rounded-full" style={{ backgroundColor: statusColors[status.value] }} />
-                  <span className="font-semibold">{containerStatusLabels[status.value]}</span>
+                  <span className="font-semibold">{status.label}</span>
                 </span>
-                <span className="text-xs text-muted-foreground">
-                  {allSelectedAlreadyMatch
+                <span className="text-right text-xs text-muted-foreground">
+                  {status.alreadyThere
                     ? pick("이미 적용됨", "Already applied")
-                    : pick(`${containers.length - sameStatusCount}개 변경`, `${containers.length - sameStatusCount} to update`)}
+                    : status.moving === 0
+                      ? pick("Workbench에서 변경할 수 없음", "Workbench does not allow it")
+                      : status.kept > 0
+                        ? pick(
+                          `${status.moving}개 변경 · ${status.kept}개는 Workbench에서 변경 불가`,
+                          `${status.moving} to update · ${status.kept} Workbench does not allow`,
+                        )
+                        : pick(`${status.moving}개 변경`, `${status.moving} to update`)}
                 </span>
               </button>
             );

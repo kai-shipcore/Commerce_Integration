@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { workbenchRevertBlock, workbenchStatusWord, workbenchStepWord } from "@/lib/planning/workbench-container-status";
+import { workbenchRevertBlock, workbenchStatusWord, workbenchStepBlock, workbenchStepWord } from "@/lib/planning/workbench-container-status";
 
 describe("workbenchStatusWord", () => {
   it("uses Workbench's own words", () => {
@@ -60,5 +60,27 @@ describe("workbenchStepWord", () => {
   it("is null for a container Workbench never had, and for a step back to Draft", () => {
     expect(workbenchStepWord(null, "complete", "packing-list-received")).toBeNull();
     expect(workbenchStepWord(null, "final-list-sent", "draft")).toBeNull();
+  });
+});
+
+describe("workbenchStepBlock", () => {
+  it("lets a container that is DP's alone move anywhere", () => {
+    expect(workbenchStepBlock(null, "complete", "draft")).toBeNull();
+  });
+
+  it("lets a container move forward any number of steps", () => {
+    expect(workbenchStepBlock("CARGO_LOADED", "final-list-sent", "complete")).toBeNull();
+    expect(workbenchStepBlock("RECEIVING", "packing-list-received", "complete")).toBeNull();
+  });
+
+  it("blocks Draft from any step for a container Workbench has, and allows other steps back", () => {
+    expect(workbenchStepBlock("ARRIVED", "complete", "draft")).toBe("draft");
+    expect(workbenchStepBlock("ARRIVED", "complete", "final-list-sent")).toBeNull();
+  });
+
+  it("blocks any step back once Workbench is receiving, and any move of a cancelled container", () => {
+    expect(workbenchStepBlock("RECEIVED", "complete", "final-list-sent")).toBe("receiving");
+    expect(workbenchStepBlock("CANCELLED", "complete", "complete")).toBe("cancelled");
+    expect(workbenchStepBlock("CANCELLED", "final-list-sent", "packing-list-received")).toBe("cancelled");
   });
 });
