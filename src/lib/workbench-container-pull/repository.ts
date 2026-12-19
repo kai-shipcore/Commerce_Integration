@@ -166,6 +166,21 @@ export const WorkbenchContainerPullRepository = {
     );
   },
 
+  /**
+   * Has the next pull read every linked container again, whatever Workbench's
+   * `updatedAt`: for after a write that went past the saves (the sheet
+   * import), where DP may hold what Workbench did not take.
+   */
+  async readAllAgain(executor: SqlExecutor = getPrimaryPool()): Promise<number> {
+    const result = await executor.query(
+      `UPDATE shipcore.fc_containers
+          SET workbench_updated_at = NULL
+        WHERE workbench_container_id IS NOT NULL
+          AND workbench_updated_at IS NOT NULL`,
+    );
+    return result.rowCount ?? 0;
+  },
+
   /** Ids of DP drafts linked to a Workbench container, in id order after `afterId`. */
   async listLinkedDraftIds(afterId: string, limit: number): Promise<string[]> {
     const result = await getPrimaryPool().query<{ id: string }>(

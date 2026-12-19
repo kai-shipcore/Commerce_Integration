@@ -21,6 +21,7 @@ import { logAudit } from "@/lib/audit";
 import { invalidatePlanningDashboardCache } from "@/lib/planning/dashboard-cache";
 import { ContainerImportRepository } from "@/lib/container-import/repository";
 import { WorkbenchContainerPushService } from "@/lib/workbench-container-push/service";
+import { WorkbenchContainerPullRepository } from "@/lib/workbench-container-pull/repository";
 
 export type LogEntry = { line: string; isError?: boolean };
 export type RunPayload = LogEntry | { done: true; exitCode: number; cancelled?: boolean };
@@ -132,6 +133,17 @@ async function sendImportedContainers(run: ActiveRun): Promise<void> {
     for (const error of result.errors) emit(run, { line: `Workbench: ${error}`, isError: true });
   } catch (error) {
     emit(run, { line: `Workbench: ${error instanceof Error ? error.message : String(error)}`, isError: true });
+  }
+  // The script wrote DP before Workbench was asked. A container Workbench
+  // took is read back as Workbench holds it anyway; one it refused, or that
+  // could not be sent, would stay on the sheet's values here alone, and the
+  // pull would never look at it: Workbench's `updatedAt` has not moved. So
+  // every linked container is read again when a screen next opens.
+  try {
+    await WorkbenchContainerPullRepository.readAllAgain();
+    emit(run, { line: "Workbench: a container Workbench did not take goes back to what Workbench holds when a container screen is next opened." });
+  } catch (error) {
+    emit(run, { line: `Workbench: could not mark the containers to be read again: ${error instanceof Error ? error.message : String(error)}`, isError: true });
   }
 }
 
@@ -285,6 +297,7 @@ export const ContainerImportService = {
 
   async rollbackLatest(who: Who): Promise<
     | { conflict: true }
+    | { conflict: false; refused: string }
     | {
         conflict: false;
         dateSuffix: string;
@@ -292,6 +305,16 @@ export const ContainerImportService = {
       }
   > {
     if (activeRun && !activeRun.done) return { conflict: true };
+    // The backup holds DP's tables alone. Restoring it would leave Workbench
+    // on what the import sent, and the next read from Workbench would put
+    // that straight back here, with the containers' Workbench links set back
+    // to the day of the backup on top.
+    if (WorkbenchContainerPushService.isConfigured()) {
+      return {
+        conflict: false,
+        refused: "Rollback is off while containers are saved in Workbench: it would restore Demand Pilot's tables alone, and Workbench's values would come straight back. Correct the containers in Workbench, or import a corrected sheet.",
+      };
+    }
     const restored = await ContainerImportRepository.restoreLatestBackupSet();
     await invalidatePlanningDashboardCache();
     const restoredRows = Object.fromEntries(
