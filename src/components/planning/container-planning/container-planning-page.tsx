@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import { workbenchRevertBlock, workbenchStatusWord } from "@/lib/planning/workbench-container-status";
+import { workbenchRevertBlock, workbenchStatusWord, workbenchStepWord } from "@/lib/planning/workbench-container-status";
 import { isCarCoverSku, isSteeringWheelSku } from "@/lib/planning/sku-format";
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -4873,7 +4873,7 @@ function AvailableStockModal({
   );
 }
 
-function StatusBadge({ status }: { status: ContainerStatus }) {
+function StatusBadge({ status, word }: { status: ContainerStatus; word?: string | null }) {
   return (
     <div className="flex flex-col items-center gap-2">
       <span
@@ -4884,7 +4884,7 @@ function StatusBadge({ status }: { status: ContainerStatus }) {
         }}
       />
       <span className="text-center text-xs font-medium text-foreground">
-        {statusWorkflowLabels[status]}
+        {word ?? statusWorkflowLabels[status]}
       </span>
     </div>
   );
@@ -4898,7 +4898,10 @@ function StatusTransition({
   fromLabel,
   toLabel,
   tone = "default",
+  workbenchStatus = null,
 }: {
+  /** Workbench's own status: both sides then read in Workbench's words. */
+  workbenchStatus?: string | null;
   from: ContainerStatus;
   to: ContainerStatus;
   fromLabel: string;
@@ -4913,12 +4916,12 @@ function StatusTransition({
     <div className="flex items-stretch justify-center gap-3">
       <div className="flex w-36 flex-col items-center rounded-xl border border-[#e2dfd8] bg-[#fafaf7] px-3 py-3">
         <span className="mb-3 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{fromLabel}</span>
-        <StatusBadge status={from} />
+        <StatusBadge status={from} word={workbenchStatusWord(workbenchStatus)} />
       </div>
       <span className={`self-center text-xl ${arrowColor}`} aria-hidden="true">→</span>
       <div className={`flex w-36 flex-col items-center rounded-xl border px-3 py-3 ${highlight}`}>
         <span className="mb-3 text-[11px] font-semibold uppercase tracking-wide">{toLabel}</span>
-        <StatusBadge status={to} />
+        <StatusBadge status={to} word={workbenchStepWord(workbenchStatus, from, to)} />
       </div>
     </div>
   );
@@ -5121,6 +5124,7 @@ function StatusChangeModal({
           <StatusTransition
             from={currentStatus}
             to={prevStatus}
+            workbenchStatus={workbenchStatus}
             fromLabel={pick("현재 상태", "Current")}
             toLabel={pick("되돌릴 상태", "Revert to")}
             tone="revert"
@@ -5187,6 +5191,7 @@ function StatusChangeModal({
           <StatusTransition
             from={currentStatus}
             to={nextStatus}
+            workbenchStatus={workbenchStatus}
             fromLabel={pick("현재 상태", "Current")}
             toLabel={pick("변경될 상태", "Changes to")}
           />

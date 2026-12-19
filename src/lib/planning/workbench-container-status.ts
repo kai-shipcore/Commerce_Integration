@@ -33,6 +33,32 @@ export function workbenchRevertBlock(
   return null;
 }
 
+/** Where Workbench puts a container when DP moves it to one of its steps. */
+const WORKBENCH_STATUS_FOR_STEP: Record<string, string> = {
+  "final-list-sent": "CARGO_LOADED",
+  "packing-list-received": "IN_TRANSIT",
+  complete: "ARRIVED",
+};
+
+/**
+ * Workbench's word for the step a status change moves a container to, or null
+ * when the change stays in DP: a container Workbench never had, other than a
+ * draft, whose first step past Draft makes it there.
+ */
+export function workbenchStepWord(
+  workbenchStatus: string | null | undefined,
+  from: string,
+  to: string,
+): string | null {
+  if (!workbenchStatus && from !== "draft") return null;
+  // Workbench keeps a container it is receiving as it is when DP sets it complete.
+  if (to === "complete" && (workbenchStatus === "RECEIVING" || workbenchStatus === "RECEIVED")) {
+    return workbenchStatusWord(workbenchStatus);
+  }
+  const target = WORKBENCH_STATUS_FOR_STEP[to];
+  return target ? workbenchStatusWord(target) : null;
+}
+
 /** Workbench's word for the status; null when DP has none from Workbench. */
 export function workbenchStatusWord(status: string | null | undefined): string | null {
   if (!status) return null;

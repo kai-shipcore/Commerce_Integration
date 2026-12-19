@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { workbenchRevertBlock, workbenchStatusWord } from "@/lib/planning/workbench-container-status";
+import { workbenchRevertBlock, workbenchStatusWord, workbenchStepWord } from "@/lib/planning/workbench-container-status";
 
 describe("workbenchStatusWord", () => {
   it("uses Workbench's own words", () => {
@@ -38,5 +38,27 @@ describe("workbenchRevertBlock", () => {
 
   it("has nothing to block when there is no step to go back to", () => {
     expect(workbenchRevertBlock("DRAFT", undefined)).toBeNull();
+  });
+});
+
+describe("workbenchStepWord", () => {
+  it("names the step in Workbench's words for a container Workbench has", () => {
+    expect(workbenchStepWord("CARGO_LOADED", "final-list-sent", "packing-list-received")).toBe("Shipped");
+    expect(workbenchStepWord("IN_TRANSIT", "packing-list-received", "complete")).toBe("Arrived");
+    expect(workbenchStepWord("IN_TRANSIT", "packing-list-received", "final-list-sent")).toBe("Loaded");
+  });
+
+  it("names it for a draft too: its first step past Draft makes it in Workbench", () => {
+    expect(workbenchStepWord(null, "draft", "final-list-sent")).toBe("Loaded");
+    expect(workbenchStepWord("PURCHASE_ORDER_SENT", "draft", "final-list-sent")).toBe("Loaded");
+  });
+
+  it("keeps a container Workbench is receiving as it is when DP sets it complete", () => {
+    expect(workbenchStepWord("RECEIVING", "packing-list-received", "complete")).toBe("Receiving");
+  });
+
+  it("is null for a container Workbench never had, and for a step back to Draft", () => {
+    expect(workbenchStepWord(null, "complete", "packing-list-received")).toBeNull();
+    expect(workbenchStepWord(null, "final-list-sent", "draft")).toBeNull();
   });
 });
