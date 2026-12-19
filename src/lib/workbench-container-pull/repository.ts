@@ -154,6 +154,33 @@ export const WorkbenchContainerPullRepository = {
     );
   },
 
+  /** The container is DP's alone again: no Workbench id, stamp or status. */
+  async clearLink(id: string, executor: SqlExecutor = getPrimaryPool()): Promise<void> {
+    await executor.query(
+      `UPDATE shipcore.fc_containers
+          SET workbench_container_id = NULL,
+              workbench_updated_at = NULL,
+              workbench_status = NULL
+        WHERE id = $1::bigint`,
+      [id],
+    );
+  },
+
+  /** Ids of DP drafts linked to a Workbench container, in id order after `afterId`. */
+  async listLinkedDraftIds(afterId: string, limit: number): Promise<string[]> {
+    const result = await getPrimaryPool().query<{ id: string }>(
+      `SELECT id::text AS id
+         FROM shipcore.fc_containers
+        WHERE status = 'draft'
+          AND workbench_container_id IS NOT NULL
+          AND id > $1::bigint
+        ORDER BY id
+        LIMIT $2`,
+      [afterId, limit],
+    );
+    return result.rows.map((row) => row.id);
+  },
+
   async listItems(containerId: string, executor: SqlExecutor): Promise<ContainerItemRow[]> {
     const result = await executor.query<ContainerItemRow>(
       `SELECT id::text AS id, master_sku, qty

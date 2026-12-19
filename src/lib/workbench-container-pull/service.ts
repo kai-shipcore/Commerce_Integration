@@ -8,10 +8,12 @@
 // is brought here by this pull: every Workbench container whose `updatedAt`
 // differs from the one DP recorded is read, and DP's copy is set to it.
 //
-// - Containers made in Workbench are added here, with nothing in the fields
-//   DP keeps for itself (factory, loading and confirmed dates, SKU memo,
-//   packing list).
-// - A draft archived in Workbench (its delete) is deleted here.
+// - Containers made in Workbench are added here once they are past Draft,
+//   with nothing in the fields DP keeps for itself (factory, loading and
+//   confirmed dates, SKU memo, packing list).
+// - A draft is DP's alone (Taeho, 2026-12-18): a Workbench container in
+//   DRAFT is neither added nor read, and a DP container whose Workbench one
+//   was archived is unlinked and stays here as a DP draft.
 // - Workbench's own status is kept as `workbench_status` and shown on the
 //   screens; `status` is the step the calculations count the container in
 //   (`DP_STATUS_FOR_WORKBENCH`). A cancelled container stays, out of every
@@ -85,7 +87,7 @@ type WorkbenchItem = {
 
 export type PullOutcome = {
   containerNumber: string;
-  outcome: "added" | "updated" | "deleted" | "skipped" | "failed";
+  outcome: "added" | "updated" | "unlinked" | "skipped" | "failed";
   /** For skipped and failed. */
   reason?: string;
 };
@@ -247,6 +249,7 @@ async function applyOne(
   return withTransaction(async (client) => {
     if (dpId === null) {
       if (container.archivedAt) return { containerNumber: number, outcome: "skipped", reason: "archived in Workbench" };
+      if (container.status === "DRAFT") return { containerNumber: number, outcome: "skipped", reason: "a draft in Workbench" };
       if (await WorkbenchContainerPullRepository.findIdByNumber(number, null, client)) {
         return { containerNumber: number, outcome: "skipped", reason: "the number is another DP container's" };
       }
@@ -270,8 +273,9 @@ async function applyOne(
     }
 
     if (container.archivedAt) {
-      await ContainerPlanningRepository.deleteContainerCascade(dpId, client);
-      return { containerNumber: number, outcome: "deleted" };
+      // Archived there: the container is DP's alone again, as a draft.
+      await WorkbenchContainerPullRepository.clearLink(dpId, client);
+      return { containerNumber: number, outcome: "unlinked" };
     }
     if (await WorkbenchContainerPullRepository.findIdByNumber(number, dpId, client)) {
       return { containerNumber: number, outcome: "skipped", reason: "the number is another DP container's" };
@@ -287,6 +291,10 @@ async function applyOne(
   });
 }
 
+function isDraftOrArchived(container: WorkbenchListedContainer): boolean {
+  return Boolean(container.archivedAt) || container.status === "DRAFT";
+}
+
 /** Which DP container each Workbench container is: by link, else by number when DP's is not linked yet. */
 export function matchContainers(
   workbench: WorkbenchListedContainer[],
@@ -298,7 +306,10 @@ export function matchContainers(
   );
   return workbench.map((container) => ({
     container,
-    dp: byLink.get(container.id) ?? unlinkedByNumber.get(container.containerNumber.trim()) ?? null,
+    // A DP draft and a Workbench draft (or an archived one) of the same number are not the same container.
+    dp:
+      byLink.get(container.id) ??
+      (isDraftOrArchived(container) ? null : unlinkedByNumber.get(container.containerNumber.trim()) ?? null),
   }));
 }
 
@@ -346,7 +357,9 @@ export const WorkbenchContainerPullService = {
     ]);
 
     const changed = matchContainers(workbench, dp).filter(({ container, dp: row }) => {
-      if (!row) return !container.archivedAt;
+      if (!row) return !isDraftOrArchived(container);
+      // A linked draft still in Draft there: DP's copy is the one being worked on.
+      if (container.status === "DRAFT" && !container.archivedAt) return false;
       return (
         row.workbench_container_id !== container.id ||
         row.workbench_status === null ||
@@ -374,7 +387,7 @@ export const WorkbenchContainerPullService = {
       }
     }
 
-    if (outcomes.some((o) => o.outcome === "added" || o.outcome === "updated" || o.outcome === "deleted")) {
+    if (outcomes.some((o) => o.outcome === "added" || o.outcome === "updated" || o.outcome === "unlinked")) {
       await invalidatePlanningDashboardCache();
     }
     return { status: "done", read: workbench.length, changed: changed.length, outcomes };
