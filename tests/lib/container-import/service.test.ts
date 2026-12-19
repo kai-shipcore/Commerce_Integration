@@ -14,6 +14,8 @@ vi.mock("@/lib/planning/dashboard-cache", () => ({
 
 const workbenchPushMock = { isConfigured: vi.fn(), push: vi.fn() };
 vi.mock("@/lib/workbench-container-push/service", () => ({ WorkbenchContainerPushService: workbenchPushMock }));
+const pullRepositoryMock = { readAllAgain: vi.fn() };
+vi.mock("@/lib/workbench-container-pull/repository", () => ({ WorkbenchContainerPullRepository: pullRepositoryMock }));
 
 class FakeChildProcess extends EventEmitter {
   stdout = new EventEmitter();
@@ -201,6 +203,16 @@ describe("ContainerImportService.rollbackLatest", () => {
     }));
   });
 
+  it("refuses while containers are saved in Workbench: the backup is DP's tables alone", async () => {
+    workbenchPushMock.isConfigured.mockReturnValue(true);
+
+    const result = await ContainerImportService.rollbackLatest(WHO);
+
+    expect(result).toEqual({ conflict: false, refused: expect.stringContaining("Rollback is off while containers are saved in Workbench") });
+    expect(restoreLatestBackupSetMock).not.toHaveBeenCalled();
+    expect(logAuditMock).not.toHaveBeenCalled();
+  });
+
   it("rejects rollback while an import is active", async () => {
     ContainerImportService.startRun({ url: "https://sheet", dryRun: false, forceDownload: false }, WHO);
 
@@ -232,7 +244,24 @@ describe("ContainerImportService: Workbench after an import", () => {
     expect(workbenchPushMock.push).toHaveBeenCalledTimes(1);
     expect(log).toContain("Workbench: 1 new, 1 updated, 0 unchanged, 1 failed, 0 not sent");
     expect(log).toContain("Workbench: 137-CA failed: 2 SKUs Workbench does not have");
+    // 137-CA holds the sheet's values in DP alone, so it is read again from Workbench.
+    expect(pullRepositoryMock.readAllAgain).toHaveBeenCalledTimes(1);
+    expect(log).toContain("goes back to what Workbench holds");
     expect(ContainerImportService.getStatus()).toMatchObject({ status: "done", exitCode: 0 });
+  });
+
+  it("has the containers read again when Workbench could not be reached at all", async () => {
+    workbenchPushMock.isConfigured.mockReturnValue(true);
+    workbenchPushMock.push.mockRejectedValue(new Error("Workbench down"));
+    const result = ContainerImportService.startRun({ url: "https://sheet", dryRun: false, forceDownload: false }, WHO);
+    if (result.conflict) throw new Error("expected no conflict");
+
+    const chunksPromise = readAllChunks(result.stream);
+    lastChild.emit("close", 0);
+    const log = (await chunksPromise).join("");
+
+    expect(log).toContain("Workbench: Workbench down");
+    expect(pullRepositoryMock.readAllAgain).toHaveBeenCalledTimes(1);
   });
 
   it("sends nothing for a dry run or a failed import", () => {
@@ -243,6 +272,7 @@ describe("ContainerImportService: Workbench after an import", () => {
     lastChild.emit("close", 1);
 
     expect(workbenchPushMock.push).not.toHaveBeenCalled();
+    expect(pullRepositoryMock.readAllAgain).not.toHaveBeenCalled();
     expect(ContainerImportService.getStatus()).toMatchObject({ status: "done", exitCode: 1 });
   });
 });

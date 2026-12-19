@@ -17,6 +17,7 @@ export async function POST() {
     if (result.conflict) {
       return NextResponse.json({ error: "Cannot roll back while an import is running" }, { status: 409 });
     }
+    if ("refused" in result) return NextResponse.json({ error: result.refused }, { status: 400 });
     return NextResponse.json({ ok: true, dateSuffix: result.dateSuffix, tables: result.tables });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Failed to restore container import backup";
