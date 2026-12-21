@@ -4965,6 +4965,7 @@ function BulkStatusChangeModal({
       label: words.size === 1 ? [...words][0] : containerStatusLabels[status.value],
       moving: moving.length,
       kept: notThere.length - moving.length,
+      there: containers.length - notThere.length,
       alreadyThere: notThere.length === 0,
     };
   }), [containers]);
@@ -5035,14 +5036,12 @@ function BulkStatusChangeModal({
                 <span className="text-right text-xs text-muted-foreground">
                   {status.alreadyThere
                     ? pick("이미 적용됨", "Already applied")
-                    : status.moving === 0
-                      ? pick("Workbench에서 변경할 수 없음", "Workbench does not allow it")
-                      : status.kept > 0
-                        ? pick(
-                          `${status.moving}개 변경 · ${status.kept}개는 Workbench에서 변경 불가`,
-                          `${status.moving} to update · ${status.kept} Workbench does not allow`,
-                        )
-                        : pick(`${status.moving}개 변경`, `${status.moving} to update`)}
+                    : [
+                      // Each count on its own, so a button that is off says why for every container.
+                      status.moving > 0 ? pick(`${status.moving}개 변경`, `${status.moving} to update`) : null,
+                      status.there > 0 ? pick(`${status.there}개는 이미 적용됨`, `${status.there} already applied`) : null,
+                      status.kept > 0 ? pick(`${status.kept}개는 Workbench에서 변경 불가`, `${status.kept} Workbench does not allow`) : null,
+                    ].filter(Boolean).join(" · ")}
                 </span>
               </button>
             );
