@@ -172,13 +172,15 @@ match in upper case it was "not found", and tagged SC, the fallback for a SKU re
 its text (planning team, 2026-12-22).
 
 - **A SKU is looked up whatever its letter case and written in SKU Master's spelling.**
-  `SkuMasterRepository.findBySku` ignores case; every container item write goes through
-  `storedSkus` in `src/lib/container-planning/service.ts` (and the Workbench pull through
-  `getStoredSkuSpellings`). A SKU that SKU Master does not have is still upper-cased.
-- **Do not upper-case a SKU on its way into `fc_container_items`**, or it joins nothing
-  in `fc_products`: no product type, no CBM on the grid.
-- **Not covered:** the Remaining / Mistake stock dialogs (`/api/container-available-stock`)
-  and the SKU Master Excel import still upper-case the SKU they are given.
+  `SkuMasterRepository.findBySku` ignores case. Every write reads the spelling through
+  `src/lib/planning/stored-sku.ts` (`readStoredSkuSpellings`, `spellAsStored`): container
+  items (`storedSkus` in `src/lib/container-planning/service.ts`), the Workbench pull,
+  Remaining / Mistake stock (`AvailableStockService`) and the SKU Master Excel import
+  (`readExcelRows`). A SKU that SKU Master does not have is still upper-cased.
+- **Do not upper-case a SKU on its way into a table**, or it joins nothing in
+  `fc_products`: no product type, no CBM on the grid. The Excel import upper-casing one
+  would add an upper-case twin of the row next to it.
+- A new write path that takes a typed SKU has to go through `spellAsStored` too.
 
 ### A renamed SKU keeps its sales, through Workbench's SKU history
 

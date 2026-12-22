@@ -18,6 +18,7 @@
 
 import type { Pool, PoolClient } from "pg";
 import { getPrimaryPool } from "@/lib/db/primary-db";
+import { readStoredSkuSpellings } from "@/lib/planning/stored-sku";
 import {
   CONTAINER_PRODUCT_TYPES,
   normalizeContainerProductTypes,
@@ -465,28 +466,9 @@ export const ContainerPlanningRepository = {
     return skus.filter((sku) => !existing.has(sku));
   },
 
-  /**
-   * How SKU Master spells each of these SKUs, keyed by the SKU in upper case.
-   *
-   * Almost every master SKU is upper case, and the screens upper-case what is
-   * typed. A SKU the inventory feed brought in under a name is stored as
-   * written ("Seat Cover Repackage Box - Black (69*12*59 cm)"), so an item has
-   * to be written in the stored spelling or it joins nothing in fc_products.
-   * Two rows that differ only by case: the upper-case one, as before.
-   */
-  async getStoredSkuSpellings(skus: string[], executor: SqlExecutor = pool()): Promise<Map<string, string>> {
-    const wanted = [...new Set(skus.map((sku) => sku.trim().toUpperCase()).filter(Boolean))];
-    const spellings = new Map<string, string>();
-    if (wanted.length === 0) return spellings;
-    const result = await executor.query<{ master_sku: string }>(
-      `SELECT master_sku FROM shipcore.fc_products WHERE UPPER(master_sku) = ANY($1::text[])`,
-      [wanted],
-    );
-    for (const row of result.rows) {
-      const key = row.master_sku.toUpperCase();
-      if (!spellings.has(key) || row.master_sku === key) spellings.set(key, row.master_sku);
-    }
-    return spellings;
+  /** SKU Master's spelling of each SKU, by the SKU in upper case (see stored-sku.ts). */
+  getStoredSkuSpellings(skus: string[], executor: SqlExecutor = pool()): Promise<Map<string, string>> {
+    return readStoredSkuSpellings(skus, executor);
   },
 
   async insertContainer(input: ContainerSaveInput, dbStatus: string, executor: SqlExecutor = pool()): Promise<string> {

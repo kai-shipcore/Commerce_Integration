@@ -11,6 +11,7 @@
 import { invalidatePlanningDashboardCache } from "@/lib/planning/dashboard-cache";
 import { logAudit } from "@/lib/audit";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
+import { spellAsStored } from "@/lib/planning/stored-sku";
 import { AvailableStockRepository, withTransaction, type AvailableStockRow } from "@/lib/available-stock/repository";
 
 type Who = { userId: string | null; userName: string | null; userEmail: string | null };
@@ -53,9 +54,15 @@ export const AvailableStockService = {
   },
 
   async importStock(rows: ImportRowInput[], who: Who, ip: string | null) {
-    const normalizedRows = rows.map(normalizeImportRow);
-
     const result = await withTransaction(async (client) => {
+      // Written as SKU Master spells each SKU; one it lacks stays upper case.
+      const stored = spellAsStored(
+        await AvailableStockRepository.getStoredSkuSpellings(rows.map((row) => row.masterSku), client),
+      );
+      const normalizedRows = rows.map((row) => {
+        const normalized = normalizeImportRow(row);
+        return { ...normalized, masterSku: stored(normalized.masterSku) };
+      });
       const skus = [...new Set(normalizedRows.map((row) => row.masterSku))];
       const cbmBySku = await AvailableStockRepository.findProductCbmMap(skus, client);
       const missingSkus = skus.filter((sku) => !cbmBySku.has(sku));
@@ -95,7 +102,7 @@ export const AvailableStockService = {
   },
 
   async createStock(input: StockInput, who: Who, ip: string | null) {
-    const masterSku = input.masterSku.toUpperCase();
+    const masterSku = spellAsStored(await AvailableStockRepository.getStoredSkuSpellings([input.masterSku]))(input.masterSku);
     const exists = await AvailableStockRepository.productExists(masterSku);
     if (!exists) {
       throw new ValidationError(`SKU not found in SKU Master: ${masterSku}`);
@@ -129,7 +136,7 @@ export const AvailableStockService = {
   },
 
   async updateStock(id: string, input: StockInput, who: Who, ip: string | null) {
-    const masterSku = input.masterSku.toUpperCase();
+    const masterSku = spellAsStored(await AvailableStockRepository.getStoredSkuSpellings([input.masterSku]))(input.masterSku);
 
     await withTransaction(async (client) => {
       const exists = await AvailableStockRepository.productExists(masterSku, client);
