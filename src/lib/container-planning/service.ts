@@ -39,6 +39,7 @@ import {
 } from "@/lib/container-planning/repository";
 import { WorkbenchContainerPushRepository } from "@/lib/workbench-container-push/repository";
 import { WorkbenchContainerWriter } from "@/lib/workbench-container-push/writer";
+import { spellAsStored } from "@/lib/planning/stored-sku";
 
 export type ContainerStatus = "draft" | "final-list-sent" | "packing-list-received" | "complete";
 
@@ -109,18 +110,12 @@ function staysInDp(row: { status: string; workbench_container_id: string | null 
 }
 
 /**
- * Reads how SKU Master spells these SKUs and answers each in that spelling.
- * Almost all are upper case, and the screens upper-case what is typed, but a
- * SKU stored under a name ("Seat Cover Repackage Box - Black (69*12*59 cm)")
- * has to be written as stored or it joins nothing (planning team, 2026-12-22).
- * A SKU that SKU Master does not have comes back in upper case, as before.
+ * Reads how SKU Master spells these SKUs and answers each in that spelling
+ * (see stored-sku.ts). A SKU that SKU Master does not have comes back in upper
+ * case, as before.
  */
 async function storedSkus(skus: string[], executor?: PoolClient): Promise<(sku: string) => string> {
-  const spellings = await ContainerPlanningRepository.getStoredSkuSpellings(skus, executor);
-  return (sku) => {
-    const key = sku.trim().toUpperCase();
-    return spellings.get(key) ?? key;
-  };
+  return spellAsStored(await ContainerPlanningRepository.getStoredSkuSpellings(skus, executor));
 }
 
 async function saveContainer<T>(target: SaveTarget<NoInfer<T>>, write: (client: PoolClient) => Promise<T>): Promise<Saved<T>> {

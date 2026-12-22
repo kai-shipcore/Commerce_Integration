@@ -16,6 +16,7 @@
 
 import type { Pool, PoolClient } from "pg";
 import { getPrimaryPool } from "@/lib/db/primary-db";
+import { readStoredSkuSpellings } from "@/lib/planning/stored-sku";
 
 export type SqlExecutor = Pick<Pool, "query">;
 
@@ -118,6 +119,11 @@ export const AvailableStockRepository = {
       [skus],
     );
     return new Map(result.rows.map((row) => [row.master_sku, Number(row.cbm)]));
+  },
+
+  /** SKU Master's spelling of each SKU, by the SKU in upper case (see stored-sku.ts). */
+  getStoredSkuSpellings(skus: string[], executor: SqlExecutor = pool()): Promise<Map<string, string>> {
+    return readStoredSkuSpellings(skus, executor);
   },
 
   async productExists(masterSku: string, executor: SqlExecutor = pool()): Promise<boolean> {

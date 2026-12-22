@@ -9,6 +9,7 @@ const repositoryMock = {
   upsertProductsFromSync: vi.fn(),
   updateProduct: vi.fn(),
   findExistingValuesBySkus: vi.fn(),
+  getStoredSkuSpellings: vi.fn(),
   applyExcelImport: vi.fn(),
   deactivateProduct: vi.fn(),
 };
@@ -37,6 +38,8 @@ const { SkuMasterService } = await import("@/lib/sku-master/service");
 beforeEach(() => {
   vi.clearAllMocks();
   authMock.mockResolvedValue({ user: { id: "u1", name: "Tester", email: "t@example.com" } });
+  // SKU Master spells every SKU in upper case unless a test says otherwise.
+  repositoryMock.getStoredSkuSpellings.mockResolvedValue(new Map());
   floorMatSetRepositoryMock.findBySkus.mockResolvedValue(new Map());
   floorMatSetRepositoryMock.findExistingProductSkus.mockResolvedValue(new Set());
 });
@@ -363,6 +366,23 @@ describe("SkuMasterService excel import", () => {
     const result = await SkuMasterService.previewExcelImport([{ masterSku: "ca-fm-99", moq: 10 }]);
 
     expect(result.rows[0]).toMatchObject({ action: "unchanged", changedFields: [] });
+  });
+
+  // parseExcelRows upper-cases the SKU column; a SKU stored under a name must
+  // update its own row, not add an upper-case twin (planning team, 2026-12-22).
+  it("imports a row under SKU Master's spelling of the SKU", async () => {
+    const stored = "Seat Cover Repackage Box - Black (69*12*59 cm)";
+    repositoryMock.getStoredSkuSpellings.mockResolvedValue(new Map([[stored.toUpperCase(), stored]]));
+    repositoryMock.applyExcelImport.mockResolvedValue({ updated: 1, inserted: 1 });
+
+    await SkuMasterService.applyExcelImport([
+      { masterSku: stored, cbmPerUnit: 0.05 },
+      { masterSku: "ca-ac-new", moq: 2 },
+    ]);
+
+    expect(repositoryMock.getStoredSkuSpellings).toHaveBeenCalledWith([stored.toUpperCase(), "CA-AC-NEW"]);
+    const rows = repositoryMock.applyExcelImport.mock.calls.at(-1)?.[0] as Array<{ masterSku: string }>;
+    expect(rows.map((row) => row.masterSku)).toEqual([stored, "CA-AC-NEW"]);
   });
 
   it("applies the import via the repository", async () => {

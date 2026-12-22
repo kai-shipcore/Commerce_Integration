@@ -34,6 +34,7 @@ import { invalidatePlanningDashboardCache } from "@/lib/planning/dashboard-cache
 import { logAudit } from "@/lib/audit";
 import { auth } from "@/lib/auth";
 import { NotFoundError, ValidationError } from "@/lib/errors";
+import { spellAsStored } from "@/lib/planning/stored-sku";
 
 export interface ListSkuMasterQuery {
   search: string;
@@ -447,6 +448,20 @@ export const SkuMasterService = {
   },
 
   /**
+   * `parseExcelRows` upper-cases the Master SKU column. A SKU stored under a
+   * name ("Seat Cover Repackage Box - Black (69*12*59 cm)") is put back in its
+   * stored spelling here, so the import updates that row and does not add an
+   * upper-case twin next to it (planning team, 2026-12-22). A SKU that SKU
+   * Master does not have stays upper case and is added as before.
+   */
+  async readExcelRows(rawRows: unknown[]): Promise<ExcelSkuRow[]> {
+    const rows = this.parseExcelRows(rawRows);
+    if (rows.length === 0) return rows;
+    const stored = spellAsStored(await SkuMasterRepository.getStoredSkuSpellings(rows.map((row) => row.masterSku)));
+    return rows.map((row) => ({ ...row, masterSku: stored(row.masterSku) }));
+  },
+
+  /**
    * Resolves each import row's floor mat set columns into the full set that
    * would be stored, merged over what is stored now. Rows with no set columns
    * are absent from the result.
@@ -483,7 +498,7 @@ export const SkuMasterService = {
   },
 
   async previewExcelImport(rawRows: unknown[]) {
-    const rows = this.parseExcelRows(rawRows);
+    const rows = await this.readExcelRows(rawRows);
     if (rows.length === 0) {
       throw new ValidationError("No valid Master SKU / CBM / MOQ / Order Multiple / Status / Original/Custom / Floor Mat Type / Fixed Size rows found");
     }
@@ -551,7 +566,7 @@ export const SkuMasterService = {
   },
 
   async applyExcelImport(rawRows: unknown[]) {
-    const rows = this.parseExcelRows(rawRows);
+    const rows = await this.readExcelRows(rawRows);
     if (rows.length === 0) {
       throw new ValidationError("No valid Master SKU / CBM / MOQ / Order Multiple / Status / Original/Custom / Floor Mat Type / Fixed Size rows found");
     }

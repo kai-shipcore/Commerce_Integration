@@ -5,6 +5,7 @@ const repositoryMock = {
   listStock: vi.fn(),
   findProductCbmMap: vi.fn(),
   productExists: vi.fn(),
+  getStoredSkuSpellings: vi.fn(),
   insertStockIfNotExists: vi.fn(),
   insertStock: vi.fn(),
   getStockForUpdate: vi.fn(),
@@ -27,6 +28,49 @@ const WHO = { userId: "u1", userName: "Alice", userEmail: "a@x.com" };
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // SKU Master spells every SKU in upper case unless a test says otherwise.
+  repositoryMock.getStoredSkuSpellings.mockResolvedValue(new Map());
+});
+
+// A product the inventory feed brought in under a name is stored as written,
+// while the screens send it in upper case (planning team, 2026-12-22).
+describe("AvailableStockService, a SKU stored in mixed case", () => {
+  const STORED = "Seat Cover Repackage Box - Black (69*12*59 cm)";
+  const TYPED = STORED.toUpperCase();
+
+  beforeEach(() => {
+    repositoryMock.getStoredSkuSpellings.mockResolvedValue(new Map([[TYPED, STORED]]));
+  });
+
+  it("imports the row in SKU Master's spelling", async () => {
+    repositoryMock.findProductCbmMap.mockResolvedValue(new Map([[STORED, 0.05]]));
+    repositoryMock.insertStockIfNotExists.mockResolvedValue("1");
+
+    const result = await AvailableStockService.importStock(
+      [{ sourceType: "remaining", referenceNo: "R1", masterSku: ` ${TYPED} `, totalQty: 3 }],
+      WHO, null,
+    );
+
+    expect(result).toEqual({ inserted: 1, skipped: 0, total: 1 });
+    expect(repositoryMock.findProductCbmMap).toHaveBeenCalledWith([STORED], expect.anything());
+    expect(repositoryMock.insertStockIfNotExists).toHaveBeenCalledWith(
+      expect.objectContaining({ masterSku: STORED, cbm: 0.05 }),
+      expect.anything(),
+    );
+  });
+
+  it("creates the stock in SKU Master's spelling", async () => {
+    repositoryMock.productExists.mockResolvedValue(true);
+    repositoryMock.insertStock.mockResolvedValue("9");
+
+    await AvailableStockService.createStock(
+      { sourceType: "mistake", referenceNo: "M1", masterSku: TYPED, totalQty: 2, cbm: 0.05 },
+      WHO, null,
+    );
+
+    expect(repositoryMock.productExists).toHaveBeenCalledWith(STORED);
+    expect(repositoryMock.insertStock).toHaveBeenCalledWith(expect.objectContaining({ masterSku: STORED }));
+  });
 });
 
 describe("AvailableStockService.importStock", () => {

@@ -1,5 +1,6 @@
 import { isCarCoverSku, isSteeringWheelSku } from "@/lib/planning/sku-format";
 import { getPrimaryPool } from "@/lib/db/primary-db";
+import { readStoredSkuSpellings } from "@/lib/planning/stored-sku";
 import { getLookupPool } from "@/lib/db/supabase-lookup";
 import { normalizeMasterSku, partMasterSkuSql } from "@/lib/planning/master-sku";
 import {
@@ -605,6 +606,11 @@ export const SkuMasterRepository = {
       ]
     );
     return (result.rowCount ?? 0) > 0;
+  },
+
+  /** SKU Master's spelling of each SKU, by the SKU in upper case (see stored-sku.ts). */
+  getStoredSkuSpellings(skus: string[]): Promise<Map<string, string>> {
+    return readStoredSkuSpellings(skus, getPrimaryPool());
   },
 
   async findExistingValuesBySkus(masterSkus: string[]): Promise<Map<string, ExistingProductValues>> {
