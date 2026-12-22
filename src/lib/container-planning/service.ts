@@ -108,6 +108,21 @@ function staysInDp(row: { status: string; workbench_container_id: string | null 
   return row.status === "draft" && !row.workbench_container_id;
 }
 
+/**
+ * Reads how SKU Master spells these SKUs and answers each in that spelling.
+ * Almost all are upper case, and the screens upper-case what is typed, but a
+ * SKU stored under a name ("Seat Cover Repackage Box - Black (69*12*59 cm)")
+ * has to be written as stored or it joins nothing (planning team, 2026-12-22).
+ * A SKU that SKU Master does not have comes back in upper case, as before.
+ */
+async function storedSkus(skus: string[], executor?: PoolClient): Promise<(sku: string) => string> {
+  const spellings = await ContainerPlanningRepository.getStoredSkuSpellings(skus, executor);
+  return (sku) => {
+    const key = sku.trim().toUpperCase();
+    return spellings.get(key) ?? key;
+  };
+}
+
 async function saveContainer<T>(target: SaveTarget<NoInfer<T>>, write: (client: PoolClient) => Promise<T>): Promise<Saved<T>> {
   if (!WorkbenchContainerWriter.isConfigured()) return { saved: await withTransaction(write) };
 
@@ -251,16 +266,16 @@ export const ContainerPlanningService = {
     if (requestedTypes.length === 0) {
       throw new ValidationError("Select at least one product type for the container.");
     }
-    const distinctSkus = [...new Set(input.items.map((item) => item.sku.trim().toUpperCase()))];
-
     const { saved: { containerId, productTypes }, workbench } = await saveContainer<{ containerId: string; productTypes: string[] }>({ created: (saved) => saved.containerId }, async (client) => {
-      const missingSkus = await ContainerPlanningRepository.findMissingSkus(distinctSkus, client);
+      const stored = await storedSkus(input.items.map((item) => item.sku), client);
+      const items = input.items.map((item) => ({ ...item, sku: stored(item.sku) }));
+      const missingSkus = await ContainerPlanningRepository.findMissingSkus([...new Set(items.map((item) => item.sku))], client);
       if (missingSkus.length > 0) {
         throw new ValidationError(`SKU does not exist in fc_products: ${missingSkus.join(", ")}`);
       }
 
       const id = await ContainerPlanningRepository.insertContainer(input, toDbStatus(createStatus), client);
-      await ContainerPlanningRepository.insertContainerItems(id, input.items, client);
+      await ContainerPlanningRepository.insertContainerItems(id, items, client);
       const saved = await ContainerPlanningRepository.saveProductTypes(id, requestedTypes, client);
       return { containerId: id, productTypes: saved };
     }).catch((error: unknown) => {
@@ -592,20 +607,20 @@ export const ContainerPlanningService = {
     validated: ContainerSaveInput,
     who: Who,
   ): Promise<{ id: string; workbench?: WorkbenchNote }> {
-    const distinctSkus = [...new Set(validated.items.map((item) => item.sku.trim().toUpperCase()))];
-
     const { saved: itemsBefore, workbench } = await saveContainer({ id }, async (client) => {
       const locked = await ContainerPlanningRepository.lockContainer(id, client);
       if (!locked) throw new NotFoundError("Container not found");
 
       const before = await ContainerPlanningRepository.getItemSummary(id, client);
 
-      const missingSkus = await ContainerPlanningRepository.findMissingSkus(distinctSkus, client);
+      const stored = await storedSkus(validated.items.map((item) => item.sku), client);
+      const items = validated.items.map((item) => ({ ...item, sku: stored(item.sku) }));
+      const missingSkus = await ContainerPlanningRepository.findMissingSkus([...new Set(items.map((item) => item.sku))], client);
       if (missingSkus.length > 0) {
         throw new ValidationError(`SKU does not exist in fc_products: ${missingSkus.join(", ")}`);
       }
 
-      await ContainerPlanningRepository.replaceContainerFull(id, validated, client);
+      await ContainerPlanningRepository.replaceContainerFull(id, { ...validated, items }, client);
       // After the items, so the types of the SKUs just written are included.
       await ContainerPlanningRepository.saveProductTypes(
         id,
@@ -761,7 +776,8 @@ export const ContainerPlanningService = {
    */
   async findSkusMissingCbm(skus: string[]): Promise<string[]> {
     if (skus.length === 0) return [];
-    const normalized = [...new Set(skus.map((sku) => sku.toUpperCase()))];
+    const stored = await storedSkus(skus);
+    const normalized = [...new Set(skus.map(stored))];
     const cbmMap = await ContainerPlanningRepository.getProductCbmMap(normalized);
     return normalized.filter((sku) => !((cbmMap.get(sku) ?? 0) > 0));
   },
@@ -773,9 +789,8 @@ export const ContainerPlanningService = {
     rawCbmUnit: number,
     skuMemo: string | null,
   ): Promise<{ item_id: number; qty: number; allocated_qty: number; cbm_unit: number; total_cbm: number; sku_memo: string | null }> {
-    const normalizedSku = masterSku.toUpperCase();
-
     const { saved: result } = await saveContainer({ id: containerId }, async (client) => {
+      const normalizedSku = (await storedSkus([masterSku], client))(masterSku);
       let cbmUnit = rawCbmUnit;
       if (cbmUnit <= 0) {
         cbmUnit = (await ContainerPlanningRepository.getProductCbm(normalizedSku, client)) ?? 0;
@@ -890,14 +905,14 @@ export const ContainerPlanningService = {
     containerId: number,
     items: Array<{ sku: string; qty: number }>,
   ): Promise<Array<{ sku: string; item_id: number; qty: number; cbm_unit: number; total_cbm: number; allocated_qty: number }>> {
-    const skus = items.map((i) => i.sku.toUpperCase());
-
     const { saved: results } = await saveContainer({ id: containerId }, async (client) => {
+      const stored = await storedSkus(items.map((i) => i.sku), client);
+      const skus = items.map((i) => stored(i.sku));
       const cbmMap = await ContainerPlanningRepository.getProductCbmMap(skus, client);
       const out: Array<{ sku: string; item_id: number; qty: number; cbm_unit: number; total_cbm: number; allocated_qty: number }> = [];
 
       for (const item of items) {
-        const sku = item.sku.toUpperCase();
+        const sku = stored(item.sku);
         const cbmUnit = cbmMap.get(sku) ?? 0;
         if (cbmUnit <= 0) continue;
 

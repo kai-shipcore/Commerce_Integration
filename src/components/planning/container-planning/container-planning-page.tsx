@@ -272,6 +272,23 @@ function rememberProductKey(sku: string, categoryCode: string | null | undefined
   if (key in productBadgeClasses) productKeyBySku.set(sku.trim().toUpperCase(), key as ContainerProductKey);
 }
 
+// SKU Master's spelling of each SKU this page has read, by the SKU in upper
+// case. The SKU fields upper-case what is typed, and nearly every master SKU
+// is upper case, but one stored under a name ("Seat Cover Repackage Box -
+// Black (69*12*59 cm)") has to be sent back as stored (planning team,
+// 2026-12-22).
+const storedSkuByUpper = new Map<string, string>();
+
+function rememberStoredSku(sku: string) {
+  const stored = sku.trim();
+  if (stored) storedSkuByUpper.set(stored.toUpperCase(), stored);
+}
+
+function storedSku(sku: string): string {
+  const key = sku.trim().toUpperCase();
+  return storedSkuByUpper.get(key) ?? key;
+}
+
 function inferProductKey(sku: string): ContainerProductKey {
   const known = productKeyBySku.get(sku.trim().toUpperCase());
   if (known) return known;
@@ -335,7 +352,10 @@ function normalizeContainerStatus(status: string): ContainerStatus {
 }
 
 function mapApiContainer(container: ApiContainer): MockContainer {
-  for (const item of container.items ?? []) rememberProductKey(item.sku, item.categoryCode);
+  for (const item of container.items ?? []) {
+    rememberProductKey(item.sku, item.categoryCode);
+    rememberStoredSku(item.sku);
+  }
   return {
     id: container.id,
     number: container.containerNumber,
@@ -854,7 +874,10 @@ export function ContainerPlanningPage() {
       });
       const json = await response.json();
       const found = response.ok && json.success ? (json.data as SkuMasterLookup) : null;
-      if (found) rememberProductKey(sku, found.categoryCode);
+      if (found) {
+        rememberProductKey(sku, found.categoryCode);
+        rememberStoredSku(found.masterSku);
+      }
       return found;
     } catch {
       return null;
@@ -883,7 +906,7 @@ export function ContainerPlanningPage() {
     if (!can("sku-master", "edit")) {
       return pick("이 작업을 수행할 권한이 없습니다.", "You don't have permission to perform this action.");
     }
-    const sku = masterSku.trim().toUpperCase();
+    const sku = storedSku(masterSku);
     if (!sku) return "Master SKU is required.";
     if (!Number.isFinite(cbm) || cbm <= 0) return "CBM must be greater than 0.";
 
@@ -2054,7 +2077,7 @@ export function ContainerPlanningPage() {
     );
     const validImportedItems = importedItems.filter((item): item is ContainerItem => item !== null);
     const missingSkus = parsedItems
-      .filter((item) => !validImportedItems.some((validItem) => validItem.sku === item.sku))
+      .filter((item) => !validImportedItems.some((validItem) => validItem.sku.toUpperCase() === item.sku))
       .map((item) => item.sku);
 
     if (missingSkus.length > 0) {

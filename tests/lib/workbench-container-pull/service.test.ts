@@ -40,6 +40,7 @@ vi.mock("@/lib/workbench-container-pull/repository", () => ({ WorkbenchContainer
 
 const planningRepo = {
   getProductCbmMap: vi.fn(),
+  getStoredSkuSpellings: vi.fn(),
   insertContainerItems: vi.fn(),
   trimAllocationsToItemQuantities: vi.fn(),
   saveProductTypes: vi.fn(),
@@ -111,6 +112,7 @@ beforeEach(() => {
   pullRepo.listItems.mockResolvedValue([]);
   pullRepo.insertContainer.mockResolvedValue("99");
   planningRepo.getProductCbmMap.mockResolvedValue(new Map([["SKU-N", 0.05]]));
+  planningRepo.getStoredSkuSpellings.mockResolvedValue(new Map());
 });
 
 describe("DP_STATUS_FOR_WORKBENCH", () => {

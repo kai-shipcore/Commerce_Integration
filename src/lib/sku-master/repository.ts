@@ -249,12 +249,19 @@ async function ensureCbmPrecision(client: QueryClient) {
  * concerns (see sku-master/service.ts) — this repository only runs queries.
  */
 export const SkuMasterRepository = {
+  // Letter case is ignored: Container Planning upper-cases what is typed, and a
+  // SKU the inventory feed brought in under a name ("Seat Cover Repackage Box -
+  // Black (69*12*59 cm)") is stored as written, so an exact match never found
+  // it (planning team, 2026-12-22). The row comes back in its stored spelling.
+  // Two rows that differ only by case: the one spelled as asked, then the
+  // upper-case one.
   async findBySku(masterSku: string): Promise<ProductRow | null> {
     const pool = getPrimaryPool();
     const result = await pool.query<ProductRow>(
       `SELECT ${PRODUCT_ROW_SELECT_SQL}
        FROM shipcore.fc_products p
-       WHERE p.master_sku = $1 AND p.status = 'active'
+       WHERE UPPER(p.master_sku) = UPPER($1) AND p.status = 'active'
+       ORDER BY (p.master_sku = $1) DESC, (p.master_sku = UPPER(p.master_sku)) DESC
        LIMIT 1`,
       [masterSku]
     );

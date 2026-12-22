@@ -4,6 +4,7 @@ import { NotFoundError, ValidationError, ConflictError, ForbiddenError } from "@
 const repositoryMock = {
   listContainers: vi.fn(),
   findMissingSkus: vi.fn(),
+  getStoredSkuSpellings: vi.fn(),
   insertContainer: vi.fn(),
   insertContainerItems: vi.fn(),
   getContainer: vi.fn(),
@@ -89,6 +90,8 @@ const WHO = { userId: "u1", userName: "Alice", userEmail: "a@x.com", ip: null };
 beforeEach(() => {
   vi.clearAllMocks();
   repositoryMock.saveProductTypes.mockResolvedValue([]);
+  // SKU Master spells every SKU in upper case unless a test says otherwise.
+  repositoryMock.getStoredSkuSpellings.mockResolvedValue(new Map());
   // Workbench is not configured unless a test says so: saves go straight to DP.
   workbenchMock.isConfigured.mockReturnValue(false);
 });
@@ -123,6 +126,45 @@ describe("ContainerPlanningService.createContainer", () => {
     expect(result).toEqual({ id: "42" });
     expect(invalidateCacheMock).toHaveBeenCalled();
     expect(logContainerAuditMock).toHaveBeenCalledWith(expect.objectContaining({ action: "create", containerId: "42" }));
+  });
+
+  // A SKU the inventory feed brought in under a name is stored as written,
+  // while the screen sends it in upper case (planning team, 2026-12-22).
+  it("writes each item in SKU Master's spelling, and one it lacks in upper case", async () => {
+    const stored = "Seat Cover Repackage Box - Black (69*12*59 cm)";
+    repositoryMock.getStoredSkuSpellings.mockResolvedValue(new Map([[stored.toUpperCase(), stored]]));
+    repositoryMock.findMissingSkus.mockResolvedValue([]);
+    repositoryMock.insertContainer.mockResolvedValue("42");
+
+    await ContainerPlanningService.createContainer(
+      {
+        number: "C-1", eta: "2026-01-01", cbmCapacity: 80, productTypes: ["AC"],
+        items: [{ sku: stored.toUpperCase(), qty: 1200, cbm: 0.05 }, { sku: " sku-1 ", qty: 2, cbm: 1 }],
+      },
+      WHO,
+    );
+
+    expect(repositoryMock.findMissingSkus).toHaveBeenCalledWith([stored, "SKU-1"], expect.anything());
+    expect(repositoryMock.insertContainerItems).toHaveBeenCalledWith(
+      "42",
+      [{ sku: stored, qty: 1200, cbm: 0.05 }, { sku: "SKU-1", qty: 2, cbm: 1 }],
+      expect.anything(),
+    );
+  });
+
+  it("writes a single item in SKU Master's spelling, allocation included", async () => {
+    const stored = "Repackage Box (69*12*59 cm)";
+    repositoryMock.getStoredSkuSpellings.mockResolvedValue(new Map([[stored.toUpperCase(), stored]]));
+    repositoryMock.upsertItem.mockResolvedValue({ id: 5, cbmUnit: 0.05, totalCbm: 0.5, skuMemo: null });
+    repositoryMock.syncRemainingAllocationForContainerItem.mockResolvedValue(0);
+
+    await ContainerPlanningService.upsertItem(7, stored.toUpperCase(), 10, 0.05, null);
+
+    expect(repositoryMock.upsertItem).toHaveBeenCalledWith(7, stored, 10, 0.05, null, expect.anything());
+    expect(repositoryMock.syncRemainingAllocationForContainerItem).toHaveBeenCalledWith(
+      expect.anything(),
+      { containerId: 7, masterSku: stored, targetQty: 10 },
+    );
   });
 
   it("refuses a new container with no product type, before touching the database", async () => {
