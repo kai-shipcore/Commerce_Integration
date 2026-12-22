@@ -465,6 +465,30 @@ export const ContainerPlanningRepository = {
     return skus.filter((sku) => !existing.has(sku));
   },
 
+  /**
+   * How SKU Master spells each of these SKUs, keyed by the SKU in upper case.
+   *
+   * Almost every master SKU is upper case, and the screens upper-case what is
+   * typed. A SKU the inventory feed brought in under a name is stored as
+   * written ("Seat Cover Repackage Box - Black (69*12*59 cm)"), so an item has
+   * to be written in the stored spelling or it joins nothing in fc_products.
+   * Two rows that differ only by case: the upper-case one, as before.
+   */
+  async getStoredSkuSpellings(skus: string[], executor: SqlExecutor = pool()): Promise<Map<string, string>> {
+    const wanted = [...new Set(skus.map((sku) => sku.trim().toUpperCase()).filter(Boolean))];
+    const spellings = new Map<string, string>();
+    if (wanted.length === 0) return spellings;
+    const result = await executor.query<{ master_sku: string }>(
+      `SELECT master_sku FROM shipcore.fc_products WHERE UPPER(master_sku) = ANY($1::text[])`,
+      [wanted],
+    );
+    for (const row of result.rows) {
+      const key = row.master_sku.toUpperCase();
+      if (!spellings.has(key) || row.master_sku === key) spellings.set(key, row.master_sku);
+    }
+    return spellings;
+  },
+
   async insertContainer(input: ContainerSaveInput, dbStatus: string, executor: SqlExecutor = pool()): Promise<string> {
     const result = await executor.query<{ id: string }>(
       `INSERT INTO shipcore.fc_containers
@@ -498,7 +522,8 @@ export const ContainerPlanningRepository = {
         `INSERT INTO shipcore.fc_container_items
            (container_id, master_sku, qty, cbm_unit, sku_memo, created_at, updated_at)
          VALUES ($1::bigint, $2, $3::int, $4::numeric(14,6), $5, NOW(), NOW())`,
-        [containerId, item.sku.trim().toUpperCase(), item.qty, item.cbm, item.skuMemo || null],
+        // As given: the service passes SKU Master's spelling (`withStoredSkus`).
+        [containerId, item.sku.trim(), item.qty, item.cbm, item.skuMemo || null],
       );
     }
   },
@@ -1076,7 +1101,7 @@ export const ContainerPlanningRepository = {
     executor: SqlExecutor,
     input: { containerId: number; masterSku: string; targetQty: number },
   ): Promise<number> {
-    const masterSku = input.masterSku.trim().toUpperCase();
+    const masterSku = input.masterSku.trim();
     const targetQty = Math.max(0, Math.trunc(input.targetQty));
 
     const lockedStocks = await executor.query<{ id: string }>(
@@ -1165,7 +1190,7 @@ export const ContainerPlanningRepository = {
          AND a.container_id = $1::bigint
          AND s.master_sku = $2
          AND s.source_type IN ('remaining', 'mistake')`,
-      [input.containerId, input.masterSku.trim().toUpperCase()],
+      [input.containerId, input.masterSku.trim()],
     );
   },
 

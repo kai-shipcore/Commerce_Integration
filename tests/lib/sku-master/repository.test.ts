@@ -126,6 +126,18 @@ describe("SkuMasterRepository.findBySku", () => {
     const result = await SkuMasterRepository.findBySku("SKU-1");
     expect(result).toEqual({ master_sku: "SKU-1" });
   });
+
+  // Container Planning upper-cases what is typed; a SKU stored under a name
+  // was never found by an exact match (planning team, 2026-12-22).
+  it("matches whatever the letter case, the row spelled as asked first", async () => {
+    poolQueryMock.mockResolvedValue({ rows: [{ master_sku: "Seat Cover Repackage Box - Black (69*12*59 cm)" }] });
+    const result = await SkuMasterRepository.findBySku("SEAT COVER REPACKAGE BOX - BLACK (69*12*59 CM)");
+    expect(result).toEqual({ master_sku: "Seat Cover Repackage Box - Black (69*12*59 cm)" });
+    const [sql, params] = poolQueryMock.mock.calls[0];
+    expect(sql).toContain("UPPER(p.master_sku) = UPPER($1)");
+    expect(sql).toContain("ORDER BY (p.master_sku = $1) DESC");
+    expect(params).toEqual(["SEAT COVER REPACKAGE BOX - BLACK (69*12*59 CM)"]);
+  });
 });
 
 describe("SkuMasterRepository.updateProduct", () => {

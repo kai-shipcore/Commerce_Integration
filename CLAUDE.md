@@ -163,6 +163,23 @@ Two things were deliberately left alone:
   items, transit records and available stock still on the old code. The As-of stock
   history is under the old code too. Nothing moves these yet.
 
+### A master SKU is not always upper case
+
+Nearly every master SKU is an upper-case code, and the Container Planning SKU fields
+upper-case what is typed. A product the inventory feed brings in under a name is stored as
+written: `Seat Cover Repackage Box - Black (69*12*59 cm)` (Accessories). Looked up by exact
+match in upper case it was "not found", and tagged SC, the fallback for a SKU read from
+its text (planning team, 2026-12-22).
+
+- **A SKU is looked up whatever its letter case and written in SKU Master's spelling.**
+  `SkuMasterRepository.findBySku` ignores case; every container item write goes through
+  `storedSkus` in `src/lib/container-planning/service.ts` (and the Workbench pull through
+  `getStoredSkuSpellings`). A SKU that SKU Master does not have is still upper-cased.
+- **Do not upper-case a SKU on its way into `fc_container_items`**, or it joins nothing
+  in `fc_products`: no product type, no CBM on the grid.
+- **Not covered:** the Remaining / Mistake stock dialogs (`/api/container-available-stock`)
+  and the SKU Master Excel import still upper-case the SKU they are given.
+
 ### A renamed SKU keeps its sales, through Workbench's SKU history
 
 The planning team renames a master SKU in ShipHero. Workbench records every code a product

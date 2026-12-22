@@ -226,11 +226,13 @@ async function setItems(containerId: string, items: WorkbenchItem[], client: Poo
   await WorkbenchContainerPullRepository.deleteItems(remove, client);
 
   if (wanted.size > 0) {
-    const added = [...wanted.values()];
+    // Written in SKU Master's spelling; a SKU it does not have, in upper case.
+    const spellings = await ContainerPlanningRepository.getStoredSkuSpellings([...wanted.keys()], client);
+    const added = [...wanted].map(([key, item]) => ({ sku: spellings.get(key) ?? key, qty: item.qty }));
     const cbm = await ContainerPlanningRepository.getProductCbmMap(added.map((item) => item.sku), client);
     await ContainerPlanningRepository.insertContainerItems(
       containerId,
-      added.map((item) => ({ sku: item.sku, qty: item.qty, cbm: cbm.get(item.sku.toUpperCase()) ?? cbm.get(item.sku) ?? 0 })),
+      added.map((item) => ({ sku: item.sku, qty: item.qty, cbm: cbm.get(item.sku) ?? 0 })),
       client,
     );
   }

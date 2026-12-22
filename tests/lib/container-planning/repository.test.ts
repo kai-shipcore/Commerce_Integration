@@ -149,6 +149,30 @@ describe("ContainerPlanningRepository.findMissingSkus", () => {
   });
 });
 
+describe("ContainerPlanningRepository.getStoredSkuSpellings", () => {
+  it("answers SKU Master's spelling by the SKU in upper case", async () => {
+    clientQueryMock.mockResolvedValue({ rows: [{ master_sku: "Repackage Box (69*12*59 cm)" }, { master_sku: "SKU-1" }] });
+    const spellings = await ContainerPlanningRepository.getStoredSkuSpellings(
+      [" repackage box (69*12*59 CM) ", "sku-1", "SKU-1", ""],
+      { query: clientQueryMock } as never,
+    );
+    expect(clientQueryMock.mock.calls[0][1]).toEqual([["REPACKAGE BOX (69*12*59 CM)", "SKU-1"]]);
+    expect(spellings).toEqual(new Map([["REPACKAGE BOX (69*12*59 CM)", "Repackage Box (69*12*59 cm)"], ["SKU-1", "SKU-1"]]));
+  });
+
+  it("keeps the upper-case row when two differ only by case", async () => {
+    clientQueryMock.mockResolvedValue({ rows: [{ master_sku: "SKU-a" }, { master_sku: "SKU-A" }, { master_sku: "Sku-A" }] });
+    const spellings = await ContainerPlanningRepository.getStoredSkuSpellings(["sku-a"], { query: clientQueryMock } as never);
+    expect(spellings.get("SKU-A")).toBe("SKU-A");
+  });
+
+  it("asks nothing for an empty list", async () => {
+    const spellings = await ContainerPlanningRepository.getStoredSkuSpellings([], { query: clientQueryMock } as never);
+    expect(spellings.size).toBe(0);
+    expect(clientQueryMock).not.toHaveBeenCalled();
+  });
+});
+
 describe("ContainerPlanningRepository status/details updates", () => {
   it("updateStatus returns true when a row was updated, false otherwise", async () => {
     poolQueryMock.mockResolvedValue({ rowCount: 1 });
