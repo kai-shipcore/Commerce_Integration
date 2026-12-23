@@ -37,7 +37,7 @@ Several pages pull from the Supabase lookup DB (or reconcile purely within the p
 | Page(s) | Reads from | Writes to |
 |---|---|---|
 | Velocity (`/velocity`) | Supabase `ecommerce_data.vw_sales_order_items_link_new`, `sales_orders` | `shipcore.fc_velocity_link_snapshot`, `fc_velocity_custom_snapshot` |
-| Demand Planning dashboard, SKU Forecasts, OOS Impact | Supabase `ecommerce_data.coverland_inventory_by_warehouse`, `vw_coverland_inventory_history`, and (via the Velocity sync it runs first) `vw_sales_order_items_link_new` / `_custom_new` | `shipcore.fc_velocity_link_snapshot`, `fc_velocity_custom_snapshot`, `fc_stats`, `fc_stats_custom`, `fc_inventory_history_snapshot`, `fc_products` (backfill only) |
+| Demand Planning dashboard, SKU Forecasts, OOS Impact | Workbench's stock through Supabase (`workbench_public.inventory_view`, `workbench_platform_mirror.shiphero_warehouse_product_view`; see "Stock is Workbench's"), Supabase `ecommerce_data.vw_coverland_inventory_history`, and (via the Velocity sync it runs first) `vw_sales_order_items_link_new` / `_custom_new` | `shipcore.fc_velocity_link_snapshot`, `fc_velocity_custom_snapshot`, `fc_stats`, `fc_stats_custom`, `fc_inventory_history_snapshot`, `fc_products` (backfill only) |
 | SKU Master admin (`/planning/sku-master`) | Supabase `ecommerce_data.coverland_inventory_by_warehouse` | `shipcore.fc_products` |
 | Transit Stock (`/planning/transit-stock`) | primary `fc_transit_records` only | `fc_stats.transit_stock`, `fc_stats_custom.transit_stock` |
 | Every container save (not the Sync: Container Planning, Container Timeline, the Demand Planning grid, Apply to Live) | what the save changes in the container | **Workbench** container API, `POST/PATCH /api/v1/inbound-containers` (external, via `WORKBENCH_API_*`), then primary `fc_containers`, `fc_container_items` |
@@ -95,39 +95,51 @@ Several pages pull from the Supabase lookup DB (or reconcile purely within the p
   - **Errors:** a 409 is sent again once. A 401, 404 or outage stops the push.
 - Transit Stock has **no dedicated Sync button**: `syncAllStats()` (full reconciliation) only runs as a step inside the Demand Planning pipeline above; `syncStats()` (targeted, per-SKU) runs silently as a side effect of every Transit Stock create/import/update/delete, with no visible sync control of its own.
 
-### Stock is moving to Workbench; for now every Sync only compares
+### Stock is Workbench's
 
-Demand Pilot's stock and SKU list are to come from Workbench (Taeho, 2026-12-23). The
-first step changes no number: after a successful refresh the Sync job reads the ShipHero
-feed and Workbench side by side and records how they differ
-(`WorkbenchStockService.compareWithFeed`, `src/lib/workbench-stock/`). The Sync still
-writes the feed's stock to `fc_stats`.
+The Demand Planning Sync writes Workbench's stock to `fc_stats`, not the ShipHero feed's
+(Taeho, 2026-12-23; `WorkbenchStockService.readForSync`, `src/lib/workbench-stock/`).
+Where the two differ, Workbench's number is the one to trust.
 
-- **Where it shows:** the job's `result.stockComparison`, and the "Stock compared" section
-  of the Sync History detail pane: counts, the 50 largest differences, and the stock only
-  the feed has. It never fails the job, and one read waits at most 60 seconds.
-- **Workbench's stock is on hand less unsellable** (Taeho, 2026-12-23). Workbench's on hand
-  is every unit at the warehouse: ShipHero's own on-hand figure plus the units in
-  non-sellable bins and the ones picked into a tote. On hand as it is read 1,508 units
-  higher than the feed on 60 seat cover SKUs. Units in a tote stay in (Workbench does not
-  state them apart), so a few SKUs differ by a unit or two.
+- **Stock is on hand less unsellable.** Workbench's on hand is every unit at the
+  warehouse: ShipHero's own on-hand figure plus the units in non-sellable bins and the ones
+  picked into a tote. On hand as it is read 1,508 units higher than the feed on 60 seat
+  cover SKUs. Units in a tote stay in (Workbench does not state them apart), so against
+  the feed a few SKUs differ by a unit or two. Available is Workbench's as it is.
 - **Read through the Supabase lookup DB, not Workbench's API.** Workbench publishes its
   tables there as foreign views (`workbench_public.*_view`,
-  `workbench_platform_mirror.*_view`): the whole stock is one query of about ten seconds.
-  The API lists the same rows 100 at a time.
+  `workbench_platform_mirror.*_view`): the whole stock is one read-only query of about ten
+  seconds, with a 60 second statement timeout. The API lists the same rows 100 at a time.
 - **Backorder** is not in Workbench's inventory. It is read from its mirror of ShipHero,
   through a MAPPED item at a MAPPED warehouse.
 - **Warehouses are matched by Workbench's name** (`warehouses.ts`), which is not ShipHero's:
   Fullerton is "Fullerton Primary", TTM Group is "TTM Group (East)", Linkone is "Link One".
-  A warehouse with stock that matches no column is listed as `warehousesNotCounted`.
+  A warehouse with stock that matches no column is listed as `warehousesNotCounted` in the
+  comparison below, so a rename there does not zero a column in silence.
 - **Hand-entered warehouses are left out** (`is_manually_managed`; today Tianhong, the
   remaining stock in China).
-- **Stock only the feed has reads 0 after the switch** (Taeho: Workbench's data is the one
-  to trust). On 2026-12-23 that was 17 SKUs holding 2,061 units Workbench has no master
-  product for: two glove boxes, `cablelock`, `CA-NP-01-BK`, old steering wheel codes.
-- **Not done yet:** the Sync writing Workbench's stock, the SKU list and status from
-  Workbench's master products (a SKU Workbench lacks is to be set Inactive, not deleted),
-  the Inventory and Inventory Management pages, CBM / MOQ, and the As of history.
+- **A SKU with no Workbench master product has no stock.** The Sync sets to 0 the stock
+  of every `fc_stats` row the read did not return (`clearStockNotIn`, counted as
+  `stockCleared`). On 2026-12-23 that was 17 SKUs holding 2,061 units in the feed (two
+  glove boxes, `cablelock`, `CA-NP-01-BK`, old steering wheel codes) and stale rows the
+  feed's Sync had never cleared. To count one, register it in Workbench and map its
+  ShipHero item.
+- **A Workbench that cannot be read leaves the stock as the last Sync left it**
+  (`stockSource: "kept"`, with `stockKeptReason`); sales are still refreshed. It does not
+  fall back to the feed: a Sync that swapped sources on a bad read would move the SKUs
+  above in and out of stock.
+- **The way back is `STOCK_SOURCE=feed`** in the server's env, a restart, and one Sync.
+  Unset, or any other value, reads Workbench. Under the feed nothing is cleared.
+- **Every Sync still compares the two** (`compareWithFeed`): the job's
+  `result.stockComparison` and the "Stock compared" section of the Sync History detail
+  pane hold the counts, the 50 largest differences and the stock only the feed has. It
+  never fails the job. The pane's `Stock source` row says which one the Sync wrote.
+- **Still on the feed** (`ecommerce_data.coverland_inventory_by_warehouse`): the Inventory
+  Management page, the Inventory page and SKU Master's Sync Inventory, so those can show
+  stock Demand Planning reads as 0. The As of view and the OOS episodes stay on
+  `vw_coverland_inventory_history`: Workbench's daily snapshots start 2026-12-02.
+- **Not done yet:** the SKU list and status from Workbench's master products (a SKU
+  Workbench lacks is to be set Inactive, not deleted), CBM / MOQ, and the pages above.
 
 ### Dates: order date is UTC, the planning business day is LA
 
