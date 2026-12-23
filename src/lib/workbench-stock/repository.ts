@@ -37,7 +37,8 @@ async function readWithTimeout<T extends Record<string, unknown>>(sql: string): 
   if (!lookup) return null;
   const client = await lookup.connect();
   try {
-    await client.query("BEGIN READ ONLY");
+    // A transaction only so the timeout below is this read's alone (SET LOCAL).
+    await client.query("BEGIN");
     await client.query(`SET LOCAL statement_timeout = ${STATEMENT_TIMEOUT_MS}`);
     const result = await client.query<T>(sql);
     return result.rows;
