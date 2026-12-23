@@ -9,6 +9,7 @@ import {
   WorkbenchSalesRatePushService,
   type WorkbenchSalesRatePushResult,
 } from "@/lib/workbench-sales-rate-push/service";
+import { WorkbenchStockService, type StockComparisonResult } from "@/lib/workbench-stock/service";
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -42,10 +43,16 @@ async function execute(jobId: string): Promise<void> {
       status: "skipped",
       reason: `Workbench sales rate push crashed: ${errorMessage(error)}`,
     }));
+    // The feed's stock set against Workbench's, recorded only: the refresh
+    // above still wrote the feed's stock (workbench-stock/service.ts). It
+    // cannot fail the job.
+    const stockComparison = await WorkbenchStockService.compareWithFeed()
+      .catch((error: unknown): StockComparisonResult => ({ status: "failed", error: errorMessage(error) }));
     await PlanningStatsRefreshRepository.markSucceeded(jobId, {
       ...result,
       salesHold,
       workbenchSalesRates,
+      stockComparison,
     });
   } catch (error: unknown) {
     await PlanningStatsRefreshRepository.markFailed(jobId, errorMessage(error));
