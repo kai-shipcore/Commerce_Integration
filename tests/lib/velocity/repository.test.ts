@@ -327,3 +327,20 @@ describe("VelocityRepository.fetchSkuHistoryFromLookup", () => {
     expect(rows).toEqual([{ masterProductId: "p1", sku: "OLD", validFrom: null, validTo: null, currentSku: "NEW" }]);
   });
 });
+
+describe("VelocityRepository.findStoredMasterSkus", () => {
+  it("asks nothing for an empty list", async () => {
+    expect(await VelocityRepository.findStoredMasterSkus([])).toEqual([]);
+    expect(primaryQueryMock).not.toHaveBeenCalled();
+  });
+
+  it("finds SKU Master rows whatever their letter case and returns their spelling", async () => {
+    primaryQueryMock.mockResolvedValue({ rows: [{ master_sku: "CA-NP-15-F-01-BK-1TO" }] });
+
+    const found = await VelocityRepository.findStoredMasterSkus(["CA-NP-15-F-01-BK-1TO"]);
+
+    expect(String(primaryQueryMock.mock.calls[0][0])).toContain("UPPER(BTRIM(master_sku)) = ANY($1::text[])");
+    expect(primaryQueryMock.mock.calls[0][1]).toEqual([["CA-NP-15-F-01-BK-1TO"]]);
+    expect(found).toEqual(["CA-NP-15-F-01-BK-1TO"]);
+  });
+});

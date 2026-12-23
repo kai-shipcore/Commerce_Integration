@@ -217,6 +217,25 @@ writes sales under the current code (`src/lib/planning/sku-history.ts`, applied 
 - `item_category` still comes from the code the order carried, so a folded SKU can hold
   rows in two categories (see Velocity's `item_category` above). Sums per SKU are right.
 
+### Sales ordered without the `CA-` prefix are counted under the `CA-` SKU
+
+A Shopify order line for an accessory carries `CL-NP-15-F-01-BK-1TO-AC001`. The lookup
+view sends Shopify lines through `fn_extract_master_sku_from_web_sku_v2`, which takes off
+the `CL-` and the `-AC001` and answers `NP-15-F-01-BK-1TO`. The product is
+`CA-NP-15-F-01-BK-1TO` in ShipHero and SKU Master, so Demand Planning had two rows: the
+`CA-` one with the stock and a 0.03 average, the bare one with the sales and no stock
+(planning team, 2026-12-23; four Accessories SKUs).
+
+- **Folded in the Velocity sync, after the renames** (`src/lib/planning/missing-ca-prefix.ts`,
+  `loadMissingCaPrefixAliases` in `VelocityService.runSync`). On write, like a rename, and
+  with the same reach: the 120-day window, older rows on a full sync.
+- **Only when SKU Master has the `CA-` code** (`findStoredMasterSkus`, any letter case). A
+  SKU that has no prefix of its own (`CC-…`, `C-SJ-GR-7`) is left alone. `caPrefixFolds` in
+  the sync result is the number of bare codes folded.
+- **The bare SKU's `fc_products` row stays**, Active with no sales, until it is set
+  Inactive by hand. The backfill made it, and nothing removes a row.
+- The view's function is the DB team's. Once it answers the `CA-` code, this folds nothing.
+
 ### Copy Live freezes quantities and ETAs, drafts included
 
 A Demand Planning tab made with Copy Live (`snapshotLiveIntoScenario` in

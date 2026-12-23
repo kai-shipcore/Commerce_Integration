@@ -1112,6 +1112,17 @@ export const VelocityRepository = {
     }));
   },
 
+  // The SKU Master rows among these codes, in SKU Master's spelling
+  // (see planning/missing-ca-prefix.ts). `upperSkus` are upper case.
+  async findStoredMasterSkus(upperSkus: string[]): Promise<string[]> {
+    if (upperSkus.length === 0) return [];
+    const result = await getPrimaryPool().query<{ master_sku: string }>(
+      `SELECT master_sku FROM shipcore.fc_products WHERE UPPER(BTRIM(master_sku)) = ANY($1::text[])`,
+      [upperSkus]
+    );
+    return result.rows.map((row) => row.master_sku);
+  },
+
   async upsertLinkSnapshot(
     rows: LinkSnapshotSourceRow[],
     syncedAt: Date,

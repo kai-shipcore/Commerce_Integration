@@ -1,5 +1,6 @@
 import type { Pool, PoolClient } from "pg";
 import { buildSkuAliasMap, foldRenamedSkuRows } from "@/lib/planning/sku-history";
+import { buildMissingCaPrefixAliases, caPrefixCandidates } from "@/lib/planning/missing-ca-prefix";
 import {
   VelocityRepository,
   buildSyncDateFilters,
@@ -389,11 +390,26 @@ export const VelocityService = {
       // Sales under a code a SKU used to have are written under the code it has
       // now. The stale-row delete below then drops the old code's rows inside
       // the sync window, so the two are never both counted.
-      const linkRows = foldRenamedSkuRows(rawLinkRows, skuAliases, "link_master_sku", "link_qty", SNAPSHOT_IDENTITY);
-      const customRows = foldRenamedSkuRows(rawCustomRows, skuAliases, "custom_master_sku", "custom_qty", SNAPSHOT_IDENTITY);
-      const linkForecastRows = foldRenamedSkuRows(rawLinkForecastRows, skuAliases, "link_master_sku", "link_qty", SNAPSHOT_IDENTITY);
-      const fbaWebLinkRows = foldRenamedSkuRows(rawFbaWebLinkRows, skuAliases, "master_sku", "qty", FBA_WEB_SKU_IDENTITY);
-      const fbaWebCustomRows = foldRenamedSkuRows(rawFbaWebCustomRows, skuAliases, "master_sku", "qty", FBA_WEB_SKU_IDENTITY);
+      const renamedLinkRows = foldRenamedSkuRows(rawLinkRows, skuAliases, "link_master_sku", "link_qty", SNAPSHOT_IDENTITY);
+      const renamedCustomRows = foldRenamedSkuRows(rawCustomRows, skuAliases, "custom_master_sku", "custom_qty", SNAPSHOT_IDENTITY);
+      const renamedLinkForecastRows = foldRenamedSkuRows(rawLinkForecastRows, skuAliases, "link_master_sku", "link_qty", SNAPSHOT_IDENTITY);
+      const renamedFbaWebLinkRows = foldRenamedSkuRows(rawFbaWebLinkRows, skuAliases, "master_sku", "qty", FBA_WEB_SKU_IDENTITY);
+      const renamedFbaWebCustomRows = foldRenamedSkuRows(rawFbaWebCustomRows, skuAliases, "master_sku", "qty", FBA_WEB_SKU_IDENTITY);
+
+      // Then sales under a code that lost its CA- prefix on the way in are
+      // written under the CA- code, where SKU Master has it.
+      const prefixAliases = await loadMissingCaPrefixAliases([
+        ...renamedLinkRows.map((row) => row.link_master_sku),
+        ...renamedCustomRows.map((row) => row.custom_master_sku),
+        ...renamedLinkForecastRows.map((row) => row.link_master_sku),
+        ...renamedFbaWebLinkRows.map((row) => row.master_sku),
+        ...renamedFbaWebCustomRows.map((row) => row.master_sku),
+      ]);
+      const linkRows = foldRenamedSkuRows(renamedLinkRows, prefixAliases, "link_master_sku", "link_qty", SNAPSHOT_IDENTITY);
+      const customRows = foldRenamedSkuRows(renamedCustomRows, prefixAliases, "custom_master_sku", "custom_qty", SNAPSHOT_IDENTITY);
+      const linkForecastRows = foldRenamedSkuRows(renamedLinkForecastRows, prefixAliases, "link_master_sku", "link_qty", SNAPSHOT_IDENTITY);
+      const fbaWebLinkRows = foldRenamedSkuRows(renamedFbaWebLinkRows, prefixAliases, "master_sku", "qty", FBA_WEB_SKU_IDENTITY);
+      const fbaWebCustomRows = foldRenamedSkuRows(renamedFbaWebCustomRows, prefixAliases, "master_sku", "qty", FBA_WEB_SKU_IDENTITY);
 
       const syncedAt = new Date();
       const [linkUpserted, customUpserted] = await Promise.all([
@@ -414,7 +430,11 @@ export const VelocityService = {
         CacheManager.delete("oos-recovery:sku-list"),
       ]);
 
-      return { linkUpserted, customUpserted, linkDeleted, customDeleted, skuRenames: skuAliases.size };
+      return {
+        linkUpserted, customUpserted, linkDeleted, customDeleted,
+        skuRenames: skuAliases.size,
+        caPrefixFolds: prefixAliases.size,
+      };
     } finally {
       if (lockAcquired) {
         await VelocityRepository.releaseSyncLock(client);
@@ -438,6 +458,18 @@ async function loadSkuAliases(lookupPool: Pool): Promise<Map<string, string>> {
     return buildSkuAliasMap(await VelocityRepository.fetchSkuHistoryFromLookup(lookupPool));
   } catch (error) {
     console.warn("[velocity/sync] SKU rename history unavailable; syncing without it:", error);
+    return new Map();
+  }
+}
+
+// Which of the ordered codes are a SKU Master code less its CA- prefix. Like the
+// rename list, a failed read leaves the codes as ordered and the sync goes on.
+async function loadMissingCaPrefixAliases(orderedSkus: Array<string | null | undefined>): Promise<Map<string, string>> {
+  try {
+    const stored = await VelocityRepository.findStoredMasterSkus(caPrefixCandidates(orderedSkus));
+    return buildMissingCaPrefixAliases(stored);
+  } catch (error) {
+    console.warn("[velocity/sync] SKU Master unavailable for the CA- prefix check; syncing without it:", error);
     return new Map();
   }
 }
