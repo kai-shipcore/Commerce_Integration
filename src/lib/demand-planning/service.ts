@@ -55,6 +55,7 @@ import { FloorMatSetRepository } from "@/lib/sku-master/floor-mat-set-repository
 import { buildFloorMatView } from "@/lib/planning/floor-mat-dashboard";
 import { accumulatesBackorder } from "@/lib/planning/floor-mat-sets";
 import { TransitStockRepository } from "@/lib/transit-stock/repository";
+import { WorkbenchStockService } from "@/lib/workbench-stock/service";
 import type { ContainerRowData, DemandPlanningData, DemandPlanningContainerDetails, DemandRow } from "@/types/demand-planning";
 import { mapContainerDetails } from "./container-details";
 
@@ -878,8 +879,12 @@ export const DemandPlanningService = {
     if (velocitySync === null) return null; // no lookup DB connection available
 
     // ── Step 1: Inventory ────────────────────────────────────────────
-    const invRows = await DemandPlanningRepository.getInventoryByWarehouse();
-    if (invRows === null) return null; // no lookup DB connection available
+    // Workbench's stock (workbench-stock/service.ts), or the ShipHero feed
+    // when the env says so. A Workbench that could not be read gives no rows
+    // and the stock columns stay as the last Sync left them.
+    const stock = await WorkbenchStockService.readForSync();
+    if (stock === null) return null; // no lookup DB connection available
+    const invRows = stock.rows;
 
     const invCols = ["master_sku", "west_stock", "east_stock", "total_stock", "back", "west_available_stock", "east_available_stock", "fullerton_stock", "canary_stock", "ttm_stock", "ttm_jeff_stock", "dream_trans_stock", "linkone_stock", "fullerton_available_stock", "canary_available_stock", "ttm_available_stock", "ttm_jeff_available_stock", "dream_trans_available_stock", "linkone_available_stock"];
     const invUpdate = `west_stock                    = EXCLUDED.west_stock,
@@ -906,6 +911,20 @@ export const DemandPlanningService = {
       DemandPlanningRepository.batchUpsert("shipcore.fc_stats", invRows, invCols, invUpdate),
       DemandPlanningRepository.batchUpsert("shipcore.fc_stats_custom", invRows, invCols, invUpdate),
     ]);
+
+    // A SKU Workbench's stock does not list holds nothing: Workbench's stock is
+    // the stock. Not under the feed, which never cleared, and not when the
+    // read gave no rows.
+    let stockCleared = 0;
+    if (stock.source === "workbench") {
+      const stockSkus = invRows.map((row) => String(row.master_sku));
+      const stockCols = invCols.filter((column) => column !== "master_sku");
+      const [cleared] = await Promise.all([
+        DemandPlanningRepository.clearStockNotIn("shipcore.fc_stats", stockSkus, stockCols),
+        DemandPlanningRepository.clearStockNotIn("shipcore.fc_stats_custom", stockSkus, stockCols),
+      ]);
+      stockCleared = cleared;
+    }
 
     // ── Step 1a: a row for every Active SKU ──────────────────────────
     // Before the transit reconciliation below, which only updates rows that
@@ -1165,6 +1184,9 @@ export const DemandPlanningService = {
       customSalesUpserted: customRows.length,
       productsBackfilled,
       statsRowsAdded,
+      stockSource: stock.source,
+      ...(stock.source === "kept" ? { stockKeptReason: stock.reason } : {}),
+      stockCleared,
       velocityLinkUpserted: velocitySync.linkUpserted,
       velocityCustomUpserted: velocitySync.customUpserted,
       velocitySnapshotStale: velocitySync.stale,
@@ -1179,6 +1201,11 @@ export type RefreshStatsResult = {
   productsBackfilled: number;
   /** Active SKUs with neither stock nor sales that were given a stats row, so they show on the grid. */
   statsRowsAdded: number;
+  /** Where this Sync's stock came from; `kept` when Workbench could not be read and no stock was written. */
+  stockSource: "workbench" | "feed" | "kept";
+  stockKeptReason?: string;
+  /** SKUs whose stock was set to 0 because Workbench's stock does not list them. */
+  stockCleared: number;
   /** Rows written to fc_velocity_link_snapshot / fc_velocity_custom_snapshot by Step 0. */
   velocityLinkUpserted: number;
   velocityCustomUpserted: number;

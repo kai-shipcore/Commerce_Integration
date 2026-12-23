@@ -63,7 +63,39 @@ const STATS_FIELDS: FieldSpec[] = [
     koHelp: "SKU 마스터에서 Active지만 재고도 판매도 없어 대시보드에 없던 SKU 수. 이번 Sync부터 재고 0, 판매 0으로 표시됩니다.",
     enHelp: "SKUs Active in SKU Master that had neither stock nor sales and so were not on the dashboard. They show from this Sync on, with zero stock and zero sales.",
   },
+  {
+    key: "stockCleared",
+    ko: "재고 0으로 정리",
+    en: "Stock set to 0",
+    koHelp: "Workbench 재고에 없어서 재고를 0으로 바꾼 SKU 수. Workbench에 마스터 상품이 없는 SKU입니다.",
+    enHelp: "SKUs Workbench's stock does not list, whose stock was set to 0: ones Workbench has no master product for.",
+  },
 ];
+
+function stockSourceText(result: Result, pick: Pick): { value: string; help: string } | null {
+  if (result.stockSource === "workbench") {
+    return {
+      value: "Workbench",
+      help: pick("이번 Sync의 재고는 Workbench에서 읽었습니다 (on hand에서 판매불가 수량을 뺀 값).", "This Sync read stock from Workbench: on hand less unsellable."),
+    };
+  }
+  if (result.stockSource === "feed") {
+    return {
+      value: pick("기존 피드", "ShipHero feed"),
+      help: pick("서버 설정(STOCK_SOURCE=feed)에 따라 이번 Sync의 재고는 기존 ShipHero 피드에서 읽었습니다.", "The server is set to STOCK_SOURCE=feed, so this Sync read stock from the ShipHero feed."),
+    };
+  }
+  if (result.stockSource === "kept") {
+    return {
+      value: pick("이전 값 유지", "Kept as it was"),
+      help: pick(
+        `Workbench 재고를 읽지 못해 이번 Sync는 재고를 바꾸지 않았습니다: ${String(result.stockKeptReason ?? "")}`,
+        `Workbench's stock could not be read, so this Sync left the stock as it was: ${String(result.stockKeptReason ?? "")}`,
+      ),
+    };
+  }
+  return null;
+}
 
 const PUSH_COUNT_FIELDS: FieldSpec[] = [
   { key: "considered", ko: "전송 대상", en: "Eligible", koHelp: "최종·선적·완료 상태인 Demand Pilot 컨테이너", enHelp: "Demand Pilot containers that are Final, Shipped or Complete" },
@@ -425,8 +457,8 @@ function StockComparisonDetails({ comparison, pick }: { comparison: Result; pick
     <Section title={title}>
       <p className="mb-1 leading-5 text-muted-foreground">
         {pick(
-          "기록만 합니다. 화면의 재고는 아직 기존 피드의 값입니다. Workbench 재고는 on hand에서 판매불가 수량을 뺀 값입니다.",
-          "Recorded only: the stock on screen is still the feed's. Workbench's stock is on hand less unsellable.",
+          "비교 기록입니다. 화면의 재고는 위 '재고 출처'의 값입니다. Workbench 재고는 on hand에서 판매불가 수량을 뺀 값입니다.",
+          "A record of the comparison. The stock on screen is the Stock source's above. Workbench's stock is on hand less unsellable.",
         )}
       </p>
       <dl>
@@ -454,8 +486,8 @@ function StockComparisonDetails({ comparison, pick }: { comparison: Result; pick
           label={pick("피드에만 있는 재고", "Stock only in the feed")}
           value={`${count("feedOnlyWithStock")} (${count("feedOnlyUnits")})`}
           help={pick(
-            "Workbench에 마스터 상품이 없는 SKU의 재고입니다. Workbench로 전환하면 0이 됩니다.",
-            "Stock of SKUs Workbench has no master product for. It reads 0 once stock comes from Workbench.",
+            "Workbench에 마스터 상품이 없는 SKU의 재고입니다. 재고 출처가 Workbench일 때는 0으로 표시됩니다.",
+            "Stock of SKUs Workbench has no master product for. It reads 0 while the stock source is Workbench.",
           )}
         />
         {notCounted.length > 0 ? (
@@ -524,6 +556,7 @@ export function SyncResultDetails({ result, pick }: { result: Result; pick: Pick
     return value === null ? [] : [{ ...field, value }];
   });
   const stale = result.velocitySnapshotStale;
+  const stockSource = stockSourceText(result, pick);
   const push = result.workbench && typeof result.workbench === "object" ? (result.workbench as Result) : null;
   const salesRatePush = result.workbenchSalesRates && typeof result.workbenchSalesRates === "object"
     ? (result.workbenchSalesRates as Result)
@@ -538,6 +571,9 @@ export function SyncResultDetails({ result, pick }: { result: Result; pick: Pick
       {statsRows.length > 0 || typeof stale === "boolean" ? (
         <Section title={pick("Demand Pilot 통계 갱신", "Demand Pilot stats refresh")}>
           <dl>
+            {stockSource ? (
+              <FieldRow label={pick("재고 출처", "Stock source")} value={stockSource.value} help={stockSource.help} />
+            ) : null}
             {statsRows.map((row) => (
               <FieldRow key={row.key} label={pick(row.ko, row.en)} value={row.value.toLocaleString()} help={pick(row.koHelp, row.enHelp)} />
             ))}

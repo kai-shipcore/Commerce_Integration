@@ -996,6 +996,26 @@ export const DemandPlanningRepository = {
     `);
   },
 
+  // Stock columns of every row whose SKU the stock read did not return, set
+  // to 0. The upsert only writes the SKUs it was given, so a SKU that is not
+  // in Workbench's stock would keep the stock it last had: one Workbench has
+  // no master product for, or one deleted there.
+  async clearStockNotIn(
+    table: "shipcore.fc_stats" | "shipcore.fc_stats_custom",
+    masterSkus: string[],
+    stockColumns: string[],
+  ): Promise<number> {
+    const result = await primary().query(
+      `UPDATE ${table}
+          SET ${stockColumns.map((column) => `${column} = 0`).join(", ")},
+              updated_at = NOW()
+        WHERE master_sku <> ALL($1::text[])
+          AND (${stockColumns.map((column) => `COALESCE(${column}, 0) <> 0`).join(" OR ")})`,
+      [masterSkus],
+    );
+    return result.rowCount ?? 0;
+  },
+
   // ─── Shared batch upsert helper ─────────────────────────────────────
 
   async batchUpsert(

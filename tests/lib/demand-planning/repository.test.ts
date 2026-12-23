@@ -405,6 +405,20 @@ describe("DemandPlanningRepository.batchUpsert", () => {
   });
 });
 
+describe("DemandPlanningRepository.clearStockNotIn", () => {
+  it("zeroes the stock columns of the rows whose SKU is not listed, and only rows that hold something", async () => {
+    primaryQueryMock.mockResolvedValue({ rows: [], rowCount: 17 });
+    const cleared = await DemandPlanningRepository.clearStockNotIn("shipcore.fc_stats", ["SKU-1", "SKU-2"], ["total_stock", "back"]);
+    expect(cleared).toBe(17);
+    const [sql, params] = primaryQueryMock.mock.calls[0];
+    expect(sql).toContain("UPDATE shipcore.fc_stats");
+    expect(sql).toContain("SET total_stock = 0, back = 0");
+    expect(sql).toContain("WHERE master_sku <> ALL($1::text[])");
+    expect(sql).toContain("COALESCE(total_stock, 0) <> 0 OR COALESCE(back, 0) <> 0");
+    expect(params).toEqual([["SKU-1", "SKU-2"]]);
+  });
+});
+
 describe("DemandPlanningRepository.getInventorySnapshotAsOf", () => {
   it("takes each SKU's latest row at or before the as-of date", async () => {
     lookupQueryMock.mockResolvedValue({ rows: [] });

@@ -27,6 +27,10 @@ export type PlanningStatsRefreshResult = {
   // Active SKUs with neither stock nor sales given a stats row (2026-12);
   // absent on jobs recorded before it.
   statsRowsAdded?: number;
+  // Stock read from Workbench (2026-12-23); absent on jobs recorded before it.
+  stockSource?: "workbench" | "feed" | "kept";
+  stockKeptReason?: string;
+  stockCleared?: number;
   // Added with the Step 0 velocity-snapshot sync; absent on jobs recorded
   // before it, hence optional.
   velocityLinkUpserted?: number;

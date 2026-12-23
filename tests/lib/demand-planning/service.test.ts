@@ -25,7 +25,11 @@ const repositoryMock = {
   getSalesVelocity: vi.fn(),
   upsertSwcProducts: vi.fn(),
   batchUpsert: vi.fn(),
+  clearStockNotIn: vi.fn(),
 };
+// The Sync's stock read. By default it hands back what the test set on
+// `getInventoryByWarehouse`, as Workbench's stock.
+const readStockForSyncMock = vi.fn();
 
 const getCacheMock = vi.fn();
 const setCacheMock = vi.fn();
@@ -69,10 +73,19 @@ vi.mock("@/lib/velocity/service", () => ({
   SyncInProgressError: SyncInProgressErrorMock,
 }));
 
+vi.mock("@/lib/workbench-stock/service", () => ({
+  WorkbenchStockService: { readForSync: readStockForSyncMock },
+}));
+
 const { DemandPlanningService } = await import("@/lib/demand-planning/service");
 
 beforeEach(() => {
   vi.clearAllMocks();
+  repositoryMock.clearStockNotIn.mockResolvedValue(0);
+  readStockForSyncMock.mockImplementation(async () => {
+    const rows = await repositoryMock.getInventoryByWarehouse();
+    return rows === null || rows === undefined ? null : { source: "workbench", rows };
+  });
   repositoryMock.getContainerHeaders.mockResolvedValue([]);
   repositoryMock.getOtherCategoryCbm.mockResolvedValue([]);
   repositoryMock.getStatsRows.mockResolvedValue([]);
@@ -686,6 +699,7 @@ describe("DemandPlanningService.refreshStats", () => {
     expect(result).toEqual({
       inventoryUpserted: 1, linkSalesUpserted: 1, customSalesUpserted: 0, productsBackfilled: 1,
       statsRowsAdded: 11,
+      stockSource: "workbench", stockCleared: 0,
       velocityLinkUpserted: 10, velocityCustomUpserted: 5, velocitySnapshotStale: false,
     });
     expect(syncAllTransitStatsMock).toHaveBeenCalledTimes(1);
@@ -697,6 +711,56 @@ describe("DemandPlanningService.refreshStats", () => {
     expect(repositoryMock.upsertSwcProducts).toHaveBeenCalled();
     expect(invalidateCacheMock).toHaveBeenCalled();
     expect(cacheManagerDeleteMock).toHaveBeenCalledWith("oos-preorder:sku-list:v4");
+  });
+
+  it("sets to 0 the stock of every SKU Workbench's stock does not list", async () => {
+    repositoryMock.getInventoryByWarehouse.mockResolvedValue([{ master_sku: "SKU-1" }, { master_sku: "SKU-2" }]);
+    repositoryMock.getOosEpisodes.mockResolvedValue([]);
+    repositoryMock.getOosAgg.mockResolvedValue([]);
+    repositoryMock.getOosLostDemandRaw.mockResolvedValue([]);
+    repositoryMock.getCategoryChannelRatio.mockResolvedValue([]);
+    repositoryMock.getSalesVelocity.mockResolvedValue([]);
+    repositoryMock.clearStockNotIn.mockResolvedValueOnce(17).mockResolvedValueOnce(15);
+
+    const result = await DemandPlanningService.refreshStats({});
+
+    expect(result).toMatchObject({ stockSource: "workbench", stockCleared: 17 });
+    const [table, skus, columns] = repositoryMock.clearStockNotIn.mock.calls[0];
+    expect(table).toBe("shipcore.fc_stats");
+    expect(skus).toEqual(["SKU-1", "SKU-2"]);
+    expect(columns).toContain("total_stock");
+    expect(columns).toContain("back");
+    expect(columns).not.toContain("master_sku");
+    expect(repositoryMock.clearStockNotIn.mock.calls[1][0]).toBe("shipcore.fc_stats_custom");
+  });
+
+  it("clears nothing when the stock is read from the feed", async () => {
+    readStockForSyncMock.mockResolvedValue({ source: "feed", rows: [{ master_sku: "SKU-1" }] });
+    repositoryMock.getOosEpisodes.mockResolvedValue([]);
+    repositoryMock.getOosAgg.mockResolvedValue([]);
+    repositoryMock.getOosLostDemandRaw.mockResolvedValue([]);
+    repositoryMock.getCategoryChannelRatio.mockResolvedValue([]);
+    repositoryMock.getSalesVelocity.mockResolvedValue([]);
+
+    const result = await DemandPlanningService.refreshStats({});
+
+    expect(result).toMatchObject({ stockSource: "feed", stockCleared: 0, inventoryUpserted: 1 });
+    expect(repositoryMock.clearStockNotIn).not.toHaveBeenCalled();
+  });
+
+  it("leaves the stock as it was, and still refreshes sales, when Workbench could not be read", async () => {
+    readStockForSyncMock.mockResolvedValue({ source: "kept", rows: [], reason: "statement timeout" });
+    repositoryMock.getOosEpisodes.mockResolvedValue([]);
+    repositoryMock.getOosAgg.mockResolvedValue([]);
+    repositoryMock.getOosLostDemandRaw.mockResolvedValue([]);
+    repositoryMock.getCategoryChannelRatio.mockResolvedValue([]);
+    repositoryMock.getSalesVelocity.mockResolvedValue([]);
+
+    const result = await DemandPlanningService.refreshStats({});
+
+    expect(result).toMatchObject({ stockSource: "kept", stockKeptReason: "statement timeout", stockCleared: 0, inventoryUpserted: 0 });
+    expect(repositoryMock.clearStockNotIn).not.toHaveBeenCalled();
+    expect(syncAllTransitStatsMock).toHaveBeenCalledTimes(1);
   });
 
   it("backfills fc_products from the union of inventory and sales-velocity SKUs discovered this run, deduplicated", async () => {
