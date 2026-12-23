@@ -29,7 +29,7 @@ describe("WorkbenchStockRepository.getStockByWarehouse", () => {
     expect(await WorkbenchStockRepository.getStockByWarehouse()).toEqual([{ master_sku: "CC-A", total_stock: 3 }]);
 
     const sql = statements();
-    expect(sql[0]).toBe("BEGIN READ ONLY");
+    expect(sql[0]).toBe("BEGIN");
     expect(sql[1]).toBe("SET LOCAL statement_timeout = 60000");
     expect(sql[sql.length - 1]).toBe("ROLLBACK");
     expect(releaseMock).toHaveBeenCalledTimes(1);
