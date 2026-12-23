@@ -403,6 +403,121 @@ function SalesHoldDetails({ hold, pick }: { hold: Result; pick: Pick }) {
   );
 }
 
+// The feed's stock set against Workbench's (workbench-stock/service.ts).
+// Recorded only: the Sync that made this job still wrote the feed's stock.
+function StockComparisonDetails({ comparison, pick }: { comparison: Result; pick: Pick }) {
+  const title = pick("재고 비교: 기존 피드와 Workbench", "Stock compared: the feed and Workbench");
+  if (comparison.status !== "compared") {
+    return (
+      <Section title={title}>
+        <p className="break-words leading-5 text-muted-foreground">
+          {pick("비교하지 못했습니다", "Not compared")}: {String(comparison.reason ?? comparison.error ?? "")}
+        </p>
+      </Section>
+    );
+  }
+  const count = (key: string) => (num(comparison[key]) ?? 0).toLocaleString();
+  const differences = Array.isArray(comparison.differences) ? (comparison.differences as Result[]) : [];
+  const feedOnly = Array.isArray(comparison.feedOnly) ? (comparison.feedOnly as Result[]) : [];
+  const notCounted = Array.isArray(comparison.warehousesNotCounted) ? (comparison.warehousesNotCounted as Result[]) : [];
+  const cell = "px-2 py-1 text-right font-mono tabular-nums";
+  return (
+    <Section title={title}>
+      <p className="mb-1 leading-5 text-muted-foreground">
+        {pick(
+          "기록만 합니다. 화면의 재고는 아직 기존 피드의 값입니다. Workbench 재고는 on hand에서 판매불가 수량을 뺀 값입니다.",
+          "Recorded only: the stock on screen is still the feed's. Workbench's stock is on hand less unsellable.",
+        )}
+      </p>
+      <dl>
+        <FieldRow
+          label={pick("양쪽에 있는 SKU", "SKUs on both sides")}
+          value={count("sharedSkus")}
+          help={pick(`피드 ${count("feedSkus")}개, Workbench ${count("workbenchSkus")}개`, `Feed ${count("feedSkus")}, Workbench ${count("workbenchSkus")}`)}
+        />
+        <FieldRow
+          label={pick("재고가 다른 SKU", "Stock differs")}
+          value={`${count("stockDiffering")} (${count("stockUnits")})`}
+          help={pick("양쪽에 있는 SKU 중 재고 수량이 다른 SKU 수와, 차이의 합계(개)", "Of the SKUs on both sides: how many differ in stock, and the units in all")}
+        />
+        <FieldRow
+          label={pick("Available이 다른 SKU", "Available differs")}
+          value={`${count("availableDiffering")} (${count("availableUnits")})`}
+          help={pick("Available 수량이 다른 SKU 수와 차이의 합계", "SKUs whose available quantity differs, and the units in all")}
+        />
+        <FieldRow
+          label={pick("Back order가 다른 SKU", "Back order differs")}
+          value={`${count("backDiffering")} (${count("backUnits")})`}
+          help={pick("Back order 수량이 다른 SKU 수와 차이의 합계", "SKUs whose back order quantity differs, and the units in all")}
+        />
+        <FieldRow
+          label={pick("피드에만 있는 재고", "Stock only in the feed")}
+          value={`${count("feedOnlyWithStock")} (${count("feedOnlyUnits")})`}
+          help={pick(
+            "Workbench에 마스터 상품이 없는 SKU의 재고입니다. Workbench로 전환하면 0이 됩니다.",
+            "Stock of SKUs Workbench has no master product for. It reads 0 once stock comes from Workbench.",
+          )}
+        />
+        {notCounted.length > 0 ? (
+          <FieldRow
+            label={pick("계산에 없는 창고", "Warehouses not counted")}
+            value={notCounted.map((row) => `${String(row.warehouse)} (${(num(row.on_hand) ?? 0).toLocaleString()})`).join(", ")}
+            help={pick(
+              "Workbench에 재고가 있지만 Demand Pilot의 어느 재고 컬럼에도 들어가지 않는 창고입니다.",
+              "Workbench warehouses that hold stock and are in none of Demand Pilot's stock columns.",
+            )}
+          />
+        ) : null}
+      </dl>
+      {differences.length > 0 ? (
+        <details className="mt-2">
+          <summary className="cursor-pointer font-semibold text-muted-foreground">
+            {pick(`차이가 큰 SKU ${differences.length}개`, `The ${differences.length} largest differences`)}
+          </summary>
+          <div className="mt-2 max-h-72 overflow-auto">
+            <table className="w-full border-collapse text-left">
+              <thead>
+                <tr className="border-b text-muted-foreground">
+                  <th className="px-2 py-1 font-medium">SKU</th>
+                  <th className={cell}>{pick("재고 피드", "Stock feed")}</th>
+                  <th className={cell}>Workbench</th>
+                  <th className={cell}>{pick("Avail 피드", "Avail feed")}</th>
+                  <th className={cell}>Workbench</th>
+                  <th className={cell}>{pick("Back 피드", "Back feed")}</th>
+                  <th className={cell}>Workbench</th>
+                </tr>
+              </thead>
+              <tbody>
+                {differences.map((row) => (
+                  <tr key={String(row.sku)} className="border-b border-[#ece9e2] last:border-b-0">
+                    <td className="px-2 py-1 font-mono">{String(row.sku)}</td>
+                    <td className={cell}>{num(row.feedStock) ?? 0}</td>
+                    <td className={cell}>{num(row.workbenchStock) ?? 0}</td>
+                    <td className={cell}>{num(row.feedAvailable) ?? 0}</td>
+                    <td className={cell}>{num(row.workbenchAvailable) ?? 0}</td>
+                    <td className={cell}>{num(row.feedBack) ?? 0}</td>
+                    <td className={cell}>{num(row.workbenchBack) ?? 0}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      ) : null}
+      {feedOnly.length > 0 ? (
+        <details className="mt-2">
+          <summary className="cursor-pointer font-semibold text-muted-foreground">
+            {pick(`피드에만 재고가 있는 SKU ${feedOnly.length}개`, `${feedOnly.length} SKUs with stock only in the feed`)}
+          </summary>
+          <p className="mt-2 break-words font-mono leading-5">
+            {feedOnly.map((row) => `${String(row.sku)} (${(num(row.stock) ?? 0).toLocaleString()})`).join(", ")}
+          </p>
+        </details>
+      ) : null}
+    </Section>
+  );
+}
+
 export function SyncResultDetails({ result, pick }: { result: Result; pick: Pick }) {
   const statsRows = STATS_FIELDS.flatMap((field) => {
     const value = num(result[field.key]);
@@ -414,6 +529,9 @@ export function SyncResultDetails({ result, pick }: { result: Result; pick: Pick
     ? (result.workbenchSalesRates as Result)
     : null;
   const salesHold = result.salesHold && typeof result.salesHold === "object" ? (result.salesHold as Result) : null;
+  const stockComparison = result.stockComparison && typeof result.stockComparison === "object"
+    ? (result.stockComparison as Result)
+    : null;
 
   return (
     <div className="grid gap-3">
@@ -439,6 +557,7 @@ export function SyncResultDetails({ result, pick }: { result: Result; pick: Pick
       {salesHold ? <SalesHoldDetails hold={salesHold} pick={pick} /> : null}
       {push ? <WorkbenchPushDetails push={push} pick={pick} /> : null}
       {salesRatePush ? <WorkbenchSalesRateDetails push={salesRatePush} pick={pick} /> : null}
+      {stockComparison ? <StockComparisonDetails comparison={stockComparison} pick={pick} /> : null}
 
       <details className="rounded-md border bg-white p-3">
         <summary className="cursor-pointer font-semibold text-muted-foreground">{pick("원본 JSON", "Raw JSON")}</summary>

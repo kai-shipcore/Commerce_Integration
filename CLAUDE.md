@@ -95,6 +95,40 @@ Several pages pull from the Supabase lookup DB (or reconcile purely within the p
   - **Errors:** a 409 is sent again once. A 401, 404 or outage stops the push.
 - Transit Stock has **no dedicated Sync button**: `syncAllStats()` (full reconciliation) only runs as a step inside the Demand Planning pipeline above; `syncStats()` (targeted, per-SKU) runs silently as a side effect of every Transit Stock create/import/update/delete, with no visible sync control of its own.
 
+### Stock is moving to Workbench; for now every Sync only compares
+
+Demand Pilot's stock and SKU list are to come from Workbench (Taeho, 2026-12-23). The
+first step changes no number: after a successful refresh the Sync job reads the ShipHero
+feed and Workbench side by side and records how they differ
+(`WorkbenchStockService.compareWithFeed`, `src/lib/workbench-stock/`). The Sync still
+writes the feed's stock to `fc_stats`.
+
+- **Where it shows:** the job's `result.stockComparison`, and the "Stock compared" section
+  of the Sync History detail pane: counts, the 50 largest differences, and the stock only
+  the feed has. It never fails the job, and one read waits at most 60 seconds.
+- **Workbench's stock is on hand less unsellable** (Taeho, 2026-12-23). Workbench's on hand
+  is every unit at the warehouse: ShipHero's own on-hand figure plus the units in
+  non-sellable bins and the ones picked into a tote. On hand as it is read 1,508 units
+  higher than the feed on 60 seat cover SKUs. Units in a tote stay in (Workbench does not
+  state them apart), so a few SKUs differ by a unit or two.
+- **Read through the Supabase lookup DB, not Workbench's API.** Workbench publishes its
+  tables there as foreign views (`workbench_public.*_view`,
+  `workbench_platform_mirror.*_view`): the whole stock is one query of about ten seconds.
+  The API lists the same rows 100 at a time.
+- **Backorder** is not in Workbench's inventory. It is read from its mirror of ShipHero,
+  through a MAPPED item at a MAPPED warehouse.
+- **Warehouses are matched by Workbench's name** (`warehouses.ts`), which is not ShipHero's:
+  Fullerton is "Fullerton Primary", TTM Group is "TTM Group (East)", Linkone is "Link One".
+  A warehouse with stock that matches no column is listed as `warehousesNotCounted`.
+- **Hand-entered warehouses are left out** (`is_manually_managed`; today Tianhong, the
+  remaining stock in China).
+- **Stock only the feed has reads 0 after the switch** (Taeho: Workbench's data is the one
+  to trust). On 2026-12-23 that was 17 SKUs holding 2,061 units Workbench has no master
+  product for: two glove boxes, `cablelock`, `CA-NP-01-BK`, old steering wheel codes.
+- **Not done yet:** the Sync writing Workbench's stock, the SKU list and status from
+  Workbench's master products (a SKU Workbench lacks is to be set Inactive, not deleted),
+  the Inventory and Inventory Management pages, CBM / MOQ, and the As of history.
+
 ### Dates: order date is UTC, the planning business day is LA
 
 Two different things, deliberately on two different clocks:

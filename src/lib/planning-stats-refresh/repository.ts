@@ -3,6 +3,7 @@ import { getPrimaryPool } from "@/lib/db/primary-db";
 import type { SalesHoldEvaluationResult } from "@/lib/sales-hold/service";
 import type { WorkbenchContainerPushResult } from "@/lib/workbench-container-push/service";
 import type { WorkbenchSalesRatePushResult } from "@/lib/workbench-sales-rate-push/service";
+import type { StockComparisonResult } from "@/lib/workbench-stock/service";
 
 export type PlanningStatsRefreshStatus = "queued" | "running" | "succeeded" | "failed";
 
@@ -38,6 +39,8 @@ export type PlanningStatsRefreshResult = {
   salesHold?: SalesHoldEvaluationResult | { error: string };
   // The sales rate push to Workbench that follows a successful refresh (2026-11).
   workbenchSalesRates?: WorkbenchSalesRatePushResult;
+  // The feed's stock set against Workbench's, recorded only (2026-12-23).
+  stockComparison?: StockComparisonResult;
 };
 
 export type PlanningStatsRefreshJob = {
