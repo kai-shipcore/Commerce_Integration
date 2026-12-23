@@ -161,7 +161,8 @@ Two things were deliberately left alone:
 - **Everything keyed by master SKU other than sales.** A renamed SKU gets a new
   `fc_products` row and the old row stays, with its Min Sales registration, container
   items, transit records and available stock still on the old code. The As-of stock
-  history is under the old code too. Nothing moves these yet.
+  history is under the old code too. `scripts/move-renamed-skus.ts` moves them, except the
+  Min Sales registration, transit records and the As-of history.
 
 ### A master SKU is not always upper case
 
@@ -185,7 +186,7 @@ its text (planning team, 2026-12-22).
 ### A renamed SKU keeps its sales, through Workbench's SKU history
 
 The planning team renames a master SKU in ShipHero. Workbench records every code a product
-has had in `workbench_public.master_product_sku_history` (a foreign table in the Supabase
+has had in `workbench_public.master_product_sku_history_view` (a foreign table in the Supabase
 lookup DB: `master_product_id`, `sku`, `valid_from`, `valid_to`), and the Velocity sync
 writes sales under the current code (`src/lib/planning/sku-history.ts`, applied in
 `VelocityService.runSync`).
@@ -203,9 +204,16 @@ writes sales under the current code (`src/lib/planning/sku-history.ts`, applied 
   or that two products have both had, is not folded.
 - **A history that cannot be read does not stop the sync.** It logs a warning and syncs on
   the codes as ordered; `skuRenames` in the sync result is the number of old codes folded.
-- **Written against an empty table** (2026-11-18: both foreign tables returned 0 rows), so
-  the reading of `valid_to` above is from the column names, not from data. Check it against
-  the first real rename.
+  That is also how it fails unseen: the two foreign tables were given a `_view` suffix, the
+  read failed on every sync, and the floor mats renamed on 2026-12-23 stayed on their old
+  codes. `skuRenames: 0` after a rename means the history was not read.
+- **First real rename: 5,421 floor mat SKUs, 2026-12-23.** The old code's row is closed with
+  `valid_to`, the new one's is open, and `master_product_view.sku` is the new code, as read above.
+- **Everything else kept by SKU is moved by hand** with `scripts/move-renamed-skus.ts`
+  (preview by default; `--apply --backup <file>` writes), then a Demand Planning Sync: SKU
+  Master settings and status, container lines, tabs, Remaining / Mistake stock, notes, floor
+  mat set links, saved colours and formulas. It sets the old SKU Inactive and clears its
+  stock, which the Sync leaves at the last value once a SKU is gone from the feed.
 - `item_category` still comes from the code the order carried, so a folded SKU can hold
   rows in two categories (see Velocity's `item_category` above). Sums per SKU are right.
 

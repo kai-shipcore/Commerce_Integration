@@ -312,3 +312,18 @@ describe("VelocityRepository FBA web-SKU snapshot", () => {
   });
 });
 
+
+describe("VelocityRepository.fetchSkuHistoryFromLookup", () => {
+  it("reads Workbench's views by the names they have in Supabase", async () => {
+    lookupQueryMock.mockResolvedValue({
+      rows: [{ master_product_id: "p1", sku: "OLD", valid_from: null, valid_to: null, current_sku: "NEW" }],
+    });
+
+    const rows = await VelocityRepository.fetchSkuHistoryFromLookup({ query: lookupQueryMock } as never);
+
+    const sql = String(lookupQueryMock.mock.calls[0][0]);
+    expect(sql).toContain("workbench_public.master_product_sku_history_view");
+    expect(sql).toContain("workbench_public.master_product_view");
+    expect(rows).toEqual([{ masterProductId: "p1", sku: "OLD", validFrom: null, validTo: null, currentSku: "NEW" }]);
+  });
+});

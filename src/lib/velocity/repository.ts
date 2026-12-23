@@ -1100,8 +1100,8 @@ export const VelocityRepository = {
               h.valid_from,
               h.valid_to,
               p.sku::text               AS current_sku
-         FROM workbench_public.master_product_sku_history h
-         LEFT JOIN workbench_public.master_product p ON p.id = h.master_product_id`
+         FROM workbench_public.master_product_sku_history_view h
+         LEFT JOIN workbench_public.master_product_view p ON p.id = h.master_product_id`
     );
     return result.rows.map((row) => ({
       masterProductId: row.master_product_id,
