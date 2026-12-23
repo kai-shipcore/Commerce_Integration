@@ -27,6 +27,7 @@ const repositoryMock = {
   fetchCustomRowsFromLookup: vi.fn(),
   fetchLinkForecastRowsFromLookup: vi.fn(),
   fetchSkuHistoryFromLookup: vi.fn(),
+  findStoredMasterSkus: vi.fn(),
   upsertLinkSnapshot: vi.fn(),
   upsertCustomSnapshot: vi.fn(),
   deleteStaleSnapshots: vi.fn(),
@@ -259,7 +260,7 @@ describe("VelocityService.runSync", () => {
 
     const result = await VelocityService.runSync(false);
 
-    expect(result).toEqual({ linkUpserted: 0, customUpserted: 0, linkDeleted: 0, customDeleted: 0, skuRenames: 0 });
+    expect(result).toEqual({ linkUpserted: 0, customUpserted: 0, linkDeleted: 0, customDeleted: 0, skuRenames: 0, caPrefixFolds: 0 });
     expect(repositoryMock.releaseSyncLock).toHaveBeenCalled();
   });
 
@@ -285,7 +286,7 @@ describe("VelocityService.runSync", () => {
     expect(repositoryMock.upsertFbaWebSkuSnapshot).toHaveBeenCalledWith(webRows, "custom", expect.any(Date));
     expect(repositoryMock.deleteStaleFbaWebSkuSnapshot).toHaveBeenCalledWith(expect.any(Date), true);
 
-    expect(result).toEqual({ linkUpserted: 1, customUpserted: 1, linkDeleted: 2, customDeleted: 3, skuRenames: 0 });
+    expect(result).toEqual({ linkUpserted: 1, customUpserted: 1, linkDeleted: 2, customDeleted: 3, skuRenames: 0, caPrefixFolds: 0 });
     expect(cacheManagerMock.delete).toHaveBeenCalledWith("oos-preorder:sku-list:v4");
     expect(cacheManagerMock.delete).toHaveBeenCalledWith("oos-recovery:sku-list");
     expect(repositoryMock.releaseSyncLock).toHaveBeenCalled();
