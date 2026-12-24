@@ -24,7 +24,7 @@ interface InventoryRow {
   onHand: number;
   allocated: number;
   available: number;
-  backorder: number;
+  backorder: number | null;
   warehouse: string | null;
   createdAt: string | null;
 }
@@ -159,7 +159,7 @@ export default function InventoryPage() {
         "Allocated",
         "Available",
         "Backorder",
-        "Snapshot Time",
+        "Synced",
       ];
 
       const csvRows = exportRows.map((row) => [
@@ -168,7 +168,7 @@ export default function InventoryPage() {
         row.onHand.toString(),
         row.allocated.toString(),
         row.available.toString(),
-        row.backorder.toString(),
+        row.backorder == null ? "" : row.backorder.toString(),
         row.createdAt ? new Date(row.createdAt).toISOString() : "",
       ]);
 
@@ -245,7 +245,7 @@ export default function InventoryPage() {
             <div>
               <h1 className="text-lg font-semibold">{pick("재고 현황", "Inventory")}</h1>
               <p className="mt-1 text-xs text-muted-foreground">
-                {pick("외부 커버랜드 재고 피드의 실시간 스냅샷", "Live inventory snapshot from the external coverland inventory feed")}
+                {pick("마지막 Demand Planning Sync 기준 Workbench 재고입니다. Backorder는 SKU 단위라 제품별 그룹에서 보입니다.", "Workbench's stock as of the last Demand Planning Sync. Back order is kept per SKU, so it shows when grouped by product.")}
               </p>
             </div>
           </div>
@@ -398,7 +398,7 @@ export default function InventoryPage() {
                 <Loader2 className="h-10 w-10 animate-spin text-muted-foreground" />
                 <p className="font-medium">{pick("재고 불러오는 중...", "Loading inventory...")}</p>
                 <p className="text-sm text-muted-foreground">
-                  {pick("외부 피드에서 최신 재고 스냅샷을 가져오는 중입니다.", "Fetching the latest inventory snapshot from the external feed.")}
+                  {pick("마지막 Sync의 재고를 가져오는 중입니다.", "Reading the stock of the last Sync.")}
                 </p>
               </div>
             ) : error ? (
@@ -406,7 +406,7 @@ export default function InventoryPage() {
                 <Boxes className="h-10 w-10 text-muted-foreground" />
                 <p className="font-medium">{error}</p>
                 <p className="text-sm text-muted-foreground">
-                  {pick("조회 데이터베이스 연결 및 `coverland_inventory` 소스 테이블을 확인하세요.", "Check the lookup database connection and the `coverland_inventory` source table.")}
+                  {pick("잠시 후 다시 시도해 주세요.", "Try again in a moment.")}
                 </p>
               </div>
             ) : (

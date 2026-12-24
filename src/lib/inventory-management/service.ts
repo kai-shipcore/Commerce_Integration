@@ -7,12 +7,16 @@
  * to manage TBD and Discontinued SKUs, and where each such figure says which
  * SKU it came from.
  *
+ * Stock is what the last Demand Planning Sync wrote (`fc_stats`): Workbench's,
+ * the same as on Demand Planning. `stockSyncedAt` says when.
+ *
  * Two rules move stock between SKUs on Demand Planning, and they are shown
  * differently here because they behave differently there:
  *
  *  - **Fixed merges** (`MASTER_SKU_REMAP` in `planning/master-sku.ts`). The
  *    source SKU has no row of its own anywhere, so its stock IS in this row's
- *    numbers, and `mergedFrom` lists it.
+ *    numbers. The Sync stores it already merged, so `mergedFrom` lists a
+ *    source only when stock rows are given under the source SKU.
  *  - **Final car cover SKU** (TN to TNS, BKGR to BKLG). Demand Planning adds
  *    the old SKU's stock onto the new SKU's row, but the old SKU keeps its own
  *    row. Here each row shows its own stock only, so the same units are not
@@ -28,8 +32,8 @@ import {
   type WarehouseStockRow,
 } from "@/lib/inventory-management/repository";
 
-/** The warehouses that get their own column, in display order. Anything else
- *  the feed names lands in `other`, so no stock is dropped. */
+/** The warehouses that get their own column, in display order: the ones the
+ *  Sync keeps stock for. A row under any other name lands in `other`. */
 export const INVENTORY_WAREHOUSES = [
   { key: "fullerton", name: "Fullerton", region: "West" },
   { key: "canary", name: "Canary", region: "West" },
@@ -73,19 +77,14 @@ export interface InventoryManagementRow {
   /** Stock Demand Planning adds onto this row from another SKU's own row.
    *  Not included in this row's numbers. */
   demandPlanningAddsFrom: StockSource[];
-  /**
-   * Warehouses whose figure ShipHero's daily update no longer writes, with the
-   * day it was last written (`YYYY-MM-DD`). The product is inactive in ShipHero
-   * or gone from it; the quantity is what it held that day. Empty for a SKU
-   * ShipHero still updates. Separate from `status`, which is SKU Master's.
-   */
-  notUpdatedByShipHero: Partial<Record<InventoryWarehouseKey, string>>;
 }
 
 export interface InventoryManagementData {
   rows: InventoryManagementRow[];
-  /** False when the warehouse feed could not be read: rows carry zeros. */
+  /** False when the stock could not be read: rows carry zeros. */
   stockAvailable: boolean;
+  /** When the Demand Planning Sync last wrote the stock shown, ISO. */
+  stockSyncedAt: string | null;
 }
 
 const WAREHOUSE_KEY_BY_NAME = new Map<string, InventoryWarehouseKey>(
@@ -126,11 +125,8 @@ export function buildInventoryRows(
   products: ProductRow[],
   stockRows: WarehouseStockRow[],
 ): InventoryManagementRow[] {
-  // Stock under each SKU exactly as the warehouse feed names it.
+  // Stock under each SKU as the rows name it.
   const ownStock = new Map<string, StockByWarehouse>();
-  // Per SKU, the warehouses ShipHero stopped updating and since when. When
-  // several feed rows land in one column (Other), the oldest date is kept.
-  const staleSince = new Map<string, Partial<Record<InventoryWarehouseKey, string>>>();
   for (const row of stockRows) {
     let stock = ownStock.get(row.master_sku);
     if (!stock) {
@@ -140,12 +136,6 @@ export function buildInventoryRows(
     const key = WAREHOUSE_KEY_BY_NAME.get(row.warehouse.toLowerCase()) ?? "other";
     stock[key].onHand += row.on_hand;
     stock[key].available += row.available;
-    if (row.stale) {
-      const since = staleSince.get(row.master_sku) ?? {};
-      const day = row.last_updated ?? "";
-      if (since[key] === undefined || day < since[key]) since[key] = day;
-      staleSince.set(row.master_sku, since);
-    }
   }
 
   // Fixed merges: a source SKU's stock is counted under its target.
@@ -194,16 +184,6 @@ export function buildInventoryRows(
     if (own) addStock(warehouses, own);
     for (const source of mergedFrom) addStock(warehouses, source.warehouses);
 
-    // The row's own warehouses, plus those of any SKU merged into it.
-    const notUpdatedByShipHero: Partial<Record<InventoryWarehouseKey, string>> = {
-      ...(own ? staleSince.get(sku) : undefined),
-    };
-    for (const source of mergedFrom) {
-      for (const [key, day] of Object.entries(staleSince.get(source.sku) ?? {}) as Array<[InventoryWarehouseKey, string]>) {
-        if (notUpdatedByShipHero[key] === undefined) notUpdatedByShipHero[key] = day;
-      }
-    }
-
     return {
       masterSku: sku,
       productName: product.product_name || null,
@@ -216,7 +196,6 @@ export function buildInventoryRows(
       total: totalOf(warehouses),
       mergedFrom,
       demandPlanningAddsFrom: rollupSources.get(sku) ?? [],
-      notUpdatedByShipHero,
     };
   });
 }
@@ -226,7 +205,7 @@ const ALL_PRODUCTS_LIMIT = 200_000;
 
 export const InventoryManagementService = {
   async list(): Promise<InventoryManagementData> {
-    const [products, stockRows] = await Promise.all([
+    const [products, stock] = await Promise.all([
       SkuMasterRepository.listProducts({
         page: 1,
         limit: ALL_PRODUCTS_LIMIT,
@@ -238,14 +217,15 @@ export const InventoryManagementService = {
         typeFilter: "all",
         floorMatTypeFilter: "all",
       }),
-      // The page is still useful without stock (status review), so a feed
-      // outage degrades to zeros and a notice rather than failing the page.
+      // The page is still useful without stock (status review), so a failed
+      // read degrades to zeros and a notice rather than failing the page.
       InventoryManagementRepository.getStockBySkuAndWarehouse().catch(() => null),
     ]);
 
     return {
-      rows: buildInventoryRows(products, stockRows ?? []),
-      stockAvailable: stockRows !== null,
+      rows: buildInventoryRows(products, stock?.rows ?? []),
+      stockAvailable: stock !== null,
+      stockSyncedAt: stock?.syncedAt ?? null,
     };
   },
 };

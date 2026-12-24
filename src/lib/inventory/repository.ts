@@ -1,4 +1,5 @@
-import { getLookupPool } from "@/lib/db/supabase-lookup";
+import { getPrimaryPool } from "@/lib/db/primary-db";
+import { SYNCED_STOCK_WAREHOUSES, syncedStockByWarehouseSql } from "@/lib/planning/synced-stock";
 
 export type InventoryGroupBy = "warehouse" | "product";
 
@@ -52,9 +53,11 @@ export interface InventoryRow {
   onHand: number;
   allocated: number;
   available: number;
-  backorder: number;
+  /** The SKU's back order. Null on a warehouse row: it is kept per SKU. */
+  backorder: number | null;
   warehouse: string | null;
   warehouseCount?: number;
+  /** When the Demand Planning Sync last wrote this SKU's stock. */
   createdAt: string | null;
 }
 
@@ -84,15 +87,21 @@ const SORT_BY_MAP: Record<InventorySortBy, string> = {
 };
 
 /**
- * Pure data access for the Coverland warehouse inventory feed, sourced from
- * the legacy Supabase lookup DB (`ecommerce_data.coverland_inventory_by_warehouse`).
- * Caching is a Service-layer concern (see inventory.service.ts) — this
- * repository has no knowledge of Redis.
+ * Pure data access for the Inventory page: stock by SKU and warehouse as the
+ * last Demand Planning Sync wrote it (`planning/synced-stock.ts`), which is
+ * Workbench's stock (Taeho, 2026-12-23). It used to read the ShipHero feed in
+ * the lookup DB (`ecommerce_data.coverland_inventory_by_warehouse`).
+ *
+ * - A warehouse row is listed when it holds anything; a product when it holds
+ *   anything or has a back order.
+ * - Allocated is on hand less available.
+ * - Back order is the SKU's, so warehouse rows carry none.
+ *
+ * Caching is a Service-layer concern (see inventory/service.ts).
  */
 export const InventoryRepository = {
-  async queryCoverlandInventory(resolved: ResolvedInventoryQuery): Promise<InventoryQueryResult> {
-    const pool = getLookupPool();
-    if (!pool) throw new Error("No lookup database connection configured");
+  async queryStock(resolved: ResolvedInventoryQuery): Promise<InventoryQueryResult> {
+    const pool = getPrimaryPool();
 
     const { limit, offset, search, warehouse, groupBy, exportAll } = resolved;
     const sortColumn = SORT_BY_MAP[resolved.sortBy];
@@ -103,27 +112,54 @@ export const InventoryRepository = {
 
     if (search) {
       params.push(`%${search}%`);
-      filters.push(`btrim(master_sku) ILIKE $${params.length}`);
+      filters.push(`master_sku ILIKE $${params.length}`);
     }
 
     if (warehouse && warehouse !== "all") {
-      if (warehouse === "Unspecified") {
-        filters.push(`(warehouse IS NULL OR warehouse = '')`);
-      } else {
-        params.push(warehouse);
-        filters.push(`warehouse = $${params.length}`);
-      }
+      params.push(warehouse);
+      filters.push(`warehouse = $${params.length}`);
     }
 
     const whereClause = filters.length > 0 ? `WHERE ${filters.join(" AND ")}` : "";
+
+    // A SKU with a back order and no stock is a product only with no warehouse
+    // chosen: under one warehouse it holds nothing there.
+    const warehouseChosen = Boolean(warehouse && warehouse !== "all");
+    const backorderOnlySql = warehouseChosen ? "" : " OR MAX(backorder) <> 0";
+
+    // `stock`: every SKU and warehouse that passes the filters, zeros included.
+    // `held`: the warehouse rows that hold anything. `products`: one row per
+    // SKU that holds anything or has a back order.
+    const withSql = `
+      WITH stock AS (
+        SELECT * FROM (${syncedStockByWarehouseSql()}) every_row
+        ${whereClause}
+      ),
+      held AS (
+        SELECT * FROM stock WHERE on_hand <> 0 OR available <> 0
+      ),
+      products AS (
+        SELECT
+          master_sku,
+          SUM(on_hand)::int AS on_hand,
+          SUM(on_hand - available)::int AS allocated,
+          SUM(available)::int AS available,
+          MAX(backorder)::int AS backorder,
+          (COUNT(*) FILTER (WHERE on_hand <> 0 OR available <> 0))::int AS warehouse_count,
+          MAX(synced_at) AS created_at
+        FROM stock
+        GROUP BY master_sku
+        HAVING SUM(ABS(on_hand)) <> 0 OR SUM(ABS(available)) <> 0${backorderOnlySql}
+      )`;
 
     const paginationParams = [...params];
     if (!exportAll) {
       paginationParams.push(limit);
       paginationParams.push(offset);
     }
+    const pageSql = exportAll ? "" : `LIMIT $${paginationParams.length - 1} OFFSET $${paginationParams.length}`;
 
-    const [summaryResult, warehouseResult, result] = await Promise.all([
+    const [summaryResult, result] = await Promise.all([
       pool.query<{
         total_rows: string;
         total_products: string;
@@ -133,23 +169,16 @@ export const InventoryRepository = {
         total_available: string | null;
         total_backorder: string | null;
       }>(
-        `SELECT
-          COUNT(*)::text AS total_rows,
-          COUNT(DISTINCT btrim(master_sku)) FILTER (WHERE master_sku IS NOT NULL AND btrim(master_sku) <> '')::text AS total_products,
-          COUNT(DISTINCT NULLIF(warehouse, ''))::text AS total_warehouses,
-          COALESCE(SUM(on_hand), 0)::text AS total_on_hand,
-          COALESCE(SUM(allocated), 0)::text AS total_allocated,
-          COALESCE(SUM(available), 0)::text AS total_available,
-          COALESCE(SUM(backorder), 0)::text AS total_backorder
-        FROM ecommerce_data.coverland_inventory_by_warehouse
-        ${whereClause}`,
+        `${withSql}
+        SELECT
+          (SELECT COUNT(*) FROM held)::text AS total_rows,
+          (SELECT COUNT(*) FROM products)::text AS total_products,
+          (SELECT COUNT(DISTINCT warehouse) FROM held)::text AS total_warehouses,
+          (SELECT COALESCE(SUM(on_hand), 0) FROM held)::text AS total_on_hand,
+          (SELECT COALESCE(SUM(on_hand - available), 0) FROM held)::text AS total_allocated,
+          (SELECT COALESCE(SUM(available), 0) FROM held)::text AS total_available,
+          (SELECT COALESCE(SUM(backorder), 0) FROM products)::text AS total_backorder`,
         params,
-      ),
-      pool.query<{ warehouse: string | null }>(
-        `SELECT DISTINCT warehouse
-        FROM ecommerce_data.coverland_inventory_by_warehouse
-        WHERE warehouse IS NOT NULL AND warehouse <> ''
-        ORDER BY warehouse ASC`,
       ),
       groupBy === "product"
         ? pool.query<{
@@ -158,22 +187,14 @@ export const InventoryRepository = {
             allocated: number | null;
             available: number | null;
             backorder: number | null;
-            warehouse_count: string;
+            warehouse_count: number | string;
             created_at: Date | string | null;
           }>(
-            `SELECT
-              btrim(master_sku) AS master_sku,
-              COALESCE(SUM(on_hand), 0) AS on_hand,
-              COALESCE(SUM(allocated), 0) AS allocated,
-              COALESCE(SUM(available), 0) AS available,
-              COALESCE(SUM(backorder), 0) AS backorder,
-              COUNT(DISTINCT NULLIF(warehouse, ''))::text AS warehouse_count,
-              MAX(created_at) AS created_at
-            FROM ecommerce_data.coverland_inventory_by_warehouse
-            ${whereClause}
-            GROUP BY btrim(master_sku)
+            `${withSql}
+            SELECT master_sku, on_hand, allocated, available, backorder, warehouse_count, created_at
+            FROM products
             ORDER BY ${sortColumn} ${sortOrderSql}, master_sku ASC
-            ${exportAll ? "" : `LIMIT $${paginationParams.length - 1} OFFSET $${paginationParams.length}`}`,
+            ${pageSql}`,
             paginationParams,
           )
         : pool.query<{
@@ -185,18 +206,18 @@ export const InventoryRepository = {
             warehouse: string | null;
             created_at: Date | string | null;
           }>(
-            `SELECT
-              btrim(master_sku) AS master_sku,
+            `${withSql}
+            SELECT
+              master_sku,
               on_hand,
-              allocated,
+              (on_hand - available) AS allocated,
               available,
-              backorder,
+              NULL::int AS backorder,
               warehouse,
-              created_at
-            FROM ecommerce_data.coverland_inventory_by_warehouse
-            ${whereClause}
-            ORDER BY ${sortColumn} ${sortOrderSql}, master_sku ASC
-            ${exportAll ? "" : `LIMIT $${paginationParams.length - 1} OFFSET $${paginationParams.length}`}`,
+              synced_at AS created_at
+            FROM held
+            ORDER BY ${sortColumn} ${sortOrderSql}, master_sku ASC, warehouse ASC
+            ${pageSql}`,
             paginationParams,
           ),
     ]);
@@ -209,7 +230,7 @@ export const InventoryRepository = {
         onHand: row.on_hand ?? 0,
         allocated: row.allocated ?? 0,
         available: row.available ?? 0,
-        backorder: row.backorder ?? 0,
+        backorder: "warehouse" in row ? null : row.backorder ?? 0,
         warehouse: "warehouse" in row ? row.warehouse : null,
         warehouseCount: "warehouse_count" in row ? Number(row.warehouse_count ?? 0) : undefined,
         createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at,
@@ -223,9 +244,8 @@ export const InventoryRepository = {
         available: Number(summary?.total_available ?? 0),
         backorder: Number(summary?.total_backorder ?? 0),
       },
-      warehouses: warehouseResult.rows
-        .map((row) => row.warehouse)
-        .filter((value): value is string => Boolean(value)),
+      // The warehouses the Sync keeps stock for, whether or not one holds any.
+      warehouses: SYNCED_STOCK_WAREHOUSES.map((entry) => entry.name),
     };
   },
 };

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const repositoryMock = {
-  queryCoverlandInventory: vi.fn(),
+  queryStock: vi.fn(),
 };
 
 const cacheManagerMock = {
@@ -71,19 +71,19 @@ describe("InventoryService.getInventory", () => {
     const result = await InventoryService.getInventory({});
 
     expect(result).toBe(cached);
-    expect(repositoryMock.queryCoverlandInventory).not.toHaveBeenCalled();
+    expect(repositoryMock.queryStock).not.toHaveBeenCalled();
   });
 
   it("queries the repository and caches the result on a cache miss", async () => {
     cacheManagerMock.get.mockResolvedValue(null);
     const fresh = { rows: [], totalRows: 5, totalProducts: 1, totalWarehouses: 1, totals: { onHand: 1, allocated: 0, available: 1, backorder: 0 }, warehouses: ["WH1"] };
-    repositoryMock.queryCoverlandInventory.mockResolvedValue(fresh);
+    repositoryMock.queryStock.mockResolvedValue(fresh);
 
     const result = await InventoryService.getInventory({});
 
     expect(result).toBe(fresh);
     expect(cacheManagerMock.set).toHaveBeenCalledWith(
-      "inventory:v3:warehouse:1:20:masterSku:asc::",
+      "inventory:v4:warehouse:1:20:masterSku:asc::",
       fresh,
       120
     );
@@ -91,7 +91,7 @@ describe("InventoryService.getInventory", () => {
 
   it("bypasses the cache entirely when exportAll is set", async () => {
     const fresh = { rows: [], totalRows: 0, totalProducts: 0, totalWarehouses: 0, totals: { onHand: 0, allocated: 0, available: 0, backorder: 0 }, warehouses: [] };
-    repositoryMock.queryCoverlandInventory.mockResolvedValue(fresh);
+    repositoryMock.queryStock.mockResolvedValue(fresh);
 
     await InventoryService.getInventory({ exportAll: true });
 

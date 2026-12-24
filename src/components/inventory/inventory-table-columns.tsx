@@ -10,7 +10,8 @@ export type InventoryTableRow = {
   onHand: number;
   allocated: number;
   available: number;
-  backorder: number;
+  /** Null on a warehouse row: back order is kept per SKU. */
+  backorder: number | null;
   warehouse: string | null;
   warehouseCount?: number;
   createdAt: string | null;
@@ -123,7 +124,7 @@ export function createInventoryColumns(
       ),
       cell: ({ row }) => (
         <div className="w-full text-right tabular-nums">
-          {row.original.backorder.toLocaleString()}
+          {row.original.backorder == null ? "-" : row.original.backorder.toLocaleString()}
         </div>
       ),
     },
@@ -133,7 +134,7 @@ export function createInventoryColumns(
       header: ({ column }) => (
         <DataTableColumnHeader
           column={column}
-          title="Snapshot Time"
+          title="Synced"
           className="pl-20"
         />
       ),
