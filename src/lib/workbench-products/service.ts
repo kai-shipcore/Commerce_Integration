@@ -9,9 +9,10 @@
  *   changed in Workbench shows after the next Sync.
  * - **The Sync adds no SKU Workbench lacks** (`registered`): sales under such a
  *   code stay in the snapshot and show once the SKU is registered there.
- * - **Written when it is changed here** (`send`, from SKU Master's edit,
- *   deactivate and Excel import): Workbench first, then `fc_products`. Left
- *   unsent, the next Sync would put Workbench's status back over the edit.
+ * - **Not changed here** (Taeho, 2026-12-24): SKU Master shows the two
+ *   statuses and its edit, Excel import and deactivate no longer set them. Until
+ *   then (from 2026-12-23) a status changed there was sent to Workbench
+ *   first (`send`); that is gone, and a status is changed in Workbench.
  * - **CBM, MOQ and order multiple are Workbench's too** (Taeho, 2026-12-24):
  *   the same `apply` writes them onto `fc_products`, and a changed CBM onto the
  *   SKU's container lines. They are edited in Workbench, not here: Demand
@@ -19,10 +20,7 @@
  *   not entered leaves the one here.
  */
 
-import { ServiceUnavailableError, ValidationError } from "@/lib/errors";
-import { workbenchStatusFor } from "@/lib/planning/workbench-product-status";
 import { SkuMasterRepository } from "@/lib/sku-master/repository";
-import { WorkbenchApiError, workbenchConfig, workbenchRequest } from "@/lib/workbench/client";
 import { WorkbenchProductRepository } from "./repository";
 
 export type WorkbenchProductApplyResult =
@@ -103,47 +101,6 @@ export const WorkbenchProductService = {
       return masterSkus.filter((sku) => known.has(sku));
     } catch {
       return masterSkus;
-    }
-  },
-
-  /**
-   * Gives Workbench the status a SKU is about to have here. Call it before the
-   * write to `fc_products`; a refusal throws and nothing is saved.
-   */
-  async send(
-    masterSku: string,
-    status: "active" | "inactive",
-    salesStatus: string | null | undefined,
-    actor: string | null,
-  ): Promise<void> {
-    const config = workbenchConfig();
-    if (!config) return;
-    const product = await WorkbenchProductRepository.findBySku(masterSku);
-    if (product === undefined) return;
-    if (product === null) {
-      // Nothing to tell Workbench: the Sync keeps such a SKU Inactive.
-      if (status === "inactive") return;
-      throw new ValidationError(
-        `${masterSku} is not a master product in Workbench. Register it there first: Demand Pilot lists Workbench's master products, and the next Sync would set this SKU Inactive again.`,
-      );
-    }
-
-    const target = workbenchStatusFor(status, salesStatus);
-    const body: Record<string, string> = {};
-    if (product.productionStatus !== target.productionStatus) body.productionStatus = target.productionStatus;
-    if (product.salesStatus !== target.salesStatus) body.salesStatus = target.salesStatus;
-    if (Object.keys(body).length === 0) return;
-    body.reason = `Changed in Demand Pilot SKU Master${actor ? ` by ${actor}` : ""}`.slice(0, 500);
-
-    try {
-      await workbenchRequest(config, "POST", `/api/v1/master-products/${product.id}/change-status`, { body });
-    } catch (error) {
-      if (error instanceof WorkbenchApiError && error.status >= 400 && error.status < 500 && error.status !== 401 && error.status !== 403) {
-        throw new ValidationError(`Workbench did not take the status of ${masterSku}: ${error.apiMessage ?? error.message}`);
-      }
-      throw new ServiceUnavailableError(
-        `The status of ${masterSku} could not be saved to Workbench: ${error instanceof Error ? error.message : String(error)}`,
-      );
     }
   },
 };

@@ -196,15 +196,12 @@ Which SKUs exist and whether one is Active is read from Workbench (Taeho, 2026-1
 - **The screens say it in Workbench's words** (Taeho, 2026-12-24;
   `src/lib/planning/sku-status-terms.ts`): **Sales Status** is Sellable / Blocked and
   **Production Status** is In Production / On Hold / Discontinued, on SKU Master,
-  Inventory Management and the SKU Master Excel import and CSV.
+  Inventory Management and the SKU Master CSV.
   - **Only the words changed.** The columns still hold `status` (active / inactive) and
     the lifecycle mark in `sales_status` (Hold / Discontinued); the file above is the one
     place that turns them into Workbench's words. Do not spell a status on a screen.
-  - **"Sales Status" used to name the lifecycle mark** (Hold / Discontinued / TBD). In
-    an Excel file made before 2026-12-24 that column still holds the mark, so a cell under
-    it is read by what it says; `active` / `inactive` and `Hold` are still read.
-  - **In Production in an import clears the mark** (`salesStatus: null`; '' in the staging
-    row). A blank cell leaves it, as before.
+  - **"Sales Status" used to name the lifecycle mark** (Hold / Discontinued / TBD), on
+    screens and in Excel files made before 2026-12-24.
   - **A Blocked SKU shows Discontinued**, whatever mark it keeps: Inactive is
     Discontinued + Blocked. Workbench can also hold a Blocked product that is still In
     Production or On Hold; DP keeps that one Sellable with its production status (none on
@@ -213,15 +210,15 @@ Which SKUs exist and whether one is Active is read from Workbench (Taeho, 2026-1
     saved filters and formulas hold the value. That column still mixes the class
     (Original / Custom / Part / SWC) with the production status, under its old header.
 - **TBD is gone** (Taeho, 2026-12-24). Workbench never had it: a TBD SKU was Discontinued
-  there. No screen offers it, a stored TBD reads Discontinued, an import's TBD is read as
-  Discontinued, and the Sync writes Discontinued over it.
+  there. No screen offers it, a stored TBD reads Discontinued, and the Sync writes
+  Discontinued over it.
 - **Read in the Sync** (`WorkbenchProductService.apply`, in `refreshStats` before Step 1a
   and once more after the SWC step, and after SKU Master's Sync Inventory): a master
   product missing here is added, every SKU takes Workbench's status, and **a SKU with no
   Workbench master product is set Inactive**. Nothing is deleted: the row keeps its
   settings, sales and container lines. A change made in Workbench shows after the next
   Sync. Workbench drafts do not count as products.
-- **A SKU set Active here that Workbench lacks goes back to Inactive on the next Sync.**
+- **A SKU Workbench lacks is Inactive after every Sync.**
   To plan a SKU, register it in Workbench. On 2026-12-23 that was 138 Active SKUs (floor
   mats `CA-FM-TX-80-…`, seat cover parts, codes the Custom sales view makes up,
   accessories).
@@ -231,19 +228,29 @@ Which SKUs exist and whether one is Active is read from Workbench (Taeho, 2026-1
 - **The sales backfill adds only SKUs Workbench has** (`registered`). A code found in sales
   that is not registered there is not added: its sales stay in the snapshot and show once
   it is registered. With Workbench unreadable the backfill adds what it found, as before.
-- **A status changed on SKU Master is sent to Workbench first** (`send`: the edit, the
-  deactivate, and the rows of an Excel import whose status changes), through
-  `POST /api/v1/master-products/{id}/change-status`. Workbench's refusal is a 400 with
-  nothing saved. Setting a SKU Active that Workbench has no master product for is
-  refused. With `WORKBENCH_API_*` unset nothing is sent, and the next Sync puts
-  Workbench's status back.
+- **Demand Pilot shows the two statuses and does not change them** (Taeho, 2026-12-24:
+  data is changed in Workbench alone). A status is changed in Workbench and shows here
+  after the next Sync.
+  - **SKU Master:** the Sales Status and Production Status cells are text. `updateProduct`
+    writes neither, whatever the request names, so a page left open saves its other fields.
+  - **SKU Master Excel import:** the two columns are off the template and are not read,
+    under any header or wording. A row that carries nothing else is not a row. A new SKU
+    is Sellable / In Production until the Sync brings Workbench's.
+  - **`DELETE /api/planning/sku-master` answers 400.** It set a SKU Inactive; no screen
+    called it.
+  - **From 2026-12-23 until then a status changed on SKU Master was sent to Workbench
+    first** (`WorkbenchProductService.send`, `change-status`). That is removed. Nothing in
+    DP calls Workbench's status API.
+  - A new write path for either status would be undone by the next Sync.
+  - `scripts/move-renamed-skus.ts` still sets the old SKU Inactive. The Sync does the same
+    once Workbench has no product under the old code.
 - **Read through the lookup DB** (`workbench_public.master_product_view`), like the stock.
   An empty or failed read changes nothing: it is reported in the job result
   (`workbenchProducts`) and the SKUs stay as they were.
 - **Names and categories still come from the ShipHero feed** (SKU Master's Sync Inventory,
   `upsertProductsFromSync`): Workbench's master product has no name. The insert-only rule
-  above still holds for the backfill itself; it is `apply` that now sets status, on every
-  Sync, so a manual Inactive that was not sent to Workbench does not last.
+  above still holds for the backfill itself; it is `apply` that sets status, on every
+  Sync.
 
 ### Dates: order date is UTC, the planning business day is LA
 
