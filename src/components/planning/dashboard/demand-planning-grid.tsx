@@ -407,11 +407,8 @@ export function DemandPlanningGrid({
     [data.containers, etaOverrides],
   );
 
-  const [cbmEditingSku, setCbmEditingSku] = useState<string | null>(null);
-  const [cbmEditingVal, setCbmEditingVal] = useState("");
-  const cbmEditingValRef = useRef("");
-  const [cbmSavingSku, setCbmSavingSku] = useState<string | null>(null);
-  const [cbmOverrides, setCbmOverrides] = useState<Map<string, number>>(new Map());
+  // Nothing sets it since the CBM cell stopped being editable (CBM is Workbench's).
+  const [cbmOverrides] = useState<Map<string, number>>(new Map());
   const visSubCols = CON_SUBCOLS.filter((sc) =>
     columnVis[`con:${sc.id}`] !== false && conSubColumnAppliesToCategories(sc.id, categoryFilter)
   );
@@ -1086,37 +1083,8 @@ export function DemandPlanningGrid({
                     {visCols.map((col, colIdx) => {
                       const tdFrozen = colIdx <= freezeIdx;
                       const tdIsEnd  = colIdx === freezeIdx;
-                      const isCbm = col.id === "cbm";
                       const cellValue = col.val(displayRow, idx, u);
-                      const isCbmEditing = isCbm && cbmEditingSku === r.sku;
-                      const isCbmSaving  = isCbm && cbmSavingSku  === r.sku;
                       const fullTextValue = expandableTextValue(col.id, displayRow);
-                      let cbmSaveStarted = false;
-                      const commitCbmSave = async (val: string) => {
-                        if (cbmSaveStarted) return;
-                        cbmSaveStarted = true;
-                        const newCbm = parseFloat(val);
-                        setCbmEditingSku(null);
-                        if (isNaN(newCbm) || newCbm === displayRow.cbm_per_unit) return;
-                        setCbmSavingSku(r.sku);
-                        try {
-                          const res = await fetch(apiPath(`/api/planning/products/${encodeURIComponent(r.sku)}`), {
-                            method: "PATCH",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({ cbm_per_unit: newCbm }),
-                          });
-                          const json = await res.json() as { success: boolean; error?: string };
-                          if (json.success) {
-                            setCbmOverrides((prev) => new Map(prev).set(r.sku, newCbm));
-                          } else {
-                            console.error("[cbmSave] error:", json.error);
-                          }
-                        } catch (err) {
-                          console.error("[cbmSave] network error:", err);
-                        } finally {
-                          setCbmSavingSku(null);
-                        }
-                      };
                       // Min Sales floor replaced the calculated T.Avg current.
                       const isMinApplied = col.id === "tavg_c" && Boolean(displayRow.total_avg_curr_min_applied);
                       // Sales hold on a sold-out Fixed Size SKU (see sales-hold.ts).
@@ -1127,46 +1095,15 @@ export function DemandPlanningGrid({
                           key={col.id}
                           data-cid={col.id}
                           className={tdIsEnd ? "col-frozen col-freeze-end" : tdFrozen ? "col-frozen" : undefined}
-                          onClick={isCbm && !isCbmEditing ? () => {
-                            const initial = displayRow.cbm_per_unit ? String(displayRow.cbm_per_unit) : "";
-                            cbmEditingValRef.current = initial;
-                            setCbmEditingVal(initial);
-                            setCbmEditingSku(r.sku);
-                          } : undefined}
                           title={isMinApplied ? `Minimum applied: calculated ${displayRow.total_avg_curr_auto ?? 0} → min ${displayRow.total_avg_curr_min ?? displayRow.total_avg_curr}` : holdTitle ?? undefined}
                           style={{
                             ...cellStyle(col),
-                            background: isCbmEditing ? "#FFFDE7" : isMinApplied ? "#fde68a" : holdFill ?? (TINT_COLORS[col.tint] || undefined),
+                            background: isMinApplied ? "#fde68a" : holdFill ?? (TINT_COLORS[col.tint] || undefined),
                             ...(tdFrozen ? { position: "sticky" as const, left: leftOffsets[colIdx], zIndex: 35 } : {}),
-                            ...(isCbm && !isCbmEditing ? { cursor: "pointer", borderBottom: "1px dashed #90B8E0", color: "#1A4FC0" } : {}),
-                            ...(isCbmSaving ? { color: undefined } : {}),
-                            ...(!isCbmEditing && formatForCell(col.id, cellValue)),
-                            ...(isCbmEditing ? { padding: 0 } : {}),
+                            ...formatForCell(col.id, cellValue),
                           }}
                         >
-                          {isCbmEditing ? (
-                            <input
-                              autoFocus
-                              type="number"
-                              step="0.000001"
-                              min={0}
-                              value={cbmEditingVal}
-                              onChange={(e) => { cbmEditingValRef.current = e.target.value; setCbmEditingVal(e.target.value); }}
-                              onKeyDown={(e) => {
-                                if (e.key === "Escape") { setCbmEditingSku(null); setCbmEditingVal(""); cbmEditingValRef.current = ""; }
-                                if (e.key === "Enter") { e.preventDefault(); void commitCbmSave(cbmEditingValRef.current); }
-                              }}
-                              onBlur={() => void commitCbmSave(cbmEditingValRef.current)}
-                              style={{
-                                width: "100%", height: 28, padding: "2px 4px",
-                                border: "none", background: "transparent",
-                                fontFamily: "ui-monospace, SFMono-Regular, Consolas, monospace",
-                                fontSize: 11, textAlign: "right", outline: "none", boxSizing: "border-box",
-                              }}
-                            />
-                          ) : isCbmSaving ? (
-                            <span style={{ color: "#9A9790", fontStyle: "italic" }}>â€¦</span>
-                          ) : fullTextValue ? (
+                          {fullTextValue ? (
                             <FullTextCell label={col.label.replace("\n", " ")} value={fullTextValue}>
                               {renderCell(col.val(displayRow, idx, u))}
                             </FullTextCell>

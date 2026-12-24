@@ -8,9 +8,6 @@ const repositoryMock = {
   listSkuWorkNotes: vi.fn(),
   deleteSkuWorkNote: vi.fn(),
   upsertSkuWorkNote: vi.fn(),
-  getProductCbmForUpdate: vi.fn(),
-  updateProductCbm: vi.fn(),
-  cascadeContainerItemsCbm: vi.fn(),
   getTotalAvgCurrentOverrideForUpdate: vi.fn(),
   updateTotalAvgCurrentOverride: vi.fn(),
   getTotalAvgPrevOverrideForUpdate: vi.fn(),
@@ -99,32 +96,10 @@ describe("PlanningDashboardService SKU work notes", () => {
 });
 
 describe("PlanningDashboardService.updateProductCbm", () => {
-  it("throws ValidationError for an invalid cbm", async () => {
-    await expect(PlanningDashboardService.updateProductCbm("SKU-1", "not-a-number", null)).rejects.toThrow(ValidationError);
-    await expect(PlanningDashboardService.updateProductCbm("SKU-1", -1, null)).rejects.toThrow(ValidationError);
-  });
-
-  it("updates, cascades, invalidates cache, and audit-logs only when the value changed", async () => {
-    repositoryMock.getProductCbmForUpdate.mockResolvedValue(1.0);
-    repositoryMock.cascadeContainerItemsCbm.mockResolvedValue([{ item_id: 1, container_name: "C-1", cbm_unit: 2, total_cbm: 20 }]);
-
-    const result = await PlanningDashboardService.updateProductCbm("SKU-1", 2, "1.2.3.4");
-
-    expect(result).toEqual({ cbmPerUnit: 2, containerItems: [{ item_id: 1, container_name: "C-1", cbm_unit: 2, total_cbm: 20 }] });
-    expect(invalidateCacheMock).toHaveBeenCalled();
-    expect(logAuditMock).toHaveBeenCalledWith(expect.objectContaining({
-      entityType: "sku", action: "update", before: { cbmPerUnit: 1.0 }, after: { cbmPerUnit: 2 }, ip: "1.2.3.4",
-    }));
-  });
-
-  it("does not audit-log when the cbm value is unchanged", async () => {
-    repositoryMock.getProductCbmForUpdate.mockResolvedValue(2);
-    repositoryMock.cascadeContainerItemsCbm.mockResolvedValue([]);
-
-    await PlanningDashboardService.updateProductCbm("SKU-1", 2, null);
-
-    expect(logAuditMock).not.toHaveBeenCalled();
-    expect(invalidateCacheMock).toHaveBeenCalled();
+  // CBM is Workbench's and is edited there (Taeho, 2026-12-24).
+  it("refuses: CBM is edited in Workbench", () => {
+    expect(() => PlanningDashboardService.updateProductCbm()).toThrow(ValidationError);
+    expect(() => PlanningDashboardService.updateProductCbm()).toThrow("edited in Workbench");
   });
 });
 

@@ -63,20 +63,6 @@ describe("PlanningDashboardRepository SKU work notes", () => {
   });
 });
 
-describe("PlanningDashboardRepository.getProductCbmForUpdate", () => {
-  it("returns null when the product has no cbm on file", async () => {
-    clientQueryMock.mockResolvedValue({ rows: [{ cbm_per_unit: null }] });
-    const cbm = await PlanningDashboardRepository.getProductCbmForUpdate("SKU-1", { query: clientQueryMock } as never);
-    expect(cbm).toBeNull();
-  });
-
-  it("returns the existing cbm", async () => {
-    clientQueryMock.mockResolvedValue({ rows: [{ cbm_per_unit: 1.5 }] });
-    const cbm = await PlanningDashboardRepository.getProductCbmForUpdate("SKU-1", { query: clientQueryMock } as never);
-    expect(cbm).toBe(1.5);
-  });
-});
-
 describe("PlanningDashboardRepository T. Avg current override", () => {
   it("reads and writes the override independently of calculated stats", async () => {
     clientQueryMock.mockResolvedValueOnce({ rows: [{ total_avg_curr_override: 3.25 }] });
@@ -94,16 +80,6 @@ describe("PlanningDashboardRepository T. Avg current override", () => {
     );
     expect(clientQueryMock.mock.calls[1][0]).toContain("SET total_avg_curr_override");
     expect(clientQueryMock.mock.calls[1][1]).toEqual(["SKU-1", null]);
-  });
-});
-
-describe("PlanningDashboardRepository.cascadeContainerItemsCbm", () => {
-  it("returns rows with the original snake_case field names", async () => {
-    clientQueryMock.mockResolvedValue({
-      rows: [{ item_id: 1, container_name: "C-001", cbm_unit: 2, total_cbm: 20 }],
-    });
-    const rows = await PlanningDashboardRepository.cascadeContainerItemsCbm("SKU-1", 2, { query: clientQueryMock } as never);
-    expect(rows).toEqual([{ item_id: 1, container_name: "C-001", cbm_unit: 2, total_cbm: 20 }]);
   });
 });
 

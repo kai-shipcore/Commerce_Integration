@@ -78,7 +78,7 @@ Several pages pull from the Supabase lookup DB (or reconcile purely within the p
   - **Saves of one container run one at a time** (`oneAtATime`). That holds inside one server process, which is how the app runs (`pm2`, `next start`). No database connection is held while Workbench answers: the pool has five.
   - **A container that cannot be saved to Workbench as it is, is still saved here.** No destination, a warehouse Workbench lacks or has no time zone for, more than 500 SKUs: the save answers with `data.workbench` (`{ status: "not_sent", reason }`) and the screen shows a warning (`warnIfNotInWorkbench`). Item and auto-fill saves do not return it.
   - **Several SKUs are deleted in one save** (`deleteItems`, `DELETE /api/planning/containers/items?ids=`; Container Planning's selected delete). The single-SKU delete and the grid still send one request per SKU.
-  - **Not written to Workbench:** received quantities (Workbench's own), a line's CBM (DP keeps its copy of the SKU's CBM; the cascade from SKU Master does not go through `saveContainer`), and the DP-only fields above. Calendar colour, note and CBM capacity are written.
+  - **Not written to Workbench:** received quantities (Workbench's own), a line's CBM (DP keeps its copy of the SKU's CBM, which the Sync sets from Workbench's without going through `saveContainer`), and the DP-only fields above. Calendar colour, note and CBM capacity are written.
   - **The admin sheet import still uses the old whole-container import.** It writes the tables from its own script, then `ContainerImportService` sends every sendable container through `POST /api/v1/inbound-containers/import` (`WorkbenchContainerPushService.push`), which replaces status, destination, ETAs and items whole and does not send drafts. Any other new write path has to go through `saveContainer`.
     - **A container Workbench did not take goes back to Workbench's values.** The script writes DP before Workbench is asked, so a refused container (a SKU Workbench has no product for, an archived number) held the sheet's values in DP alone, and the pull never looked at it: Workbench's `updatedAt` had not moved. After the send, `workbench_updated_at` is emptied on every linked container (`readAllAgain`), so the next pull reads them all.
     - **Rollback is refused while Workbench is configured** (400). The backup is DP's three tables: restoring it leaves Workbench on what the import sent, and the next pull puts that back.
@@ -170,7 +170,19 @@ The Sync writes Workbench's CBM, MOQ and order multiple to `fc_products` (Taeho,
   2026-12-21. The first Sync wrote Workbench's over them.
 - **A SKU with no Workbench master product keeps DP's figures.** All of those are
   Inactive.
-- **Case qty and weight are still DP's.** Workbench has no case qty.
+- **Demand Pilot shows the three and does not change them** (Taeho, 2026-12-24). They
+  are edited in Workbench and show here after the next Sync.
+  - **SKU Master:** the CBM, MOQ and Order Mult cells are text. `updateProduct` does not
+    write the three, whatever the request names, so a page left open saves its other
+    fields.
+  - **SKU Master Excel import:** the three columns are off the template and are not read.
+    A row that carries nothing else is not a row. A new SKU takes the category defaults
+    (`inferProduct`) until the Sync brings Workbench's.
+  - **The Demand Planning grid's CBM cell is read-only.** `PATCH /api/planning/products/[sku]`
+    with `cbm_per_unit` answers 400; the T.Avg overrides on that route are unchanged.
+  - A new write path for any of the three would be undone by the next Sync.
+- **Case qty and weight are still DP's**, and still edited on SKU Master. Workbench has
+  no case qty.
 
 ### The SKU list and SKU status are Workbench's master products
 

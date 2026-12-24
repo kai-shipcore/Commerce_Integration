@@ -253,7 +253,6 @@ function sameSalesGroupOrder(a: SalesGroupSortOrder | null, b: SalesGroupSortOrd
 type SelectedAgCell = { rowId: string; columnId: string; label: string };
 type DragCellAnchor = { rowIndex: number; columnId: string };
 type EditableCellTarget =
-  | { kind: "cbm"; row: DemandRow }
   | { kind: "tavg"; row: DemandRow; columnId: string }
   | { kind: "note"; row: DemandRow; slot: 1 | 2 | 3 }
   | { kind: "qty"; row: DemandRow; container: ContainerMeta; raw: ContainerRowData };
@@ -337,7 +336,7 @@ function emptyTargetOrderPreview(capacityCbm = 0): TargetOrderPreview {
 
 type QtyNavigationKey = "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight" | "Enter";
 type QtyEditorRegistration = {
-  kind: "qty" | "cbm" | "tavg" | "note";
+  kind: "qty" | "tavg" | "note";
   open: (replacementValue?: string) => void;
   close: () => void;
 };
@@ -2319,163 +2318,6 @@ function QtyCellRenderer({
   );
 }
 
-
-function CbmCellRenderer({
-  value,
-  data,
-  node,
-  column,
-  onSave,
-  onRequestEdit,
-  onSelectCell,
-}: ICellRendererParams<DemandRow, CellContent> & {
-  onSave: (cbm: number) => Promise<boolean>;
-  onRequestEdit: () => boolean;
-  onSelectCell: (rowIndex: number, columnId: string) => void;
-}) {
-  const displayValue = value === null || value === undefined || value === "" ? "" : String(value);
-  const rawCbm = typeof data?.cbm_per_unit === "number" && Number.isFinite(data.cbm_per_unit)
-    ? data.cbm_per_unit
-    : null;
-  const editValue = rawCbm === null ? displayValue : rawCbm.toFixed(6);
-  const [editing, setEditing] = useState(false);
-  const [inputValue, setInputValue] = useState(editValue);
-  const [saving, setSaving] = useState(false);
-  const savingRef = useRef(false);
-  const skipNextBlurCommitRef = useRef(false);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const rowId = node.data?.sku ?? "";
-  const columnId = column?.getColId() ?? "";
-
-  useEffect(() => {
-    if (!editing && !savingRef.current) setInputValue(editValue);
-  }, [editValue, editing]);
-
-  useEffect(() => {
-    if (!rowId || !columnId) return;
-    const key = qtyEditorKey(rowId, columnId);
-    const open = (replacementValue?: string) => {
-      if (activeQtyEditorKey !== key) qtyEditorRegistry.get(activeQtyEditorKey ?? "")?.close();
-      activeQtyEditorKey = key;
-      setInputValue(replacementValue ?? editValue);
-      setEditing(true);
-    };
-    const close = () => {
-      if (activeQtyEditorKey === key) activeQtyEditorKey = null;
-      setEditing(false);
-    };
-    const registration: QtyEditorRegistration = { kind: "cbm", open, close };
-    qtyEditorRegistry.set(key, registration);
-    return () => {
-      if (qtyEditorRegistry.get(key) === registration) qtyEditorRegistry.delete(key);
-      if (activeQtyEditorKey === key) activeQtyEditorKey = null;
-    };
-  }, [columnId, editValue, rowId]);
-
-  useEffect(() => {
-    if (!editing || !inputRef.current) return;
-    inputRef.current.focus();
-    const end = inputRef.current.value.length;
-    inputRef.current.setSelectionRange(end, end);
-  }, [editing]);
-
-  async function commit() {
-    if (savingRef.current) return;
-    const nextCbm = Number.parseFloat(inputValue);
-    if (!Number.isFinite(nextCbm) || nextCbm < 0) {
-      setInputValue(editValue);
-      if (activeQtyEditorKey === qtyEditorKey(rowId, columnId)) activeQtyEditorKey = null;
-      setEditing(false);
-      return;
-    }
-    if (rawCbm !== null && nextCbm === rawCbm) {
-      if (activeQtyEditorKey === qtyEditorKey(rowId, columnId)) activeQtyEditorKey = null;
-      setEditing(false);
-      return;
-    }
-
-    savingRef.current = true;
-    setSaving(true);
-    try {
-      const saved = await onSave(nextCbm);
-      if (!saved) setInputValue(editValue);
-    } catch {
-      setInputValue(editValue);
-    } finally {
-      savingRef.current = false;
-      setSaving(false);
-      if (activeQtyEditorKey === qtyEditorKey(rowId, columnId)) activeQtyEditorKey = null;
-      setEditing(false);
-    }
-  }
-
-  if (editing) {
-    return (
-      <div className="h-full w-full overflow-hidden">
-        <input
-          ref={inputRef}
-          autoFocus
-          type="text"
-          inputMode="decimal"
-          value={inputValue}
-          aria-label="Edit CBM"
-          onClick={(event) => event.stopPropagation()}
-          onChange={(event) => setInputValue(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") {
-              event.preventDefault();
-              event.stopPropagation();
-              setInputValue(editValue);
-              if (activeQtyEditorKey === qtyEditorKey(rowId, columnId)) activeQtyEditorKey = null;
-              setEditing(false);
-              return;
-            }
-            if (event.key === "Enter") {
-              event.preventDefault();
-              event.stopPropagation();
-              const parsedCbm = Number.parseFloat(inputValue);
-              if (!Number.isFinite(parsedCbm) || parsedCbm < 0) {
-                void commit();
-                return;
-              }
-              skipNextBlurCommitRef.current = true;
-              if (activeQtyEditorKey === qtyEditorKey(rowId, columnId)) activeQtyEditorKey = null;
-              setEditing(false);
-              if (node.rowIndex !== null) onSelectCell(node.rowIndex + 1, columnId);
-              window.setTimeout(() => void commit(), 0);
-            }
-          }}
-          onBlur={() => {
-            if (skipNextBlurCommitRef.current) {
-              skipNextBlurCommitRef.current = false;
-              return;
-            }
-            void commit();
-          }}
-          className="planning-inline-cell-editor h-full w-full rounded-none border-0 bg-white px-0.5 text-center font-mono text-[10px] text-[#1A4FC0] outline-none"
-        />
-      </div>
-    );
-  }
-
-  return (
-    <button
-      type="button"
-      disabled={saving}
-      title="Double-click or press F2 to edit CBM"
-      onClick={(event) => {
-        if (event.detail < 2) return;
-        event.preventDefault();
-        event.stopPropagation();
-        if (!onRequestEdit()) return;
-        qtyEditorRegistry.get(qtyEditorKey(rowId, columnId))?.open();
-      }}
-      className="h-full w-full appearance-none border-0 bg-transparent px-0.5 text-center font-mono text-[10px] text-[#1A4FC0] shadow-none outline-none focus:shadow-none focus:outline-none focus-visible:shadow-none focus-visible:outline-none"
-    >
-      {saving ? "..." : displayValue}
-    </button>
-  );
-}
 
 const totalAvgField = (columnId: string) => columnId === "tavg_p" ? "total_avg_prev" as const : columnId === "tavg_r" ? "total_avg_real" as const : "total_avg_curr" as const;
 const isTotalAvgColumn = (columnId: string) => ["tavg_p", "tavg_r", "tavg_c"].includes(columnId);
@@ -4696,7 +4538,8 @@ export function AgDemandPlanningGrid({
   const chainMapRef = useRef(chainMap);
   const qtyRenderSyncTimerRef = useRef<number | null>(null);
   const [chainReadyAfterLoad, setChainReadyAfterLoad] = useState(true);
-  const [cbmOverrides, setCbmOverrides] = useState<Map<string, number>>(new Map());
+  // Nothing sets it since the CBM cell stopped being editable (CBM is Workbench's).
+  const [cbmOverrides] = useState<Map<string, number>>(new Map());
   const [rowOverrides, setRowOverrides] = useState<Map<string, Partial<DemandRow>>>(new Map());
   // Pressing Apply in a column's filter menu judges the rows again, also when
   // the filter itself did not change. See `filterDecisions`.
@@ -6334,62 +6177,6 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
     toast.success(pick("변경되었습니다.", "Updated."));
   }, [canEditPlanning, containers, data.rows, onContainerEtaChange, pick, qtyOverrides, scenario, seasonalFactors]);
 
-  const saveCbm = useCallback(async (
-    row: DemandRow,
-    nextCbm: number,
-    options: { recordHistory?: boolean } = {},
-  ) => {
-    if (!canEditPlanning) return false;
-    if (!Number.isFinite(nextCbm) || nextCbm < 0) return false;
-    if (nextCbm === row.cbm_per_unit) return true;
-    const response = await fetch(apiPath(`/api/planning/products/${encodeURIComponent(row.sku)}`), {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json", ...DEMAND_PLANNING_MUTATION_HEADER },
-      body: JSON.stringify({ cbm_per_unit: nextCbm }),
-    });
-    const json = await response.json() as {
-      success: boolean;
-      container_items?: Array<{
-        item_id: number;
-        container_name: string;
-        cbm_unit: number;
-        total_cbm: number;
-      }>;
-    };
-    if (!json.success) return false;
-    if (options.recordHistory !== false) {
-      pushSheetHistory([{
-        rowId: row.sku,
-        columnId: "cbm",
-        before: String(row.cbm_per_unit ?? 0),
-        after: String(nextCbm),
-      }]);
-    }
-
-    setCbmOverrides((current) => new Map(current).set(row.sku, nextCbm));
-    if (json.container_items?.length) {
-      setQtyOverrides((current) => {
-        const next = new Map(current);
-        for (const item of json.container_items ?? []) {
-          const key = `${row.sku}::${item.container_name}`;
-          const raw = row.containers?.[item.container_name];
-          const previous = current.get(key);
-          next.set(key, {
-            // A cleared cell is an override of `null`, not a missing one.
-            inbound_qty: previous !== undefined ? previous.inbound_qty : raw?.inbound_qty ?? null,
-            avail_qty: previous !== undefined ? previous.avail_qty : raw?.avail_qty ?? null,
-            cbm: item.total_cbm,
-            cbm_unit: item.cbm_unit,
-            item_id: previous?.item_id ?? raw?.item_id ?? item.item_id,
-            allocated_remaining_qty: previous?.allocated_remaining_qty ?? raw?.allocated_remaining_qty ?? null,
-          });
-        }
-        return next;
-      });
-    }
-    return true;
-  }, [canEditPlanning, pushSheetHistory]);
-
   const saveTotalAvgCurrent = useCallback(async (
     row: DemandRow,
     nextOverride: number | null,
@@ -6807,7 +6594,7 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
     const api = gridRef.current?.api;
     const row = api?.getRowNode(rowId)?.data;
     if (!row) return null;
-    if (columnId === "cbm") return { kind: "cbm", row };
+    // CBM is Workbench's and is edited there: the cell is read-only here.
     if (isTotalAvgColumn(columnId)) return canCreatePlanning ? { kind: "tavg", row, columnId } : null;
     if (columnId === "workflow_note") return { kind: "note", row, slot: 1 };
     if (columnId === "workflow_note_2") return { kind: "note", row, slot: 2 };
@@ -6844,15 +6631,12 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
     }
     const numeric = trimmed === "" ? 0 : Number(trimmed.replace(/,/g, ""));
     if (!Number.isFinite(numeric) || numeric < 0) return false;
-    if (target.kind === "cbm") {
-      return saveCbm(target.row, numeric, { recordHistory: options.recordSheetHistory });
-    }
     return saveQty(target.row, target.container, target.raw, Math.round(numeric), {
       recordHistory: options.recordSheetHistory,
       // "" empties the cell (Delete, a pasted blank); "0" is a typed 0.
       typedZero: trimmed !== "",
     });
-  }, [saveCbm, saveQty, saveTotalAvgCurrent, saveWorkNote]);
+  }, [saveQty, saveTotalAvgCurrent, saveWorkNote]);
 
   const applyClipboardOperation = useCallback(async (
     operations: Array<{ target: EditableCellTarget; value: string }>,
@@ -6864,11 +6648,9 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
     for (const { target, value } of operations) {
       const columnId = target.kind === "qty"
         ? `${target.container.name}::inb_qty`
-        : target.kind === "cbm"
-          ? "cbm"
-          : target.kind === "tavg"
-            ? target.columnId
-            : target.slot === 2 ? "workflow_note_2" : target.slot === 3 ? "workflow_note_3" : "workflow_note";
+        : target.kind === "tavg"
+          ? target.columnId
+          : target.slot === 2 ? "workflow_note_2" : target.slot === 3 ? "workflow_note_3" : "workflow_note";
       const key = `${target.row.sku}::${columnId}`;
       if (seenKeys.has(key)) continue;
 
@@ -6889,20 +6671,15 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
       } else {
         const numeric = value.trim() === "" ? 0 : Number(value.trim().replace(/,/g, ""));
         if (!Number.isFinite(numeric) || numeric < 0) continue;
-        if (target.kind === "cbm") {
-          after = String(numeric);
-          before = String(target.row.cbm_per_unit ?? 0);
-        } else {
-          // As the cell reads, so undo and redo re-enter the same thing: ""
-          // for an empty cell, "0" for a typed 0.
-          after = conQtyCellText(Math.round(numeric), value.trim() !== "");
-          const qtyKey = `${target.row.sku}::${target.container.name}`;
-          const override = qtyOverridesRef.current.get(qtyKey);
-          before = conQtyCellText(
-            conQtyShown(target.row, conQtyParts(target.raw, override)),
-            override?.zero_mark ?? target.raw.zero_mark,
-          );
-        }
+        // As the cell reads, so undo and redo re-enter the same thing: ""
+        // for an empty cell, "0" for a typed 0.
+        after = conQtyCellText(Math.round(numeric), value.trim() !== "");
+        const qtyKey = `${target.row.sku}::${target.container.name}`;
+        const override = qtyOverridesRef.current.get(qtyKey);
+        before = conQtyCellText(
+          conQtyShown(target.row, conQtyParts(target.raw, override)),
+          override?.zero_mark ?? target.raw.zero_mark,
+        );
       }
       seenKeys.add(key);
       changes.push({ rowId: target.row.sku, columnId, before, after });
@@ -7061,7 +6838,7 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
       }
       const replacementValue = editor.kind === "qty"
         ? (/^\d$/.test(event.key) ? event.key : null)
-        : editor.kind === "cbm" || editor.kind === "tavg"
+        : editor.kind === "tavg"
           ? (/^[\d.]$/.test(event.key) ? event.key : null)
           : event.key.length === 1 ? event.key : null;
       if (replacementValue === null) return;
@@ -8366,8 +8143,6 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
             ? CopyableCellRenderer
             : isTotalAvgColumn(column.id) && canCreatePlanning
               ? TotalAvgCurrentCellRenderer
-            : column.id === "cbm" && canEditPlanning
-              ? CbmCellRenderer
               : workNoteSlotForColumnId(column.id) !== null && canEditPlanning
                 ? WorkNoteCellRenderer
                 : CellRenderer,
@@ -8399,12 +8174,6 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
                 onSave: (value: number | null) => params.data
                   ? saveTotalAvgCurrent(params.data, value, { columnId: column.id })
                   : Promise.resolve(false),
-                onRequestEdit: handleQtyEditRequest,
-                onSelectCell: selectSingleGridCell,
-              })
-          : column.id === "cbm" && canEditPlanning
-            ? (params: ICellRendererParams<DemandRow, CellContent>) => ({
-                onSave: (cbm: number) => params.data ? saveCbm(params.data, cbm) : Promise.resolve(false),
                 onRequestEdit: handleQtyEditRequest,
                 onSelectCell: selectSingleGridCell,
               })
@@ -8916,7 +8685,7 @@ autoFilling3: autoFillingContainers3.has(container.name),
       }
     }
     return groups;
-  }, [data.containers, formulaPanelOpen, formulaConfig, formulaEditingEnabled, formulaEvaluator, displayAddresses, onFormulaConfigChange, pushViewHistory, baseCandidates, baseRestoreMarkers, buildContainerSaveSummary, canCreatePlanning, canEditPlanning, canEditSkuNotes, cellColors, chainMap, columnColors, columnFilters, columnHeaderNames, columnVis, columnWidths, conCandidates, conRestoreMarkers, containerColumnTotals, containers, groupVis, handleColumnHeaderSelectFast, handleFullColumnSelectFast, handleQtyEditRequest, hiddenBases, hiddenContainerColumns, inventoryColumnTotals, onColumnHeaderRename, onHideColumn, onSkuCellNoteChange, onToggleContainerColumns, performCopy, pick, pinnedBaseColumnLayout, qtyOverrides, salesWindowWeights, saveCbm, saveMemo, saveQty, saveTotalAvgCurrent, saveWorkNote, selectSingleGridCell, selectedRowResizeTargets, shouldPreserveContextSelection, skuCellNotes, subscribeSelection, updateEta]);
+  }, [data.containers, formulaPanelOpen, formulaConfig, formulaEditingEnabled, formulaEvaluator, displayAddresses, onFormulaConfigChange, pushViewHistory, baseCandidates, baseRestoreMarkers, buildContainerSaveSummary, canCreatePlanning, canEditPlanning, canEditSkuNotes, cellColors, chainMap, columnColors, columnFilters, columnHeaderNames, columnVis, columnWidths, conCandidates, conRestoreMarkers, containerColumnTotals, containers, groupVis, handleColumnHeaderSelectFast, handleFullColumnSelectFast, handleQtyEditRequest, hiddenBases, hiddenContainerColumns, inventoryColumnTotals, onColumnHeaderRename, onHideColumn, onSkuCellNoteChange, onToggleContainerColumns, performCopy, pick, pinnedBaseColumnLayout, qtyOverrides, salesWindowWeights, saveMemo, saveQty, saveTotalAvgCurrent, saveWorkNote, selectSingleGridCell, selectedRowResizeTargets, shouldPreserveContextSelection, skuCellNotes, subscribeSelection, updateEta]);
 
   useEffect(() => {
     conditionalFormatRulesRef.current = conditionalFormatRules;
