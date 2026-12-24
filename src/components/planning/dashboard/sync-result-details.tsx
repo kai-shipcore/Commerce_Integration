@@ -440,12 +440,14 @@ const WORKBENCH_PRODUCT_FIELDS: FieldSpec[] = [
   { key: "added", ko: "SKU 마스터 추가", en: "Added to SKU Master", koHelp: "Workbench에는 있고 Demand Pilot에는 없어서 추가한 SKU", enHelp: "In Workbench and not yet in Demand Pilot" },
   { key: "statusChanged", ko: "상태 변경", en: "Status changed", koHelp: "Workbench의 상태에 맞춰 Active / Inactive, Hold / Discontinued를 바꾼 SKU", enHelp: "SKUs whose Active / Inactive or Hold / Discontinued was set to Workbench's status" },
   { key: "deactivated", ko: "Workbench에 없어 Inactive", en: "Inactive: not in Workbench", koHelp: "Workbench에 마스터 상품이 없어 Inactive로 바꾼 SKU. 삭제하지 않습니다.", enHelp: "SKUs set Inactive because Workbench has no master product for them. Nothing is deleted." },
+  { key: "procurementChanged", ko: "CBM·MOQ·주문 배수 변경", en: "CBM / MOQ / order multiple changed", koHelp: "Workbench의 값에 맞춰 CBM, MOQ, 주문 배수를 바꾼 SKU. 이 값들은 Workbench에서 수정합니다.", enHelp: "SKUs whose CBM, MOQ or order multiple was set to Workbench's. They are edited in Workbench." },
 ];
 
 // The SKU list and status taken from Workbench's master products
 // (workbench-products/service.ts).
 function WorkbenchProductDetails({ products, pick }: { products: Result; pick: Pick }) {
   const notDeactivated = typeof products.notDeactivated === "string" ? products.notDeactivated : null;
+  const procurementError = typeof products.procurementError === "string" ? products.procurementError : null;
   return (
     <Section title={pick("SKU 목록·상태 (Workbench)", "SKU list and status (Workbench)")}>
       {products.status === "applied" ? (
@@ -463,6 +465,16 @@ function WorkbenchProductDetails({ products, pick }: { products: Result; pick: P
               help={pick(
                 `Workbench에 없는 Active SKU가 너무 많아 목록이 잘린 것으로 보고 Inactive 처리를 하지 않았습니다: ${notDeactivated}`,
                 `Too many Active SKUs were missing from Workbench's list, which reads as a list cut short, so none was set Inactive: ${notDeactivated}`,
+              )}
+            />
+          ) : null}
+          {procurementError ? (
+            <FieldRow
+              label={pick("CBM·MOQ·주문 배수", "CBM / MOQ / order multiple")}
+              value={pick("읽지 못함", "Not read")}
+              help={pick(
+                `Workbench의 CBM, MOQ, 주문 배수를 읽지 못해 기존 값을 그대로 두었습니다: ${procurementError}`,
+                `Workbench's CBM, MOQ and order multiple could not be read, so the SKUs keep the ones they had: ${procurementError}`,
               )}
             />
           ) : null}

@@ -12,8 +12,11 @@
  * - **Written when it is changed here** (`send`, from SKU Master's edit,
  *   deactivate and Excel import): Workbench first, then `fc_products`. Left
  *   unsent, the next Sync would put Workbench's status back over the edit.
- * - CBM, MOQ and order multiple are not read here yet: Demand Pilot still
- *   plans on its own.
+ * - **CBM, MOQ and order multiple are Workbench's too** (Taeho, 2026-12-24):
+ *   the same `apply` writes them onto `fc_products`, and a changed CBM onto the
+ *   SKU's container lines. They are edited in Workbench: one changed here
+ *   lasts until the next Sync. A figure Workbench has not entered leaves the
+ *   one here.
  */
 
 import { ServiceUnavailableError, ValidationError } from "@/lib/errors";
@@ -30,6 +33,10 @@ export type WorkbenchProductApplyResult =
       statusChanged: number;
       /** Set Inactive: not a Workbench master product. */
       deactivated: number;
+      /** SKUs whose CBM, MOQ or order multiple was set to Workbench's. */
+      procurementChanged: number;
+      /** Set when the figures could not be read; the SKUs keep the ones they had. */
+      procurementError?: string;
       /** Set when no SKU was set Inactive because too many would have been. */
       notDeactivated?: string;
     }
@@ -52,18 +59,35 @@ export const WorkbenchProductService = {
       const skus = products.map((product) => product.sku);
       const { inserted } = await SkuMasterRepository.insertMissingProducts(skus);
       const statusChanged = await WorkbenchProductRepository.applyStatuses(products);
+      const procurement = await this.applyProcurement();
       const { others, active } = await WorkbenchProductRepository.countActiveOthers(skus);
       if (others > active * MAX_DEACTIVATED_SHARE) {
         const notDeactivated = `${others} of ${active} Active SKUs are not in Workbench's list: too many to set Inactive in one Sync`;
         console.warn("[workbench-products]", notDeactivated);
-        return { status: "applied", products: products.length, added: inserted, statusChanged, deactivated: 0, notDeactivated };
+        return { status: "applied", products: products.length, added: inserted, statusChanged, deactivated: 0, notDeactivated, ...procurement };
       }
       const deactivated = others === 0 ? 0 : await WorkbenchProductRepository.deactivateOthers(skus);
-      return { status: "applied", products: products.length, added: inserted, statusChanged, deactivated };
+      return { status: "applied", products: products.length, added: inserted, statusChanged, deactivated, ...procurement };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       console.warn("[workbench-products] could not apply Workbench's master products", message);
       return { status: "failed", error: message };
+    }
+  },
+
+  /**
+   * Workbench's CBM, MOQ and order multiple onto the SKUs here. On its own, so
+   * that figures that cannot be read leave the statuses applied.
+   */
+  async applyProcurement(): Promise<{ procurementChanged: number; procurementError?: string }> {
+    try {
+      const figures = await WorkbenchProductRepository.listProcurement();
+      if (!figures) return { procurementChanged: 0 };
+      return { procurementChanged: await WorkbenchProductRepository.applyProcurement(figures) };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.warn("[workbench-products] could not apply Workbench's CBM, MOQ and order multiple", message);
+      return { procurementChanged: 0, procurementError: message };
     }
   },
 

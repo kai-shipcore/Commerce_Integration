@@ -84,3 +84,45 @@ describe("WorkbenchProductRepository writes", () => {
     expect(params).toEqual([["CC-A"]]);
   });
 });
+
+// CBM, MOQ and order multiple are Workbench's (Taeho, 2026-12-24).
+describe("WorkbenchProductRepository CBM, MOQ and order multiple", () => {
+  const figureRow = { id: "p1", sku: "CC-A", cbm_per_unit: "0.048000", moq: 5, order_multiple: 5 };
+
+  it("lists every product's figures through an outer join, a figure not entered as null", async () => {
+    lookupQueryMock.mockResolvedValue({ rows: [figureRow, { id: "p2", sku: "CC-B", cbm_per_unit: null, moq: null, order_multiple: null }] });
+    expect(await WorkbenchProductRepository.listProcurement()).toEqual([
+      { id: "p1", sku: "CC-A", cbmPerUnit: 0.048, moq: 5, orderMultiple: 5 },
+      { id: "p2", sku: "CC-B", cbmPerUnit: null, moq: null, orderMultiple: null },
+    ]);
+    const sql = String(lookupQueryMock.mock.calls[0][0]);
+    expect(sql).toContain("LEFT JOIN workbench_public.master_product_procurement_view");
+    expect(sql).toContain("status::text = 'ACTIVE'");
+  });
+
+  it("is null without a lookup connection", async () => {
+    lookupPool = null;
+    expect(await WorkbenchProductRepository.listProcurement()).toBeNull();
+  });
+
+  it("writes only where a figure differs, leaves a figure Workbench has not entered, and carries a changed CBM to the container lines", async () => {
+    primaryQueryMock.mockResolvedValue({ rowCount: 2 });
+    const changed = await WorkbenchProductRepository.applyProcurement([
+      { id: "p1", sku: "CC-A", cbmPerUnit: 0.048, moq: 5, orderMultiple: 5 },
+      { id: "p2", sku: "CC-B", cbmPerUnit: null, moq: null, orderMultiple: null },
+      { id: "p3", sku: "CC-C", cbmPerUnit: null, moq: 9, orderMultiple: null },
+    ]);
+    expect(changed).toBe(2);
+    const [sql, params] = primaryQueryMock.mock.calls[0];
+    expect(sql).toContain("cbm_per_unit = COALESCE(v.cbm, p.cbm_per_unit)");
+    expect(sql).toContain("v.moq IS NOT NULL AND p.moq IS DISTINCT FROM v.moq");
+    expect(sql).toContain("UPDATE shipcore.fc_container_items");
+    // The product with no figure at all is not sent.
+    expect(params).toEqual([["CC-A", "CC-C"], [0.048, null], [5, 9], [5, null]]);
+  });
+
+  it("asks nothing when Workbench has no figure entered", async () => {
+    expect(await WorkbenchProductRepository.applyProcurement([{ id: "p2", sku: "CC-B", cbmPerUnit: null, moq: null, orderMultiple: null }])).toBe(0);
+    expect(primaryQueryMock).not.toHaveBeenCalled();
+  });
+});
