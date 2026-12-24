@@ -8,11 +8,10 @@
  * another SKU says so under the SKU, with the source SKU and the units.
  * Read-only: Status and Sales Status are edited in SKU Master.
  *
- * Two different "inactive"s are shown apart. "DP Status" is SKU Master's.
- * "ShipHero" is whether ShipHero's daily update still writes the SKU: when it
- * stopped, the warehouse figures are the last ones received, shown in red with
- * the date in the tooltip. That stock is kept on the page because it can still
- * be on the shelf.
+ * Stock is what the last Demand Planning Sync wrote: Workbench's, the same
+ * numbers as Demand Planning. The header says when that Sync ran. The page
+ * used to read the ShipHero feed live and mark the SKUs ShipHero had stopped
+ * updating; Workbench's stock has no such rows.
  */
 
 import { useEffect, useMemo, useState } from "react";
@@ -22,6 +21,8 @@ import { apiPath } from "@/lib/api-path";
 import { useI18n } from "@/lib/i18n/i18n-provider";
 
 type StockQty = { onHand: number; available: number };
+// "other" is in the data for a warehouse the Sync keeps no column for; there
+// is none today, so it has no column here.
 type WarehouseKey = "fullerton" | "canary" | "dreamTrans" | "linkone" | "ttm" | "ttmJefferson" | "other";
 type StockByWarehouse = Record<WarehouseKey, StockQty>;
 type StockSource = { sku: string; total: StockQty; warehouses: StockByWarehouse };
@@ -38,12 +39,10 @@ type InventoryRow = {
   total: StockQty;
   mergedFrom: StockSource[];
   demandPlanningAddsFrom: StockSource[];
-  /** Warehouses ShipHero no longer updates, with the last update day. */
-  notUpdatedByShipHero?: Partial<Record<WarehouseKey, string>>;
 };
 
 type Measure = keyof StockQty;
-type SortColumn = "type" | "sku" | "status" | "shipHero" | "salesStatus" | "salesType" | "total" | WarehouseKey;
+type SortColumn = "type" | "sku" | "status" | "salesStatus" | "salesType" | "total" | WarehouseKey;
 type SortDirection = "asc" | "desc";
 
 const WAREHOUSE_COLUMNS: Array<{ key: WarehouseKey; label: string }> = [
@@ -53,7 +52,6 @@ const WAREHOUSE_COLUMNS: Array<{ key: WarehouseKey; label: string }> = [
   { key: "linkone", label: "Linkone" },
   { key: "ttm", label: "TTM" },
   { key: "ttmJefferson", label: "TTM Jeff." },
-  { key: "other", label: "Other" },
 ];
 
 /** A SKU with no Hold / Discontinued / TBD set is in production. */
@@ -65,18 +63,8 @@ function salesStatusOf(row: InventoryRow): string {
   return row.salesStatus ?? IN_PRODUCTION;
 }
 
-/** The warehouses ShipHero stopped updating for this SKU, as [warehouse, day]. */
-function staleWarehouses(row: InventoryRow): Array<[WarehouseKey, string]> {
-  return Object.entries(row.notUpdatedByShipHero ?? {}) as Array<[WarehouseKey, string]>;
-}
-
-function isInactiveInShipHero(row: InventoryRow): boolean {
-  return staleWarehouses(row).length > 0;
-}
-
 function sortValue(row: InventoryRow, column: SortColumn, measure: Measure): string | number {
   switch (column) {
-    case "shipHero": return isInactiveInShipHero(row) ? "Inactive" : "Active";
     case "type": return row.categoryCode ?? "";
     case "sku": return row.masterSku;
     case "status": return row.status;
@@ -95,6 +83,7 @@ export function InventoryManagementPage() {
   const { pick } = useI18n();
   const [rows, setRows] = useState<InventoryRow[]>([]);
   const [stockAvailable, setStockAvailable] = useState(true);
+  const [stockSyncedAt, setStockSyncedAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -105,7 +94,6 @@ export function InventoryManagementPage() {
   const [salesTypeFilter, setSalesTypeFilter] = useState("all");
   const [onlyFromOtherSku, setOnlyFromOtherSku] = useState(false);
   const [onlyWithStock, setOnlyWithStock] = useState(false);
-  const [shipHeroFilter, setShipHeroFilter] = useState("all");
   const [measure, setMeasure] = useState<Measure>("available");
   const [sortColumn, setSortColumn] = useState<SortColumn>("sku");
   const [sortDirection, setSortDirection] = useState<SortDirection>("asc");
@@ -120,13 +108,14 @@ export function InventoryManagementPage() {
         const response = await fetch(apiPath("/api/planning/inventory-management"), { cache: "no-store" });
         const json = await response.json() as {
           success: boolean;
-          data?: { rows: InventoryRow[]; stockAvailable: boolean };
+          data?: { rows: InventoryRow[]; stockAvailable: boolean; stockSyncedAt?: string | null };
           error?: string;
         };
         if (cancelled) return;
         if (!response.ok || !json.success || !json.data) throw new Error(json.error ?? loadFailed);
         setRows(json.data.rows);
         setStockAvailable(json.data.stockAvailable);
+        setStockSyncedAt(json.data.stockSyncedAt ?? null);
         setError(null);
       } catch (cause) {
         if (!cancelled) setError(cause instanceof Error ? cause.message : loadFailed);
@@ -146,7 +135,6 @@ export function InventoryManagementPage() {
     const needle = query.trim().toLowerCase();
     const filtered = rows.filter((row) => {
       if (statusFilter !== "all" && row.status !== statusFilter) return false;
-      if (shipHeroFilter !== "all" && isInactiveInShipHero(row) !== (shipHeroFilter === "inactive")) return false;
       if (salesStatusFilter !== "all" && salesStatusOf(row) !== salesStatusFilter) return false;
       if (typeFilter !== "all" && row.categoryCode !== typeFilter) return false;
       if (salesTypeFilter !== "all" && row.originalOrCustom !== salesTypeFilter) return false;
@@ -167,7 +155,7 @@ export function InventoryManagementPage() {
         : String(left).localeCompare(String(right));
       return (order || a.masterSku.localeCompare(b.masterSku)) * sign;
     });
-  }, [measure, onlyFromOtherSku, onlyWithStock, query, rows, salesStatusFilter, salesTypeFilter, shipHeroFilter, sortColumn, sortDirection, statusFilter, typeFilter]);
+  }, [measure, onlyFromOtherSku, onlyWithStock, query, rows, salesStatusFilter, salesTypeFilter, sortColumn, sortDirection, statusFilter, typeFilter]);
 
   const pageCount = Math.max(1, Math.ceil(visibleRows.length / PAGE_SIZE));
   const currentPage = Math.min(page, pageCount - 1);
@@ -178,7 +166,6 @@ export function InventoryManagementPage() {
     active: rows.filter((row) => row.status === "active").length,
     inactive: rows.filter((row) => row.status !== "active").length,
     fromOtherSku: rows.filter((row) => row.mergedFrom.length > 0 || row.demandPlanningAddsFrom.length > 0).length,
-    inactiveInShipHero: rows.filter(isInactiveInShipHero).length,
   }), [rows]);
 
   function toggleSort(column: SortColumn) {
@@ -197,23 +184,12 @@ export function InventoryManagementPage() {
     return `${source.sku} (${numberFormat.format(source.total[measure])})`;
   }
 
-  function staleTooltip(day: string): string {
-    return pick(
-      `ShipHero가 ${day} 이후 이 SKU를 업데이트하지 않습니다 (ShipHero에서 비활성 또는 삭제). 수량은 그날 기준입니다.`,
-      `ShipHero has not updated this SKU since ${day}: it is inactive in ShipHero, or no longer there. The quantity is from that day.`,
-    );
-  }
-
   function exportRows() {
     const sheet = XLSX.utils.json_to_sheet(visibleRows.map((row) => ({
       "Product Type": row.categoryCode ?? "",
       "SKU": row.masterSku,
       "Product Name": row.productName ?? "",
       "DP Status": row.status,
-      "ShipHero": isInactiveInShipHero(row) ? "inactive" : "active",
-      "ShipHero last update": staleWarehouses(row)
-        .map(([key, day]) => `${WAREHOUSE_COLUMNS.find((warehouse) => warehouse.key === key)?.label ?? key} ${day}`)
-        .join(", "),
       "Sales Status": salesStatusOf(row),
       "Original/Custom": row.originalOrCustom,
       ...Object.fromEntries(WAREHOUSE_COLUMNS.flatMap((warehouse) => [
@@ -230,7 +206,7 @@ export function InventoryManagementPage() {
     XLSX.writeFile(workbook, "Inventory Management.xlsx");
   }
 
-  const gridCols = "grid-cols-[56px_minmax(250px,1.6fr)_minmax(150px,1fr)_84px_92px_116px_92px_repeat(8,84px)]";
+  const gridCols = "grid-cols-[56px_minmax(250px,1.6fr)_minmax(150px,1fr)_84px_116px_92px_repeat(7,84px)]";
   const selectClass = "form-input h-9 bg-white text-xs";
   const resetPage = () => setPage(0);
 
@@ -243,10 +219,16 @@ export function InventoryManagementPage() {
             <h1 className="text-lg font-semibold">{pick("재고 관리", "Inventory Management")}</h1>
             <p className="mt-1 max-w-3xl text-xs text-muted-foreground">
               {pick(
-                "SKU Master의 모든 SKU(Active, Inactive)의 창고별 재고입니다. 다른 SKU에서 온 재고는 SKU 아래에 표시됩니다. Status와 Sales Status는 SKU Master에서 수정합니다.",
-                "Stock by warehouse for every SKU in SKU Master, active and inactive. Stock that comes from another SKU is noted under the SKU. Status and Sales Status are edited in SKU Master.",
+                "SKU Master의 모든 SKU(Active, Inactive)의 창고별 재고입니다. 마지막 Demand Planning Sync 기준 Workbench 재고로, Demand Planning과 같은 숫자입니다. Status와 Sales Status는 SKU Master에서 수정합니다.",
+                "Stock by warehouse for every SKU in SKU Master, active and inactive. It is Workbench's stock as of the last Demand Planning Sync, the same numbers as Demand Planning. Status and Sales Status are edited in SKU Master.",
               )}
             </p>
+            {stockSyncedAt ? (
+              <p className="mt-1 text-xs text-muted-foreground">
+                {pick("재고 기준 시각: ", "Stock as of ")}
+                <span className="font-medium text-foreground">{new Date(stockSyncedAt).toLocaleString()}</span>
+              </p>
+            ) : null}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -274,11 +256,10 @@ export function InventoryManagementPage() {
         </div>
       </header>
 
-      <div className="grid grid-cols-5 border-b border-[#e2dfd8] bg-[#f8f7f4]">
+      <div className="grid grid-cols-4 border-b border-[#e2dfd8] bg-[#f8f7f4]">
         <Stat label={pick("전체 SKU", "All SKUs")} value={counts.total} />
         <Stat label={pick("Demand Pilot Active", "Active in Demand Pilot")} value={counts.active} />
         <Stat label={pick("Demand Pilot Inactive", "Inactive in Demand Pilot")} value={counts.inactive} />
-        <Stat label={pick("ShipHero Inactive", "Inactive in ShipHero")} value={counts.inactiveInShipHero} tone="stale" />
         <Stat label={pick("다른 SKU 재고 포함", "With stock from another SKU")} value={counts.fromOtherSku} tone="source" />
       </div>
 
@@ -297,11 +278,6 @@ export function InventoryManagementPage() {
           <option value="all">{pick("DP Status: 전체", "DP Status: All")}</option>
           <option value="active">{pick("DP Active", "DP: Active")}</option>
           <option value="inactive">{pick("DP Inactive", "DP: Inactive")}</option>
-        </select>
-        <select aria-label="ShipHero status" className={selectClass} value={shipHeroFilter} onChange={(event) => { setShipHeroFilter(event.target.value); resetPage(); }}>
-          <option value="all">{pick("ShipHero: 전체", "ShipHero: All")}</option>
-          <option value="active">{pick("ShipHero Active", "ShipHero: Active")}</option>
-          <option value="inactive">{pick("ShipHero Inactive", "ShipHero: Inactive")}</option>
         </select>
         <select aria-label="Sales Status" className={selectClass} value={salesStatusFilter} onChange={(event) => { setSalesStatusFilter(event.target.value); resetPage(); }}>
           <option value="all">{pick("Sales Status: 전체", "Sales Status: All")}</option>
@@ -325,8 +301,8 @@ export function InventoryManagementPage() {
       {!loading && !error && !stockAvailable ? (
         <div className="border-b border-[#e2dfd8] px-6 py-2 text-xs text-[#8a5300]">
           {pick(
-            "창고 재고 데이터를 읽지 못했습니다. 재고 수량은 0으로 표시됩니다.",
-            "The warehouse stock feed could not be read. Quantities are shown as 0.",
+            "재고를 읽지 못했습니다. 재고 수량은 0으로 표시됩니다.",
+            "The stock could not be read. Quantities are shown as 0.",
           )}
         </div>
       ) : null}
@@ -337,7 +313,6 @@ export function InventoryManagementPage() {
           <SortHeader label="SKU" column="sku" sortColumn={sortColumn} direction={sortDirection} onSort={toggleSort} />
           <span>{pick("제품명", "Product")}</span>
           <SortHeader label="DP Status" column="status" sortColumn={sortColumn} direction={sortDirection} onSort={toggleSort} />
-          <SortHeader label="ShipHero" column="shipHero" sortColumn={sortColumn} direction={sortDirection} onSort={toggleSort} />
           <SortHeader label="Sales Status" column="salesStatus" sortColumn={sortColumn} direction={sortDirection} onSort={toggleSort} />
           <SortHeader label="Orig/Custom" column="salesType" sortColumn={sortColumn} direction={sortDirection} onSort={toggleSort} />
           {WAREHOUSE_COLUMNS.map((warehouse) => (
@@ -355,8 +330,6 @@ export function InventoryManagementPage() {
           pageRows.map((row) => {
             const inactive = row.status !== "active";
             const salesStatus = salesStatusOf(row);
-            const stale = row.notUpdatedByShipHero ?? {};
-            const staleDays = staleWarehouses(row).map(([, day]) => day).sort();
             return (
               <div key={row.masterSku} className={`grid ${gridCols} min-w-[1580px] items-start border-b border-[#e2dfd8] px-3 py-2 text-sm ${inactive ? "bg-[#fafaf8]" : ""}`}>
                 <span className="font-mono text-xs text-muted-foreground">{row.categoryCode ?? "-"}</span>
@@ -385,20 +358,6 @@ export function InventoryManagementPage() {
                   </span>
                 </span>
                 <span>
-                  {staleDays.length > 0 ? (
-                    <span
-                      title={staleTooltip(staleDays[0])}
-                      className="inline-flex cursor-help items-center rounded-full border border-[#f1b8b8] bg-[#fdeeee] px-2 py-0.5 text-[11px] font-semibold text-[#c42b2b]"
-                    >
-                      Inactive
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center rounded-full border border-[#e2dfd8] bg-white px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">
-                      Active
-                    </span>
-                  )}
-                </span>
-                <span>
                   <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${salesStatus === IN_PRODUCTION
                     ? "border-[#e2dfd8] bg-white text-muted-foreground"
                     : "border-[#f3d19c] bg-[#fff7e8] text-[#b45309]"}`}
@@ -410,18 +369,10 @@ export function InventoryManagementPage() {
                 {WAREHOUSE_COLUMNS.map((warehouse) => {
                   const value = row.warehouses[warehouse.key][measure];
                   const fromOther = row.mergedFrom.some((source) => source.warehouses[warehouse.key][measure] !== 0);
-                  const staleDay = stale[warehouse.key];
-                  const notes = [
-                    ...(staleDay !== undefined ? [staleTooltip(staleDay)] : []),
-                    ...(fromOther ? row.mergedFrom
-                      .filter((source) => source.warehouses[warehouse.key][measure] !== 0)
-                      .map((source) => `${source.sku}: ${numberFormat.format(source.warehouses[warehouse.key][measure])}`) : []),
-                  ];
-                  // Red wins over the blue "from another SKU" tint: a figure
-                  // ShipHero stopped updating is the thing to notice first.
-                  const tone = staleDay !== undefined
-                    ? `text-[#c42b2b] ${value === 0 ? "opacity-60" : "font-semibold"} cursor-help`
-                    : fromOther ? "font-semibold text-[#1a5cdb]" : value === 0 ? "text-[#b8b4aa]" : "";
+                  const notes = fromOther ? row.mergedFrom
+                    .filter((source) => source.warehouses[warehouse.key][measure] !== 0)
+                    .map((source) => `${source.sku}: ${numberFormat.format(source.warehouses[warehouse.key][measure])}`) : [];
+                  const tone = fromOther ? "font-semibold text-[#1a5cdb]" : value === 0 ? "text-[#b8b4aa]" : "";
                   return (
                     <span
                       key={warehouse.key}

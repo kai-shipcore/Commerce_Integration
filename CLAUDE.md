@@ -134,11 +134,20 @@ Where the two differ, Workbench's number is the one to trust.
   `result.stockComparison` and the "Stock compared" section of the Sync History detail
   pane hold the counts, the 50 largest differences and the stock only the feed has. It
   never fails the job. The pane's `Stock source` row says which one the Sync wrote.
-- **Still on the feed** (`ecommerce_data.coverland_inventory_by_warehouse`): the Inventory
-  Management page, the Inventory page and SKU Master's Sync Inventory, so those can show
-  stock Demand Planning reads as 0. The As of view and the OOS episodes stay on
+- **The Inventory Management page and the Inventory page show the last Sync's stock**
+  (Taeho, 2026-12-23; `src/lib/planning/synced-stock.ts`): `fc_stats`, one row per
+  warehouse column. Not Workbench read live, which takes about ten seconds a page. They
+  show what Demand Planning shows and are as old as the last Sync; both say when it ran.
+  - **Allocated is on hand less available.** It is not stored, and the two were equal on
+    every one of Workbench's 61,122 inventory rows.
+  - **Back order is kept per SKU** (`fc_stats.back`, negative), so the Inventory page
+    shows it grouped by product and not on a warehouse row.
+  - **Only the six warehouses the Sync keeps a column for.** A warehouse Workbench adds
+    is in neither page until it has a column (`warehousesNotCounted` in the comparison).
+- **Still on the feed** (`ecommerce_data.coverland_inventory_by_warehouse`): SKU Master's
+  Sync Inventory, for names and categories. The As of view and the OOS episodes stay on
   `vw_coverland_inventory_history`: Workbench's daily snapshots start 2026-12-02.
-- **Not done yet:** CBM / MOQ from Workbench, and the pages above.
+- **Not done yet:** CBM / MOQ from Workbench.
 
 ### The SKU list and SKU status are Workbench's master products
 
@@ -571,23 +580,13 @@ Every SKU in SKU Master, active and inactive, with stock by warehouse
 (`src/lib/inventory-management/`). Built for reviewing TBD and Discontinued SKUs, which
 Demand Planning hides. Read-only, under the `demand-planning` read permission.
 
-- **Stock is read live** from Supabase `coverland_inventory_by_warehouse`, not from
-  `fc_stats`, so it matches ShipHero rather than the last Sync.
-- **Stock ShipHero stopped updating is kept and marked red**
-  (`src/lib/planning/warehouse-feed.ts`). The feed is rewritten daily and `created_at` is
-  the last write, but a product that drops out of ShipHero's daily list keeps its last
-  row. That is usually a product made inactive in ShipHero with the units still on the
-  shelf (`CA-NP-01-BK`: 196 at Fullerton, last written 2026-10-20, same in ShipHero a
-  month later), so the stock stays in the numbers here and on Demand Planning.
-  - **Do not filter these rows out.** They were dropped for one day (2026-11-23) as
-    "leftovers of removed products"; the planning team pointed out the stock was real.
-  - The row's `notUpdatedByShipHero` lists the warehouses and the last update day. The
-    page shows it as the `ShipHero` column, separate from `DP Status` (SKU Master's).
-  - **It is not ShipHero's per-warehouse active flag.** The feed has no such column, and a
-    product inactive at one warehouse stops updating at all of them. Showing the real
-    flag needs the feed to carry it. Nor can it tell inactive from deleted.
-- **Fixed merges are in the row's numbers** and listed as `mergedFrom`: the source SKU has
-  no row of its own.
+- **Stock is the last Demand Planning Sync's** (`fc_stats`; see "Stock is Workbench's"),
+  the same numbers as Demand Planning, with the Sync's time in the header. Until
+  2026-12-23 it read the ShipHero feed live and marked in red the stock ShipHero had
+  stopped updating (the `ShipHero` column). Workbench's stock has no such rows: a product
+  it has no master product for holds nothing, so that column and its filter are gone.
+- **Fixed merges are in the row's numbers.** The Sync stores a source SKU's stock under
+  its target, so the row no longer lists where it came from (`mergedFrom` is empty).
 - **The TN to TNS / BKGR to BKLG roll-up is not in the numbers.** The old SKU keeps its own
   row, so adding it would list the same units twice. `demandPlanningAddsFrom` says what
   Demand Planning adds, and only when both SKUs are Active, as there.

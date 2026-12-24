@@ -11,7 +11,8 @@ import {
 const CACHE_TTL_SECONDS = 120;
 
 /**
- * Business logic for the Coverland inventory feed: turns raw Controller
+ * Business logic for the Inventory page (stock as the last Demand Planning
+ * Sync wrote it): turns raw Controller
  * input into a fully-resolved query (defaults, clamping, sort-key
  * validation), then orchestrates the cache-aside read through
  * InventoryRepository.
@@ -43,14 +44,14 @@ export const InventoryService = {
 
   async getInventory(options: InventoryQueryOptions = {}): Promise<InventoryQueryResult> {
     const resolved = this.resolveQuery(options);
-    const cacheKey = `inventory:v3:${resolved.groupBy}:${resolved.page}:${resolved.limit}:${resolved.sortBy}:${resolved.sortOrder}:${resolved.search}:${resolved.warehouse}`;
+    const cacheKey = `inventory:v4:${resolved.groupBy}:${resolved.page}:${resolved.limit}:${resolved.sortBy}:${resolved.sortOrder}:${resolved.search}:${resolved.warehouse}`;
 
     if (!resolved.exportAll) {
       const cached = await CacheManager.get<InventoryQueryResult>(cacheKey);
       if (cached) return cached;
     }
 
-    const result = await InventoryRepository.queryCoverlandInventory(resolved);
+    const result = await InventoryRepository.queryStock(resolved);
 
     if (!resolved.exportAll) {
       await CacheManager.set(cacheKey, result, CACHE_TTL_SECONDS);
