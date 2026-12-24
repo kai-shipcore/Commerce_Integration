@@ -79,7 +79,7 @@ const registeredSkusMock = vi.fn();
 vi.mock("@/lib/workbench-products/service", () => ({
   WorkbenchProductService: { apply: applyWorkbenchProductsMock, registered: registeredSkusMock },
 }));
-const productsApplied = { status: "applied", products: 3, added: 0, statusChanged: 0, deactivated: 0 };
+const productsApplied = { status: "applied", products: 3, added: 0, statusChanged: 0, deactivated: 0, procurementChanged: 0 };
 vi.mock("@/lib/workbench-stock/service", () => ({
   WorkbenchStockService: { readForSync: readStockForSyncMock, readAsOf: readStockAsOfMock },
 }));
@@ -847,12 +847,12 @@ describe("DemandPlanningService.refreshStats", () => {
     repositoryMock.getCategoryChannelRatio.mockResolvedValue([]);
     repositoryMock.getSalesVelocity.mockResolvedValue([]);
     applyWorkbenchProductsMock
-      .mockResolvedValueOnce({ status: "applied", products: 3, added: 2, statusChanged: 4, deactivated: 130 })
-      .mockResolvedValueOnce({ status: "applied", products: 3, added: 0, statusChanged: 0, deactivated: 1 });
+      .mockResolvedValueOnce({ status: "applied", products: 3, added: 2, statusChanged: 4, deactivated: 130, procurementChanged: 80 })
+      .mockResolvedValueOnce({ status: "applied", products: 3, added: 0, statusChanged: 0, deactivated: 1, procurementChanged: 0 });
 
     const result = await DemandPlanningService.refreshStats({});
 
-    expect(result?.workbenchProducts).toEqual({ status: "applied", products: 3, added: 2, statusChanged: 4, deactivated: 131, notDeactivated: undefined });
+    expect(result?.workbenchProducts).toEqual({ status: "applied", products: 3, added: 2, statusChanged: 4, deactivated: 131, notDeactivated: undefined, procurementChanged: 80, procurementError: undefined });
     expect(applyWorkbenchProductsMock).toHaveBeenCalledTimes(2);
     expect(applyWorkbenchProductsMock.mock.invocationCallOrder[0])
       .toBeLessThan(repositoryMock.insertMissingStatsRows.mock.invocationCallOrder[0]);

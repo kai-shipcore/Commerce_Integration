@@ -5,6 +5,8 @@ const repositoryMock = {
   list: vi.fn(),
   findBySku: vi.fn(),
   applyStatuses: vi.fn(),
+  listProcurement: vi.fn(),
+  applyProcurement: vi.fn(),
   countActiveOthers: vi.fn(),
   deactivateOthers: vi.fn(),
 };
@@ -37,6 +39,8 @@ beforeEach(() => {
   workbenchConfigMock.mockReturnValue(config);
   insertMissingProductsMock.mockResolvedValue({ inserted: 0 });
   repositoryMock.applyStatuses.mockResolvedValue(0);
+  repositoryMock.listProcurement.mockResolvedValue([]);
+  repositoryMock.applyProcurement.mockResolvedValue(0);
   repositoryMock.countActiveOthers.mockResolvedValue({ others: 0, active: 100 });
   repositoryMock.deactivateOthers.mockResolvedValue(0);
 });
@@ -49,7 +53,7 @@ describe("WorkbenchProductService.apply", () => {
     repositoryMock.countActiveOthers.mockResolvedValue({ others: 3, active: 100 });
     repositoryMock.deactivateOthers.mockResolvedValue(3);
 
-    expect(await WorkbenchProductService.apply()).toEqual({ status: "applied", products: 2, added: 1, statusChanged: 4, deactivated: 3 });
+    expect(await WorkbenchProductService.apply()).toEqual({ status: "applied", products: 2, added: 1, statusChanged: 4, deactivated: 3, procurementChanged: 0 });
     expect(insertMissingProductsMock).toHaveBeenCalledWith(["A", "B"]);
     expect(repositoryMock.deactivateOthers).toHaveBeenCalledWith(["A", "B"]);
   });
@@ -78,6 +82,40 @@ describe("WorkbenchProductService.apply", () => {
   it("reports a failure and does not throw", async () => {
     repositoryMock.list.mockRejectedValue(new Error("relation does not exist"));
     expect(await WorkbenchProductService.apply()).toEqual({ status: "failed", error: "relation does not exist" });
+  });
+});
+
+// CBM, MOQ and order multiple are Workbench's (Taeho, 2026-12-24).
+describe("WorkbenchProductService.apply: CBM, MOQ and order multiple", () => {
+  const figures = [{ id: "id-A", sku: "A", cbmPerUnit: 0.048, moq: 5, orderMultiple: 5 }];
+
+  it("writes Workbench's figures and counts the SKUs changed", async () => {
+    repositoryMock.list.mockResolvedValue([product("A")]);
+    repositoryMock.listProcurement.mockResolvedValue(figures);
+    repositoryMock.applyProcurement.mockResolvedValue(80);
+
+    expect(await WorkbenchProductService.apply()).toMatchObject({ status: "applied", procurementChanged: 80 });
+    expect(repositoryMock.applyProcurement).toHaveBeenCalledWith(figures);
+  });
+
+  it("keeps the statuses applied when the figures cannot be read", async () => {
+    repositoryMock.list.mockResolvedValue([product("A")]);
+    repositoryMock.applyStatuses.mockResolvedValue(2);
+    repositoryMock.listProcurement.mockRejectedValue(new Error('relation "master_product_procurement_view" does not exist'));
+
+    expect(await WorkbenchProductService.apply()).toMatchObject({
+      status: "applied",
+      statusChanged: 2,
+      procurementChanged: 0,
+      procurementError: 'relation "master_product_procurement_view" does not exist',
+    });
+    expect(repositoryMock.applyProcurement).not.toHaveBeenCalled();
+  });
+
+  it("changes nothing without a lookup connection", async () => {
+    repositoryMock.listProcurement.mockResolvedValue(null);
+    expect(await WorkbenchProductService.applyProcurement()).toEqual({ procurementChanged: 0 });
+    expect(repositoryMock.applyProcurement).not.toHaveBeenCalled();
   });
 });
 

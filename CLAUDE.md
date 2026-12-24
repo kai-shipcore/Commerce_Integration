@@ -148,7 +148,29 @@ Where the two differ, Workbench's number is the one to trust.
   Sync Inventory, for names and categories. The OOS episodes stay on
   `vw_coverland_inventory_history`. The As of view reads Workbench's daily snapshots from
   2026-12-02 and that view before (see "The As-of date replays…").
-- **Not done yet:** CBM / MOQ from Workbench.
+- **CBM, MOQ and order multiple are Workbench's too**: see the next section.
+
+### CBM, MOQ and order multiple are Workbench's
+
+The Sync writes Workbench's CBM, MOQ and order multiple to `fc_products` (Taeho,
+2026-12-24; `WorkbenchProductService.applyProcurement`, inside `apply`).
+
+- **Read through the lookup DB**: `workbench_public.master_product_procurement_view`,
+  outer-joined to `master_product_view` by master product id. A product with no figures
+  has no row there.
+- **Written where a figure differs.** A figure Workbench has not entered (null) leaves
+  the one here. The job result counts the SKUs changed as
+  `workbenchProducts.procurementChanged`, shown in the Sync History detail pane.
+- **A changed CBM goes on to the SKU's container lines** (`fc_container_items.cbm_unit`),
+  as an edit on SKU Master does, completed containers included.
+- **Figures that cannot be read leave the SKUs as they are** and the statuses applied:
+  `procurementError` in the job result, never a failed Sync.
+- **Workbench's values were right where the two differed** (Taeho, 2026-12-24): 80 of
+  11,717 SKUs, 15 lines on open containers. Workbench's had been loaded from DP on
+  2026-12-21. The first Sync wrote Workbench's over them.
+- **A SKU with no Workbench master product keeps DP's figures.** All of those are
+  Inactive.
+- **Case qty and weight are still DP's.** Workbench has no case qty.
 
 ### The SKU list and SKU status are Workbench's master products
 

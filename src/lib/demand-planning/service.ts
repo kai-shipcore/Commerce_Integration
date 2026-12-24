@@ -1238,6 +1238,8 @@ export const DemandPlanningService = {
           statusChanged: workbenchProducts.statusChanged + again.statusChanged,
           deactivated: workbenchProducts.deactivated + again.deactivated,
           notDeactivated: again.notDeactivated ?? workbenchProducts.notDeactivated,
+          procurementChanged: workbenchProducts.procurementChanged + again.procurementChanged,
+          procurementError: again.procurementError ?? workbenchProducts.procurementError,
         };
       }
     }
