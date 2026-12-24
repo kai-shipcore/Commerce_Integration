@@ -14,8 +14,9 @@
  * | Active, Discontinued, TBD | Discontinued + Sellable   |
  * | Inactive                  | Discontinued + Blocked    |
  *
- * - **TBD and Discontinued are one status in Workbench.** Read back, a SKU
- *   marked TBD here keeps TBD; any other reads Discontinued.
+ * - **TBD is gone** (Taeho, 2026-12-24). Workbench never had it: it was
+ *   Discontinued there. A SKU still marked TBD here is written Discontinued
+ *   by the next Sync.
  * - **Only Discontinued + Blocked is Inactive.** A Blocked product that is
  *   still made or on hold stays Active here, with its production mark.
  * - Part / SWC / Original in `fc_products.sales_status` are classes, not
@@ -61,7 +62,7 @@ export function dpSalesStatusSql(production: string, sales: string, current: str
   return `(CASE
     WHEN ${production} = 'DISCONTINUED' AND ${sales} = 'BLOCKED' THEN ${current}
     WHEN ${production} = 'ON_HOLD' THEN 'Hold'
-    WHEN ${production} = 'DISCONTINUED' THEN CASE WHEN ${current} = 'TBD' THEN 'TBD' ELSE 'Discontinued' END
+    WHEN ${production} = 'DISCONTINUED' THEN 'Discontinued'
     WHEN ${current} IN (${marks}) THEN NULL
     ELSE ${current}
   END)`;

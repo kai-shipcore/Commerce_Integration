@@ -32,6 +32,7 @@ import {
 } from "@/lib/planning/floor-mat-sets";
 import { invalidatePlanningDashboardCache } from "@/lib/planning/dashboard-cache";
 import { logAudit } from "@/lib/audit";
+import { isInProductionLabel, parseSalesStatusLabel } from "@/lib/planning/sku-status-terms";
 import { auth } from "@/lib/auth";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import { WorkbenchProductService } from "@/lib/workbench-products/service";
@@ -432,19 +433,24 @@ export const SkuMasterService = {
       const cbmPerUnit = Number.isFinite(parsedCbm) && parsedCbm > 0 ? parsedCbm : undefined;
       const moq = Number.isInteger(parsedMoq) && parsedMoq >= 1 ? parsedMoq : undefined;
       const orderMultiple = Number.isInteger(parsedOrderMultiple) && parsedOrderMultiple >= 1 ? parsedOrderMultiple : undefined;
+      // Sellable / Blocked, or the old active / inactive.
       const rawStatus = String(row?.status ?? "").trim();
-      const normalizedStatus = rawStatus.toLowerCase();
-      const status = normalizedStatus === "active" || normalizedStatus === "inactive" ? normalizedStatus : undefined;
-      const rawSalesStatus = String(row?.salesStatus ?? "").trim();
-      const salesStatus: OverrideSalesStatus | undefined = parseOverrideSalesStatus(rawSalesStatus);
+      const status = parseSalesStatusLabel(rawStatus);
+      // The Production Status: On Hold / Discontinued set the mark, In
+      // Production (sent as null too) clears it, a blank cell leaves it.
+      const clearsSalesStatus = row?.salesStatus === null || isInProductionLabel(row?.salesStatus);
+      const rawSalesStatus = clearsSalesStatus ? "" : String(row?.salesStatus ?? "").trim();
+      const salesStatus: OverrideSalesStatus | null | undefined = clearsSalesStatus
+        ? null
+        : parseOverrideSalesStatus(rawSalesStatus);
       const rawFloorMatType = String(row?.floorMatType ?? "").trim();
       const floorMatType: FloorMatType | undefined = parseFloorMatType(rawFloorMatType);
 
       if (rawStatus && !status) {
-        throw new ValidationError(`Invalid Status for ${masterSku || "SKU row"}: ${rawStatus}`);
+        throw new ValidationError(`Invalid Sales Status for ${masterSku || "SKU row"}: ${rawStatus} (use Sellable or Blocked)`);
       }
       if (rawSalesStatus && !salesStatus) {
-        throw new ValidationError(`Invalid Sales Status for ${masterSku || "SKU row"}: ${rawSalesStatus}`);
+        throw new ValidationError(`Invalid Production Status for ${masterSku || "SKU row"}: ${rawSalesStatus} (use In Production, On Hold or Discontinued)`);
       }
       if (rawFloorMatType && !floorMatType) {
         throw new ValidationError(`Invalid Floor Mat Type for ${masterSku || "SKU row"}: ${rawFloorMatType}`);
@@ -463,7 +469,7 @@ export const SkuMasterService = {
 
       if (
         !masterSku ||
-        (cbmPerUnit == null && moq == null && orderMultiple == null && status == null && salesStatus == null && floorMatType == null && fixedSize == null && originalOrCustom == null && !hasSetFields)
+        (cbmPerUnit == null && moq == null && orderMultiple == null && status == null && salesStatus === undefined && floorMatType == null && fixedSize == null && originalOrCustom == null && !hasSetFields)
       ) {
         continue;
       }
@@ -555,7 +561,10 @@ export const SkuMasterService = {
         moq: existing ? row.moq ?? existing.moq : row.moq ?? defaults.moq,
         orderMultiple: existing ? row.orderMultiple ?? existing.orderMultiple : row.orderMultiple ?? defaults.moq,
         status: existing ? row.status ?? existing.status : row.status ?? "active",
-        salesStatus: existing ? row.salesStatus ?? existing.salesStatus : row.salesStatus ?? null,
+        // undefined is a blank cell (left as it is); null is In Production.
+        salesStatus: existing
+          ? row.salesStatus === undefined ? existing.salesStatus : row.salesStatus
+          : row.salesStatus ?? null,
         floorMatType: existing ? row.floorMatType ?? existing.floorMatType : row.floorMatType ?? null,
         fixedSize: existing ? row.fixedSize ?? existing.fixedSize : row.fixedSize ?? false,
         // A new SKU has no order data yet, so it reads Original unless the file says Custom.
@@ -605,7 +614,7 @@ export const SkuMasterService = {
     const floorMatSets: FloorMatSetWrite[] = [...setsBySku.entries()]
       .filter(([, set]) => set.changed)
       .map(([masterSku, set]) => ({ masterSku, set: set.next }));
-    const statusRows = rows.filter((row) => row.status != null || row.salesStatus != null);
+    const statusRows = rows.filter((row) => row.status != null || row.salesStatus !== undefined);
     const session = floorMatSets.length > 0 || statusRows.length > 0 ? await auth() : null;
     const actor = session?.user?.name ?? session?.user?.email ?? session?.user?.id ?? null;
 
@@ -617,7 +626,7 @@ export const SkuMasterService = {
       for (const row of statusRows) {
         await this.sendStatusToWorkbench(
           row.masterSku,
-          { status: row.status ?? null, salesStatus: row.salesStatus ?? null, salesStatusSpecified: row.salesStatus != null },
+          { status: row.status ?? null, salesStatus: row.salesStatus ?? null, salesStatusSpecified: row.salesStatus !== undefined },
           existing.get(row.masterSku),
           actor,
         );

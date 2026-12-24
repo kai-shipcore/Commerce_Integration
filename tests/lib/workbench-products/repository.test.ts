@@ -55,7 +55,10 @@ describe("WorkbenchProductRepository writes", () => {
     const [sql, params] = primaryQueryMock.mock.calls[0];
     expect(sql).toContain("UPDATE shipcore.fc_products p");
     expect(sql).toContain("WHEN v.production = 'DISCONTINUED' AND v.sales = 'BLOCKED' THEN 'inactive' ELSE 'active'");
-    expect(sql).toContain("WHEN p.sales_status = 'TBD' THEN 'TBD' ELSE 'Discontinued'");
+    expect(sql).toContain("WHEN v.production = 'DISCONTINUED' THEN 'Discontinued'");
+    // TBD went on 2026-12-24: it is still a mark to clear, and is never written.
+    expect(sql).toContain("WHEN p.sales_status IN ('Hold', 'Discontinued', 'TBD') THEN NULL");
+    expect(sql).not.toContain("THEN 'TBD'");
     expect(sql).toContain("p.sales_status IS DISTINCT FROM");
     expect(params).toEqual([["CC-A", "CC-B"], ["ON_HOLD", "DISCONTINUED"], ["SELLABLE", "BLOCKED"]]);
   });

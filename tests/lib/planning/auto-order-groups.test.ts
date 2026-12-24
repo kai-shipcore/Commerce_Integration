@@ -32,8 +32,8 @@ describe("isAutoOrderSalesStatus", () => {
     expect(isAutoOrderSalesStatus({ sales_status: "Original", floor_mat_type: null })).toBe(true);
   });
 
-  it("leaves Part, SWC, Hold, Discontinued and TBD for manual entry", () => {
-    for (const status of ["Part", "SWC", "Hold", "Discontinued", "TBD"] as const) {
+  it("leaves Part, SWC, Hold and Discontinued for manual entry", () => {
+    for (const status of ["Part", "SWC", "Hold", "Discontinued"] as const) {
       expect(isAutoOrderSalesStatus({ sales_status: status }), status).toBe(false);
     }
   });

@@ -546,10 +546,10 @@ describe("normalizeDashboardFilters — reading what the single-choice selects s
 
   it("prefers the new key when a blob carries both", () => {
     const filters = normalizeDashboardFilters({
-      salesStatusFilter: ["Hold", "TBD"],
+      salesStatusFilter: ["Hold", "Discontinued"],
       productFilter: "orig",
     });
-    expect(filters.salesStatusFilter).toEqual(["Hold", "TBD"]);
+    expect(filters.salesStatusFilter).toEqual(["Hold", "Discontinued"]);
   });
 });
 
@@ -592,7 +592,7 @@ describe("matchesUrgencySelection — Replacing Soon", () => {
 
 describe("matchesSalesStatusSelection", () => {
   it("lets everything through when nothing is ticked", () => {
-    for (const status of ["Original", "Custom", "Part", "SWC", "Hold", "Discontinued", "TBD"] as const) {
+    for (const status of ["Original", "Custom", "Part", "SWC", "Hold", "Discontinued"] as const) {
       expect(matchesSalesStatusSelection(row({ sales_status: status }), [])).toBe(true);
     }
   });
@@ -607,8 +607,8 @@ describe("matchesSalesStatusSelection", () => {
     expect(matchesSalesStatusSelection(row({ sales_status: "Discontinued" }), [...picked])).toBe(false);
   });
 
-  it("can pick the four statuses the old select had no option for", () => {
-    for (const status of ["SWC", "Hold", "Discontinued", "TBD"] as const) {
+  it("can pick the statuses the old select had no option for", () => {
+    for (const status of ["SWC", "Hold", "Discontinued"] as const) {
       expect(matchesSalesStatusSelection(row({ sales_status: status }), [status])).toBe(true);
       expect(matchesSalesStatusSelection(row({ sales_status: "Original" }), [status])).toBe(false);
     }

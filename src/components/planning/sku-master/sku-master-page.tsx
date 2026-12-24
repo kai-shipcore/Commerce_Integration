@@ -25,6 +25,7 @@ import {
   type OverrideSalesStatus,
 } from "@/lib/planning/floor-mat-sets";
 import { parseSalesTypeCell } from "@/lib/planning/master-sku";
+import { isInProductionLabel, lifecycleMarkLabel, parseSalesStatusLabel, productionStatusLabel, salesStatusLabel } from "@/lib/planning/sku-status-terms";
 import {
   Dialog,
   DialogContent,
@@ -57,6 +58,11 @@ type SkuMasterRow = {
   floorMatSet: FloorMatSet | null;
 };
 
+// The screen shows Workbench's two statuses (`sku-status-terms.ts`): Sales
+// Status is Sellable / Blocked, stored as active / inactive, and Production
+// Status is In Production / On Hold / Discontinued, stored as the lifecycle
+// mark in salesStatus (null / Hold / Discontinued). A Blocked SKU is always
+// Discontinued.
 type SkuStatus = "active" | "inactive";
 // Sales Status is a lifecycle override only — Original/Custom are derived
 // from actual order data (is_custom flag), never manually assignable, so they live in a separate
@@ -133,7 +139,8 @@ type ExcelSkuImportRow = FloorMatSetImportFields & {
   moq?: number;
   orderMultiple?: number;
   status?: SkuStatus;
-  salesStatus?: OverrideSalesStatus;
+  /** Null is In Production: the mark is cleared. A blank cell leaves it. */
+  salesStatus?: OverrideSalesStatus | null;
   floorMatType?: FloorMatType;
   /** O ticks Fixed Size, X unticks it; a blank cell leaves it. */
   fixedSize?: boolean;
@@ -142,21 +149,21 @@ type ExcelSkuImportRow = FloorMatSetImportFields & {
 };
 
 const SKU_IMPORT_TEMPLATE_HEADERS = [
-  "Master SKU", "CBM", "MOQ", "Order Multiple", "Status", "Sales Status", "Original/Custom", "Floor Mat Type", "Fixed Size",
+  "Master SKU", "CBM", "MOQ", "Order Multiple", "Sales Status", "Production Status", "Original/Custom", "Floor Mat Type", "Fixed Size",
   "1st Row SKU", "2nd Row SKU", "3rd Row SKU", "1~2 Pre-Order", "3 Pre-Order", "Old Set SKU",
 ] as const;
 // The Floor Mat columns, tinted in the template preview.
 const SKU_IMPORT_FLOOR_MAT_COLUMN_START = SKU_IMPORT_TEMPLATE_HEADERS.indexOf("Floor Mat Type");
 
 const SKU_IMPORT_TEMPLATE_ROWS: ReadonlyArray<ReadonlyArray<string | number>> = [
-  ["CC-EXAMPLE-001", 0.012345, 12, 6, "active", "Discontinued", "Original", "", "O", "", "", "", "", "", ""],
-  ["CC-EXAMPLE-002", 0.023456, 10, 5, "inactive", "Hold", "Custom", "", "", "", "", "", "", "", ""],
+  ["CC-EXAMPLE-001", 0.012345, 12, 6, "Sellable", "On Hold", "Original", "", "O", "", "", "", "", "", ""],
+  ["CC-EXAMPLE-002", 0.023456, 10, 5, "Blocked", "Discontinued", "Custom", "", "", "", "", "", "", "", ""],
   [
-    "CA-FM-80-EXAMPLE", 0.0957, 5, 5, "active", "", "", "1+2 Set", "",
+    "CA-FM-80-EXAMPLE", 0.0957, 5, 5, "Sellable", "In Production", "", "1+2 Set", "",
     "CA-FM-TX-80-S1-EXAMPLE", "CA-FM-TX-80-S2-EXAMPLE",
     "CA-FM-TX-80-S3-EXAMPLE-A|CA-FM-TX-80-S3-EXAMPLE-B", "Yes", "Yes|No", "CA-FM-80-EXAMPLE-C",
   ],
-  ["CA-FM-TX-80-S3-EXAMPLE-A", "", "", "", "", "Hold", "", "3rd Row", "", "", "", "", "", "Yes", ""],
+  ["CA-FM-TX-80-S3-EXAMPLE-A", "", "", "", "", "On Hold", "", "3rd Row", "", "", "", "", "", "Yes", ""],
 ];
 
 type ImportPreviewValue = {
@@ -219,9 +226,9 @@ function parseFixedSizeCell(value: string): boolean | undefined | null {
   return null;
 }
 
+/** Sellable / Blocked, or the active / inactive of files made before 2026-12-24. */
 function parseStatusCell(value: unknown): SkuStatus | undefined {
-  const normalized = String(value ?? "").trim().toLowerCase();
-  return normalized === "active" || normalized === "inactive" ? normalized : undefined;
+  return parseSalesStatusLabel(value);
 }
 
 // Floor mat set columns. Header text is normalized to lowercase a-z0-9 first, so
@@ -330,7 +337,11 @@ function extractExcelSkuRows(workbook: XLSX.WorkBook): ExcelSkuImportRow[] {
       const statusIndex = normalizedHeaders.findIndex(
         (header) => header === "status" || header === "productstatus"
       );
+      // "Sales Status" is Sellable / Blocked now. In a file made before
+      // 2026-12-24 that header held the lifecycle mark (Hold / Discontinued),
+      // so a cell under it is read by what it says.
       const salesStatusIndex = normalizedHeaders.findIndex((header) => header === "salesstatus");
+      const productionStatusIndex = normalizedHeaders.findIndex((header) => header === "productionstatus");
       const floorMatTypeIndex = normalizedHeaders.findIndex((header) => header === "floormattype");
       const fixedSizeIndex = normalizedHeaders.findIndex((header) => header === "fixedsize");
       // "Original/Custom" in the template, original_or_custom in this page's CSV export.
@@ -352,7 +363,7 @@ function extractExcelSkuRows(workbook: XLSX.WorkBook): ExcelSkuImportRow[] {
       };
       const hasFloorMatColumns = Object.values(floorMatIndex).some((index) => index >= 0);
 
-      if (cbmIndex < 0 && moqIndex < 0 && orderMultipleIndex < 0 && statusIndex < 0 && salesStatusIndex < 0 && floorMatTypeIndex < 0 && fixedSizeIndex < 0 && originalOrCustomIndex < 0 && legacyTypeIndex < 0 && !hasFloorMatColumns) continue;
+      if (cbmIndex < 0 && moqIndex < 0 && orderMultipleIndex < 0 && statusIndex < 0 && salesStatusIndex < 0 && productionStatusIndex < 0 && floorMatTypeIndex < 0 && fixedSizeIndex < 0 && originalOrCustomIndex < 0 && legacyTypeIndex < 0 && !hasFloorMatColumns) continue;
 
       for (let dataRowIndex = rowIndex + 1; dataRowIndex < matrix.length; dataRowIndex += 1) {
         const dataRow = matrix[dataRowIndex];
@@ -365,20 +376,27 @@ function extractExcelSkuRows(workbook: XLSX.WorkBook): ExcelSkuImportRow[] {
         const orderMultiple = parsedOrderMultiple != null && Number.isInteger(parsedOrderMultiple) && parsedOrderMultiple >= 1
           ? parsedOrderMultiple
           : undefined;
-        const status = statusIndex >= 0 ? parseStatusCell(dataRow[statusIndex]) : undefined;
-        const explicitSalesStatus = salesStatusIndex >= 0 ? dataRow[salesStatusIndex] : undefined;
+        const salesStatusCell = salesStatusIndex >= 0 ? String(dataRow[salesStatusIndex] ?? "").trim() : "";
+        const salesStatusCellIsSellable = parseStatusCell(salesStatusCell) !== undefined;
+        const rawStatus = (statusIndex >= 0 ? String(dataRow[statusIndex] ?? "").trim() : "")
+          || (salesStatusCellIsSellable ? salesStatusCell : "");
+        const status = parseStatusCell(rawStatus);
+        const explicitSalesStatus = productionStatusIndex >= 0 && String(dataRow[productionStatusIndex] ?? "").trim() !== ""
+          ? dataRow[productionStatusIndex]
+          : salesStatusCellIsSellable ? undefined : salesStatusCell;
         const explicitFloorMatType = floorMatTypeIndex >= 0 ? dataRow[floorMatTypeIndex] : undefined;
         const legacyType = legacyTypeIndex >= 0 ? dataRow[legacyTypeIndex] : undefined;
         const rawSalesStatus = String(explicitSalesStatus ?? "").trim();
         const rawFloorMatType = String(explicitFloorMatType ?? "").trim();
         const rawLegacyType = String(legacyType ?? "").trim();
-        const salesStatus = rawSalesStatus
-          ? parseOverrideSalesStatus(rawSalesStatus)
-          : parseOverrideSalesStatus(rawLegacyType);
+        const salesStatus: OverrideSalesStatus | null | undefined = isInProductionLabel(rawSalesStatus)
+          ? null
+          : rawSalesStatus
+            ? parseOverrideSalesStatus(rawSalesStatus)
+            : parseOverrideSalesStatus(rawLegacyType);
         const floorMatType = rawFloorMatType
           ? parseFloorMatType(rawFloorMatType)
           : parseFloorMatType(rawLegacyType);
-        const rawStatus = statusIndex >= 0 ? String(dataRow[statusIndex] ?? "").trim() : "";
         const rawFixedSize = fixedSizeIndex >= 0 ? String(dataRow[fixedSizeIndex] ?? "").trim() : "";
         const fixedSize = parseFixedSizeCell(rawFixedSize);
         if (fixedSize === null) {
@@ -392,10 +410,10 @@ function extractExcelSkuRows(workbook: XLSX.WorkBook): ExcelSkuImportRow[] {
         const originalOrCustom = parsedOriginalOrCustom ?? undefined;
 
         if (rawStatus && !status) {
-          throw new Error(`Invalid Status for ${masterSku || `row ${dataRowIndex + 1}`}: ${rawStatus}`);
+          throw new Error(`Invalid Sales Status for ${masterSku || `row ${dataRowIndex + 1}`}: ${rawStatus} (use Sellable or Blocked)`);
         }
-        if (rawSalesStatus && !salesStatus) {
-          throw new Error(`Invalid Sales Status for ${masterSku || `row ${dataRowIndex + 1}`}: ${rawSalesStatus}`);
+        if (rawSalesStatus && salesStatus === undefined) {
+          throw new Error(`Invalid Production Status for ${masterSku || `row ${dataRowIndex + 1}`}: ${rawSalesStatus} (use In Production, On Hold or Discontinued)`);
         }
         if (rawFloorMatType && !floorMatType) {
           throw new Error(`Invalid Floor Mat Type for ${masterSku || `row ${dataRowIndex + 1}`}: ${rawFloorMatType}`);
@@ -417,7 +435,7 @@ function extractExcelSkuRows(workbook: XLSX.WorkBook): ExcelSkuImportRow[] {
             })
           : {};
         if (
-          cbmPerUnit == null && moq == null && orderMultiple == null && status == null && salesStatus == null && floorMatType == null && fixedSize === undefined && originalOrCustom === undefined &&
+          cbmPerUnit == null && moq == null && orderMultiple == null && status == null && salesStatus === undefined && floorMatType == null && fixedSize === undefined && originalOrCustom === undefined &&
           Object.keys(floorMatFields).length === 0
         ) continue;
 
@@ -798,8 +816,8 @@ export function SkuMasterPage() {
         "product_name",
         "category",
         "category_code",
-        "status",
         "sales_status",
+        "production_status",
         "original_or_custom",
         "floor_mat_type",
         "fixed_size",
@@ -825,8 +843,8 @@ export function SkuMasterPage() {
             sku.productName,
             sku.category,
             sku.categoryCode,
-            sku.status,
-            sku.salesStatus ?? "",
+            salesStatusLabel(sku.status),
+            productionStatusLabel(sku.status, sku.salesStatus),
             sku.originalOrCustom,
             sku.floorMatType ?? "",
             sku.fixedSize ? "O" : "",
@@ -961,9 +979,9 @@ export function SkuMasterPage() {
             }}
             className="form-input h-9 w-32 bg-white text-xs"
           >
-            <option value="active">{pick("활성", "Active")}</option>
-            <option value="inactive">{pick("비활성", "Inactive")}</option>
-            <option value="all">{pick("전체 상태", "All Status")}</option>
+            <option value="active">Sellable</option>
+            <option value="inactive">Blocked</option>
+            <option value="all">{pick("Sales Status: 전체", "All Sales Statuses")}</option>
           </select>
           <select
             value={typeFilter}
@@ -973,11 +991,10 @@ export function SkuMasterPage() {
             }}
             className="form-input h-9 w-36 bg-white text-xs"
           >
-            <option value="all">{pick("전체 판매 상태", "All Sales Statuses")}</option>
+            <option value="all">{pick("Production Status: 전체", "All Production Statuses")}</option>
             <option value="In Production">In Production</option>
-            <option value="Hold">Hold</option>
+            <option value="Hold">On Hold</option>
             <option value="Discontinued">Discontinued</option>
-            <option value="TBD">TBD</option>
           </select>
           <select
             value={floorMatTypeFilter}
@@ -1077,7 +1094,7 @@ export function SkuMasterPage() {
             <li>{pick("기존 SKU의 제품 정보를 최신 데이터로 갱신합니다.", "Updates existing SKU product information with the latest data.")}</li>
             <li className="font-medium text-amber-800">{pick("동기화된 기존 SKU는 Active 상태로 변경됩니다.", "Existing SKUs included in the sync will be changed to Active.")}</li>
             <li>{pick("실제 재고 수량은 변경하지 않습니다.", "Actual inventory quantities will not be changed.")}</li>
-            <li>{pick("수동으로 설정한 Sales Status, Floor Mat Type 및 세트 연결 정보는 유지됩니다.", "Manually configured Sales Status, Floor Mat Type, and set links will be preserved.")}</li>
+            <li>{pick("수동으로 설정한 Production Status, Floor Mat Type 및 세트 연결 정보는 유지됩니다.", "Manually configured Production Status, Floor Mat Type, and set links will be preserved.")}</li>
           </ul>
           <p className="text-sm font-medium text-[#1a1917]">
             {pick("계속 진행하시겠습니까?", "Would you like to continue?")}
@@ -1115,8 +1132,8 @@ export function SkuMasterPage() {
                 <DialogTitle>{pick("SKU Master 엑셀 가져오기", "SKU Master Excel Import")}</DialogTitle>
                 <DialogDescription>
                   {pick(
-                    "일반 SKU 기준값과 판매 상태, Original/Custom, Floor Mat 유형·세트 연결 정보를 같은 템플릿에서 가져올 수 있습니다. 아래 형식과 예시를 확인해 주세요.",
-                    "Import regular SKU reference values, Sales Status, Original/Custom, Floor Mat Type, and set links from the same template. Review the format and examples below."
+                    "일반 SKU 기준값과 Sales Status, Production Status, Original/Custom, Floor Mat 유형·세트 연결 정보를 같은 템플릿에서 가져올 수 있습니다. 아래 형식과 예시를 확인해 주세요.",
+                    "Import regular SKU reference values, Sales Status, Production Status, Original/Custom, Floor Mat Type, and set links from the same template. Review the format and examples below."
                   )}
                 </DialogDescription>
               </div>
@@ -1178,7 +1195,7 @@ export function SkuMasterPage() {
                 <li>{pick("지원 파일: .xlsx, .xls 또는 .csv", "Supported files: .xlsx, .xls, or .csv")}</li>
                 <li>{pick("Master SKU는 필수이며, 나머지는 입력된 컬럼만 업데이트됩니다.", "Master SKU is required; only populated value columns are updated.")}</li>
                 <li>{pick("CBM은 0보다 큰 숫자, MOQ와 주문 배수는 1 이상의 정수로 입력해 주세요.", "CBM must be greater than zero; MOQ and Order Multiple must be integers of at least 1.")}</li>
-                <li>{pick("Status는 active 또는 inactive를 사용합니다. Sales Status는 Hold, Discontinued, TBD를 입력합니다.", "Status accepts active or inactive. Sales Status accepts Hold, Discontinued, or TBD.")}</li>
+                <li>{pick("Sales Status는 Sellable 또는 Blocked, Production Status는 In Production, On Hold, Discontinued를 입력합니다 (Workbench와 같은 용어). 상태를 바꾸면 Workbench에도 기록됩니다.", "Sales Status accepts Sellable or Blocked. Production Status accepts In Production, On Hold or Discontinued, the same words as Workbench. A changed status is written to Workbench too.")}</li>
                 <li>{pick(
                   "Original/Custom은 Original 또는 Custom을 입력합니다. Part는 SKU 코드(PART 포함)로 자동 인식되므로 여기서 지정하거나 해제할 수 없습니다.",
                   "Original/Custom accepts Original or Custom. Part is read from the SKU code (a SKU with PART in it), so it cannot be set or removed here."
@@ -1295,8 +1312,8 @@ export function SkuMasterPage() {
                       <th className="px-4 py-3 font-semibold">CBM</th>
                       <th className="px-4 py-3 font-semibold">MOQ</th>
                       <th className="px-4 py-3 font-semibold">Order Multiple</th>
-                      <th className="px-4 py-3 font-semibold">Status</th>
                       <th className="px-4 py-3 font-semibold">Sales Status</th>
+                      <th className="px-4 py-3 font-semibold">Production Status</th>
                       <th className="px-4 py-3 font-semibold">Original/Custom</th>
                       <th className="px-4 py-3 font-semibold">Floor Mat Type</th>
                       <th className="px-4 py-3 font-semibold">Fixed Size</th>
@@ -1339,13 +1356,13 @@ export function SkuMasterPage() {
                           changed={row.changedFields.includes("orderMultiple")}
                         />
                         <ImportValueChange
-                          current={row.current?.status ?? null}
-                          next={row.next.status}
+                          current={row.current ? salesStatusLabel(row.current.status) : null}
+                          next={salesStatusLabel(row.next.status)}
                           changed={row.changedFields.includes("status")}
                         />
                         <ImportValueChange
-                          current={row.current?.salesStatus ?? null}
-                          next={row.next.salesStatus}
+                          current={row.current ? lifecycleMarkLabel(row.current.salesStatus) : null}
+                          next={lifecycleMarkLabel(row.next.salesStatus)}
                           changed={row.changedFields.includes("salesStatus")}
                         />
                         <ImportValueChange
@@ -1502,11 +1519,11 @@ export function SkuMasterPage() {
       </div>
 
       <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto bg-white">
-        <div className="grid w-full grid-cols-[minmax(0,.9fr)_minmax(0,1.8fr)_minmax(0,.75fr)_minmax(0,.9fr)_minmax(0,.9fr)_minmax(0,1fr)_minmax(0,.8fr)_minmax(0,1fr)_minmax(0,.6fr)_minmax(0,.7fr)_minmax(0,.6fr)_minmax(0,1.1fr)] border-b border-[#e2dfd8] bg-white text-[11px] font-semibold uppercase tracking-[0.04em] text-muted-foreground [&>*]:min-w-0 [&>*]:truncate">
+        <div className="grid w-full grid-cols-[minmax(0,.9fr)_minmax(0,1.6fr)_minmax(0,.95fr)_minmax(0,1.15fr)_minmax(0,.85fr)_minmax(0,1fr)_minmax(0,.8fr)_minmax(0,1fr)_minmax(0,.6fr)_minmax(0,.7fr)_minmax(0,.6fr)_minmax(0,1.1fr)] border-b border-[#e2dfd8] bg-white text-[11px] font-semibold uppercase tracking-[0.04em] text-muted-foreground [&>*]:min-w-0 [&>*]:truncate">
           <div className="px-4 py-3">{pick("제품", "Product")}</div>
           <div className="px-4 py-3">{pick("마스터 SKU", "Master SKU")}</div>
-          <div className="px-4 py-3">{pick("상태", "Status")}</div>
-          <div className="px-4 py-3">{pick("판매 상태", "Sales Status")}</div>
+          <div className="px-4 py-3">Sales Status</div>
+          <div className="px-4 py-3">Production Status</div>
           <div className="px-4 py-3">Floor Mat Type</div>
           <div className="px-4 py-3">{pick("오리지널/커스텀", "Original/Custom")}</div>
           <div
@@ -1531,7 +1548,7 @@ export function SkuMasterPage() {
             onClick={() => {
               if (canEditSkuMaster) startEditing(sku);
             }}
-            className={`grid w-full grid-cols-[minmax(0,.9fr)_minmax(0,1.8fr)_minmax(0,.75fr)_minmax(0,.9fr)_minmax(0,.9fr)_minmax(0,1fr)_minmax(0,.8fr)_minmax(0,1fr)_minmax(0,.6fr)_minmax(0,.7fr)_minmax(0,.6fr)_minmax(0,1.1fr)] items-center text-sm transition-colors [&>*]:min-w-0 ${editingSku === sku.masterSku ? "bg-[#f3f7ff] ring-1 ring-inset ring-[#1a5cdb]/25" : canEditSkuMaster ? "cursor-pointer hover:bg-[#faf8f2]" : ""}`}
+            className={`grid w-full grid-cols-[minmax(0,.9fr)_minmax(0,1.6fr)_minmax(0,.95fr)_minmax(0,1.15fr)_minmax(0,.85fr)_minmax(0,1fr)_minmax(0,.8fr)_minmax(0,1fr)_minmax(0,.6fr)_minmax(0,.7fr)_minmax(0,.6fr)_minmax(0,1.1fr)] items-center text-sm transition-colors [&>*]:min-w-0 ${editingSku === sku.masterSku ? "bg-[#f3f7ff] ring-1 ring-inset ring-[#1a5cdb]/25" : canEditSkuMaster ? "cursor-pointer hover:bg-[#faf8f2]" : ""}`}
           >
             <div className="px-4 py-3">
               <ProductBadge product={sku.productKey} />
@@ -1545,6 +1562,7 @@ export function SkuMasterPage() {
             <EditableSalesStatus
               active={editingSku === sku.masterSku}
               value={sku.salesStatus}
+              blocked={sku.status === "inactive"}
               onChange={(value) => updateRow(sku.masterSku, { salesStatus: value })}
             />
             <EditableFloorMatType
@@ -1706,7 +1724,7 @@ function StatusBadge({ status }: { status: SkuStatus }) {
           : "bg-[#eee9df] text-[#7a7061] dark:bg-stone-900/70 dark:text-stone-300")
       }
     >
-      {active ? pick("활성", "Active") : pick("비활성", "Inactive")}
+      {salesStatusLabel(status)}
     </span>
   );
 }
@@ -1729,8 +1747,8 @@ function EditableStatus({
           onChange={(event) => onChange(event.target.value as SkuStatus)}
           className="h-8 rounded-md border border-[#cccac4] bg-white px-2 text-xs outline-none focus:border-[#1a5cdb]"
         >
-          <option value="active">{pick("활성", "Active")}</option>
-          <option value="inactive">{pick("비활성", "Inactive")}</option>
+          <option value="active">Sellable</option>
+          <option value="inactive">Blocked</option>
         </select>
       </div>
     );
@@ -1760,17 +1778,32 @@ function EditableFixedSize({ active, value, onChange }: { active: boolean; value
   return <div className="px-4 py-3 text-center font-semibold">{value ? "O" : ""}</div>;
 }
 
-const SALES_STATUS_OPTIONS: OverrideSalesStatus[] = ["Hold", "Discontinued", "TBD"];
+const SALES_STATUS_OPTIONS: OverrideSalesStatus[] = ["Hold", "Discontinued"];
 
+/** The Production Status cell. A Blocked SKU is Discontinued, whatever mark it keeps. */
 function EditableSalesStatus({
   active,
   value,
+  blocked,
   onChange,
 }: {
   active: boolean;
   value: OverrideSalesStatus | null;
+  blocked: boolean;
   onChange: (value: OverrideSalesStatus | null) => void;
 }) {
+  if (blocked) {
+    return (
+      <div className="px-4 py-3">
+        <span
+          title="Blocked is always Discontinued"
+          className="inline-flex items-center whitespace-nowrap rounded bg-red-100 px-2 py-0.5 text-xs font-medium text-red-600"
+        >
+          Discontinued
+        </span>
+      </div>
+    );
+  }
   if (active) {
     return (
       <div className="px-4 py-3">
@@ -1781,7 +1814,7 @@ function EditableSalesStatus({
         >
           <option value="">In Production</option>
           {SALES_STATUS_OPTIONS.map((s) => (
-            <option key={s} value={s}>{s}</option>
+            <option key={s} value={s}>{lifecycleMarkLabel(s)}</option>
           ))}
         </select>
       </div>
@@ -1791,14 +1824,13 @@ function EditableSalesStatus({
   const badge: Record<OverrideSalesStatus, string> = {
     Hold:         "bg-amber-100 text-amber-700",
     Discontinued: "bg-red-100 text-red-600",
-    TBD:          "bg-slate-100 text-slate-500",
   };
 
   return (
     <div className="px-4 py-3">
       {value ? (
         <span className={`inline-flex items-center whitespace-nowrap rounded px-2 py-0.5 text-xs font-medium ${badge[value]}`}>
-          {value}
+          {lifecycleMarkLabel(value)}
         </span>
       ) : (
         <span className="inline-flex items-center whitespace-nowrap rounded bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-700">

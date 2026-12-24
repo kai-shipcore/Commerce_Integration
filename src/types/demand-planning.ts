@@ -67,7 +67,7 @@ export interface DemandRow {
   tone: string;
   back: number;
   sales_status:
-    | "Original" | "Custom" | "Hold" | "Part" | "Discontinued" | "TBD" | "SWC";
+    | "Original" | "Custom" | "Hold" | "Part" | "Discontinued" | "SWC";
   /** Independent Floor Mat product role set on SKU Master. */
   floor_mat_type?: "1+2 Set" | "1+2+3 Set" | "1st Row" | "2nd Row" | "3rd Row" | null;
   category_code?: "SC" | "CC" | "FM" | "AC" | "SWC";

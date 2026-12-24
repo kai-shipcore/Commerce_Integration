@@ -735,7 +735,8 @@ export const DemandPlanningService = {
         order_multiple: (r.order_multiple as number) ?? (r.moq as number) ?? 1,
         seat, no, color, tone,
         back,
-        sales_status: (r.sales_status as DemandRow["sales_status"]),
+        // TBD went on 2026-12-24: Workbench has no such status, it is Discontinued.
+        sales_status: (r.sales_status === "TBD" ? "Discontinued" : r.sales_status) as DemandRow["sales_status"],
         floor_mat_type: (r.floor_mat_type as DemandRow["floor_mat_type"]) ?? null,
         category_code: categoryCode,
         sku: rowSku,
