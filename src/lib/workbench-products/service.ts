@@ -14,9 +14,9 @@
  *   unsent, the next Sync would put Workbench's status back over the edit.
  * - **CBM, MOQ and order multiple are Workbench's too** (Taeho, 2026-12-24):
  *   the same `apply` writes them onto `fc_products`, and a changed CBM onto the
- *   SKU's container lines. They are edited in Workbench: one changed here
- *   lasts until the next Sync. A figure Workbench has not entered leaves the
- *   one here.
+ *   SKU's container lines. They are edited in Workbench, not here: Demand
+ *   Pilot's screens show them and no longer change them. A figure Workbench has
+ *   not entered leaves the one here.
  */
 
 import { ServiceUnavailableError, ValidationError } from "@/lib/errors";

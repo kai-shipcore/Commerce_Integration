@@ -149,7 +149,7 @@ type ExcelSkuImportRow = FloorMatSetImportFields & {
 };
 
 const SKU_IMPORT_TEMPLATE_HEADERS = [
-  "Master SKU", "CBM", "MOQ", "Order Multiple", "Sales Status", "Production Status", "Original/Custom", "Floor Mat Type", "Fixed Size",
+  "Master SKU", "Sales Status", "Production Status", "Original/Custom", "Floor Mat Type", "Fixed Size",
   "1st Row SKU", "2nd Row SKU", "3rd Row SKU", "1~2 Pre-Order", "3 Pre-Order", "Old Set SKU",
 ] as const;
 // The Floor Mat columns, tinted in the template preview.
@@ -201,20 +201,6 @@ function normalizeHeader(value: unknown): string {
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "");
-}
-
-function parseNumberCell(value: unknown): number | null {
-  if (typeof value === "number" && Number.isFinite(value)) return value;
-
-  const normalized = String(value ?? "")
-    .trim()
-    .replace(/,/g, "")
-    .match(/-?\d+(?:\.\d+)?/)?.[0];
-
-  if (!normalized) return null;
-
-  const parsed = Number(normalized);
-  return Number.isFinite(parsed) ? parsed : null;
 }
 
 /** A Fixed Size cell: O ticks, X unticks, blank (undefined) leaves it; null is a value that is neither. */
@@ -368,14 +354,11 @@ function extractExcelSkuRows(workbook: XLSX.WorkBook): ExcelSkuImportRow[] {
       for (let dataRowIndex = rowIndex + 1; dataRowIndex < matrix.length; dataRowIndex += 1) {
         const dataRow = matrix[dataRowIndex];
         const masterSku = String(dataRow[masterSkuIndex] ?? "").trim().toUpperCase();
-        const parsedCbm = cbmIndex >= 0 ? parseNumberCell(dataRow[cbmIndex]) : null;
-        const parsedMoq = moqIndex >= 0 ? parseNumberCell(dataRow[moqIndex]) : null;
-        const parsedOrderMultiple = orderMultipleIndex >= 0 ? parseNumberCell(dataRow[orderMultipleIndex]) : null;
-        const cbmPerUnit = parsedCbm != null && parsedCbm > 0 ? parsedCbm : undefined;
-        const moq = parsedMoq != null && Number.isInteger(parsedMoq) && parsedMoq >= 1 ? parsedMoq : undefined;
-        const orderMultiple = parsedOrderMultiple != null && Number.isInteger(parsedOrderMultiple) && parsedOrderMultiple >= 1
-          ? parsedOrderMultiple
-          : undefined;
+        // CBM, MOQ and Order Multiple are Workbench's and are edited there: a
+        // file that still has those columns is read for the others.
+        const cbmPerUnit = undefined;
+        const moq = undefined;
+        const orderMultiple = undefined;
         const salesStatusCell = salesStatusIndex >= 0 ? String(dataRow[salesStatusIndex] ?? "").trim() : "";
         const salesStatusCellIsSellable = parseStatusCell(salesStatusCell) !== undefined;
         const rawStatus = (statusIndex >= 0 ? String(dataRow[statusIndex] ?? "").trim() : "")
@@ -587,6 +570,11 @@ export function SkuMasterPage() {
   const canViewPriceHistory = ready && can("invoice-price-control", "read");
   const canEditSkuMaster = ready && can("sku-master", "edit");
 
+  const workbenchFigureTitle = pick(
+    "Workbench의 값입니다. Workbench에서 수정하면 다음 Sync 후 여기에 반영됩니다.",
+    "Workbench's figure. Edit it in Workbench; it shows here after the next Sync.",
+  );
+
   function updateRow(
     masterSku: string,
     patch: Partial<Pick<SkuMasterRow, "cbmPerUnit" | "moq" | "orderMultiple" | "caseQty" | "weightKg" | "status" | "salesStatus" | "floorMatType" | "originalOrCustom" | "fixedSize" | "floorMatSet">>
@@ -648,9 +636,6 @@ export function SkuMasterPage() {
         body: JSON.stringify({
           masterSku: row.masterSku,
           floorMatSet: setChanged ? nextSet : undefined,
-          cbmPerUnit: row.cbmPerUnit,
-          moq: row.moq,
-          orderMultiple: row.orderMultiple,
           caseQty: row.caseQty,
           weightKg: row.weightKg,
           status: row.status,
@@ -894,7 +879,7 @@ export function SkuMasterPage() {
           <div>
             <h1 className="text-lg font-semibold">{pick("SKU 마스터 관리", "SKU Master Management")}</h1>
             <p className="mt-1 text-xs text-muted-foreground">
-              {pick("CBM 및 MOQ를 관리합니다. 행을 클릭하여 값을 수정하세요.", "Manage CBM and MOQ. Click a row to edit values inline.")}
+              {pick("행을 클릭하여 값을 수정하세요. CBM, MOQ, 주문 배수는 Workbench의 값이며 Workbench에서 수정합니다.", "Click a row to edit values inline. CBM, MOQ and Order Multiple are Workbench's and are edited there.")}
             </p>
           </div>
         </div>
@@ -1194,7 +1179,7 @@ export function SkuMasterPage() {
               <ul className="list-disc space-y-1 pl-4">
                 <li>{pick("지원 파일: .xlsx, .xls 또는 .csv", "Supported files: .xlsx, .xls, or .csv")}</li>
                 <li>{pick("Master SKU는 필수이며, 나머지는 입력된 컬럼만 업데이트됩니다.", "Master SKU is required; only populated value columns are updated.")}</li>
-                <li>{pick("CBM은 0보다 큰 숫자, MOQ와 주문 배수는 1 이상의 정수로 입력해 주세요.", "CBM must be greater than zero; MOQ and Order Multiple must be integers of at least 1.")}</li>
+                <li>{pick("CBM, MOQ, 주문 배수는 Workbench에서 수정합니다. 파일에 그 컬럼이 있어도 읽지 않습니다.", "CBM, MOQ and Order Multiple are edited in Workbench. Those columns in a file are not read.")}</li>
                 <li>{pick("Sales Status는 Sellable 또는 Blocked, Production Status는 In Production, On Hold, Discontinued를 입력합니다 (Workbench와 같은 용어). 상태를 바꾸면 Workbench에도 기록됩니다.", "Sales Status accepts Sellable or Blocked. Production Status accepts In Production, On Hold or Discontinued, the same words as Workbench. A changed status is written to Workbench too.")}</li>
                 <li>{pick(
                   "Original/Custom은 Original 또는 Custom을 입력합니다. Part는 SKU 코드(PART 포함)로 자동 인식되므로 여기서 지정하거나 해제할 수 없습니다.",
@@ -1309,9 +1294,6 @@ export function SkuMasterPage() {
                     <tr>
                       <th className="px-4 py-3 font-semibold">{pick("작업", "Action")}</th>
                       <th className="px-4 py-3 font-semibold">Master SKU</th>
-                      <th className="px-4 py-3 font-semibold">CBM</th>
-                      <th className="px-4 py-3 font-semibold">MOQ</th>
-                      <th className="px-4 py-3 font-semibold">Order Multiple</th>
                       <th className="px-4 py-3 font-semibold">Sales Status</th>
                       <th className="px-4 py-3 font-semibold">Production Status</th>
                       <th className="px-4 py-3 font-semibold">Original/Custom</th>
@@ -1339,22 +1321,6 @@ export function SkuMasterPage() {
                           </span>
                         </td>
                         <td className="px-4 py-3 font-mono font-semibold">{row.masterSku}</td>
-                        <ImportValueChange
-                          current={row.current?.cbmPerUnit ?? null}
-                          next={row.next.cbmPerUnit}
-                          changed={row.changedFields.includes("cbmPerUnit")}
-                          decimals={6}
-                        />
-                        <ImportValueChange
-                          current={row.current?.moq ?? null}
-                          next={row.next.moq}
-                          changed={row.changedFields.includes("moq")}
-                        />
-                        <ImportValueChange
-                          current={row.current?.orderMultiple ?? null}
-                          next={row.next.orderMultiple}
-                          changed={row.changedFields.includes("orderMultiple")}
-                        />
                         <ImportValueChange
                           current={row.current ? salesStatusLabel(row.current.status) : null}
                           next={salesStatusLabel(row.next.status)}
@@ -1581,26 +1547,12 @@ export function SkuMasterPage() {
               value={sku.fixedSize}
               onChange={(value) => updateRow(sku.masterSku, { fixedSize: value })}
             />
-            <EditableNumber
-              active={editingSku === sku.masterSku}
-              value={sku.cbmPerUnit}
-              decimals={6}
-              className={`font-mono font-semibold ${productMeta[sku.productKey].cbmClass}`}
-              inputClassName="w-32"
-              onChange={(value) => updateRow(sku.masterSku, { cbmPerUnit: value })}
-            />
-            <EditableNumber
-              active={editingSku === sku.masterSku}
-              value={sku.moq}
-              decimals={0}
-              onChange={(value) => updateRow(sku.masterSku, { moq: value })}
-            />
-            <EditableNumber
-              active={editingSku === sku.masterSku}
-              value={sku.orderMultiple}
-              decimals={0}
-              onChange={(value) => updateRow(sku.masterSku, { orderMultiple: value })}
-            />
+            {/* Workbench's figures, written by the Sync: shown, not edited here. */}
+            <div className="whitespace-nowrap px-4 py-3" title={workbenchFigureTitle}>
+              <span className={`font-mono font-semibold ${productMeta[sku.productKey].cbmClass}`}>{sku.cbmPerUnit.toFixed(6)}</span>
+            </div>
+            <div className="whitespace-nowrap px-4 py-3" title={workbenchFigureTitle}>{sku.moq.toFixed(0)}</div>
+            <div className="whitespace-nowrap px-4 py-3" title={workbenchFigureTitle}>{sku.orderMultiple.toFixed(0)}</div>
             <EditableNumber
               active={editingSku === sku.masterSku}
               value={sku.caseQty}

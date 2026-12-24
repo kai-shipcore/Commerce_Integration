@@ -1,9 +1,7 @@
-// Code Guide: PATCH /api/planning/products/[sku] — update cbm_per_unit for a SKU in fc_products.
-// Used by the planning dashboard inline CBM editor. Cascades to fc_container_items
-// and audit-logs the change. Controller layer only: delegates to
-// PlanningDashboardService; the response uses the original route's snake_case
-// field names (cbm_per_unit, container_items) since the frontend already
-// consumes that exact shape.
+// Code Guide: PATCH /api/planning/products/[sku] — the planning dashboard's
+// T.Avg overrides for a SKU. It used to save the inline CBM edit too: CBM is
+// Workbench's now and is edited there, so a request naming cbm_per_unit is a
+// 400. Controller layer only: delegates to PlanningDashboardService.
 
 import { getIp } from "@/lib/audit";
 import { guardPermission } from "@/lib/permissions";
@@ -37,9 +35,7 @@ export async function PATCH(
       );
       return apiSuccess({ total_avg_curr_override: result.totalAvgCurrentOverride });
     }
-    const result = await PlanningDashboardService.updateProductCbm(sku, body.cbm_per_unit, getIp(req.headers));
-
-    return apiSuccess({ cbm_per_unit: result.cbmPerUnit, container_items: result.containerItems });
+    return PlanningDashboardService.updateProductCbm();
   } catch (error) {
     return handleApiError(error);
   }

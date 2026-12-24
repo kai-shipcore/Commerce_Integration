@@ -59,39 +59,13 @@ export const PlanningDashboardService = {
     return { sku, note };
   },
 
-  async updateProductCbm(sku: string, rawCbm: unknown, ip: string | null) {
-    const cbm = parseFloat(String(rawCbm ?? ""));
-    if (!sku || isNaN(cbm) || cbm < 0) {
-      throw new ValidationError("Invalid sku or cbm_per_unit");
-    }
-
-    const { previousCbm, containerItems } = await withTransaction(async (client) => {
-      const previousCbm = await PlanningDashboardRepository.getProductCbmForUpdate(sku, client);
-      await PlanningDashboardRepository.updateProductCbm(sku, cbm, client);
-      const containerItems = await PlanningDashboardRepository.cascadeContainerItemsCbm(sku, cbm, client);
-      return { previousCbm, containerItems };
-    });
-
-    await invalidatePlanningDashboardCache();
-
-    if (previousCbm !== cbm) {
-      const session = await auth();
-      await logAudit({
-        entityType: "sku",
-        entityId: sku,
-        entityLabel: sku,
-        userId: session?.user?.id ?? null,
-        userName: session?.user?.name ?? null,
-        userEmail: session?.user?.email ?? null,
-        action: "update",
-        before: { cbmPerUnit: previousCbm },
-        after: { cbmPerUnit: cbm },
-        note: "Planning dashboard CBM inline edit",
-        ip,
-      });
-    }
-
-    return { cbmPerUnit: cbm, containerItems };
+  /**
+   * The grid's CBM cell used to save here. CBM is Workbench's now (Taeho,
+   * 2026-12-24): the Sync writes Workbench's figure over `fc_products`, so it
+   * is edited there. A page left open on the old grid is told so.
+   */
+  updateProductCbm(): never {
+    throw new ValidationError("CBM is edited in Workbench. Demand Pilot shows Workbench's figure after the next Sync.");
   },
 
   async updateTotalAvgCurrentOverride(sku: string, rawValue: unknown, ip: string | null) {

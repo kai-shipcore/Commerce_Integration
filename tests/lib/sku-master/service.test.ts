@@ -217,17 +217,20 @@ describe("SkuMasterService.updateProduct", () => {
     await expect(SkuMasterService.updateProduct({ masterSku: "SKU-1" } as never, null)).rejects.toThrow(NotFoundError);
   });
 
-  it("clamps numeric fields, updates, and logs an audit entry", async () => {
+  // CBM, MOQ and order multiple are Workbench's and are edited there (Taeho,
+  // 2026-12-24): a request that still names them saves its other fields.
+  it("clamps numeric fields, leaves CBM, MOQ and order multiple alone, and logs an audit entry", async () => {
     repositoryMock.updateProduct.mockResolvedValue(true);
 
     await SkuMasterService.updateProduct(
-      { masterSku: "SKU-1", moq: -5, orderMultiple: 0, cbmPerUnit: 0, weightKg: -1, caseQty: 0, status: "ACTIVE" } as never,
+      { masterSku: "SKU-1", moq: 7, orderMultiple: 7, cbmPerUnit: 0.2, weightKg: -1, caseQty: 0, status: "ACTIVE" } as never,
       "1.2.3.4"
     );
 
     expect(repositoryMock.updateProduct).toHaveBeenCalledWith("SKU-1", expect.objectContaining({
-      moq: 1, orderMultiple: 1, caseQty: 1, weightKg: 0, cbmPerUnit: 0.000001, status: "active",
+      moq: null, orderMultiple: null, caseQty: 1, weightKg: 0, cbmPerUnit: null, status: "active",
     }));
+    expect(logAuditMock.mock.calls.at(-1)?.[0].after).not.toHaveProperty("moq");
     expect(logAuditMock).toHaveBeenCalledWith(expect.objectContaining({ entityId: "SKU-1", action: "update", ip: "1.2.3.4" }));
   });
 
@@ -249,7 +252,7 @@ describe("SkuMasterService excel import", () => {
   it("previews an insert for a brand-new SKU", async () => {
     repositoryMock.findExistingValuesBySkus.mockResolvedValue(new Map());
 
-    const result = await SkuMasterService.previewExcelImport([{ masterSku: "ca-fm-99", moq: 10 }]);
+    const result = await SkuMasterService.previewExcelImport([{ masterSku: "ca-fm-99", status: "active" }]);
 
     expect(result.summary).toEqual({ insert: 1, update: 0, unchanged: 0 });
     expect(result.rows[0]).toMatchObject({ masterSku: "CA-FM-99", action: "insert" });
@@ -267,7 +270,7 @@ describe("SkuMasterService excel import", () => {
     const result = await SkuMasterService.previewExcelImport([
       { masterSku: "CA-SC-1", fixedSize: "O" },
       { masterSku: "CA-SC-2", fixedSize: "x" },
-      { masterSku: "CA-SC-3", fixedSize: "", moq: 5 },
+      { masterSku: "CA-SC-3", fixedSize: "", status: "active" },
     ]);
 
     expect(result.rows.map((row) => [row.masterSku, row.next.fixedSize, row.changedFields])).toEqual([
@@ -294,8 +297,8 @@ describe("SkuMasterService excel import", () => {
     const result = await SkuMasterService.previewExcelImport([
       { masterSku: "CA-SC-1", originalOrCustom: "custom" },
       { masterSku: "CA-SC-2", originalOrCustom: "Custom" },
-      { masterSku: "CA-SC-3", originalOrCustom: "", moq: 5 },
-      { masterSku: "CA-SC-PART-ARM5-BR", originalOrCustom: "Part", moq: 6 },
+      { masterSku: "CA-SC-3", originalOrCustom: "", status: "active" },
+      { masterSku: "CA-SC-PART-ARM5-BR", originalOrCustom: "Part", fixedSize: "O" },
       { masterSku: "CA-SC-NEW", originalOrCustom: "Custom" },
     ]);
 
@@ -325,13 +328,13 @@ describe("SkuMasterService excel import", () => {
 
     await SkuMasterService.applyExcelImport([
       { masterSku: "CA-SC-1", originalOrCustom: "CUSTOM" },
-      { masterSku: "CA-SC-PART-ARM5-BR", originalOrCustom: "Part", moq: 6 },
+      { masterSku: "CA-SC-PART-ARM5-BR", originalOrCustom: "Part", fixedSize: "O" },
     ]);
 
     const rows = repositoryMock.applyExcelImport.mock.calls.at(-1)?.[0];
     expect(rows).toEqual([
       expect.objectContaining({ masterSku: "CA-SC-1", originalOrCustom: "Custom" }),
-      expect.objectContaining({ masterSku: "CA-SC-PART-ARM5-BR", originalOrCustom: undefined, moq: 6 }),
+      expect.objectContaining({ masterSku: "CA-SC-PART-ARM5-BR", originalOrCustom: undefined, fixedSize: true }),
     ]);
   });
 
@@ -368,10 +371,10 @@ describe("SkuMasterService excel import", () => {
 
   it("previews unchanged when imported values match the existing row", async () => {
     repositoryMock.findExistingValuesBySkus.mockResolvedValue(
-      new Map([["CA-FM-99", { cbmPerUnit: 0.1, moq: 10, orderMultiple: 10 }]])
+      new Map([["CA-FM-99", { cbmPerUnit: 0.1, moq: 10, orderMultiple: 10, status: "active" }]])
     );
 
-    const result = await SkuMasterService.previewExcelImport([{ masterSku: "ca-fm-99", moq: 10 }]);
+    const result = await SkuMasterService.previewExcelImport([{ masterSku: "ca-fm-99", status: "active" }]);
 
     expect(result.rows[0]).toMatchObject({ action: "unchanged", changedFields: [] });
   });
@@ -384,8 +387,8 @@ describe("SkuMasterService excel import", () => {
     repositoryMock.applyExcelImport.mockResolvedValue({ updated: 1, inserted: 1 });
 
     await SkuMasterService.applyExcelImport([
-      { masterSku: stored, cbmPerUnit: 0.05 },
-      { masterSku: "ca-ac-new", moq: 2 },
+      { masterSku: stored, fixedSize: "O" },
+      { masterSku: "ca-ac-new", fixedSize: "O" },
     ]);
 
     expect(repositoryMock.getStoredSkuSpellings).toHaveBeenCalledWith([stored.toUpperCase(), "CA-AC-NEW"]);
@@ -396,11 +399,11 @@ describe("SkuMasterService excel import", () => {
   it("applies the import via the repository", async () => {
     repositoryMock.applyExcelImport.mockResolvedValue({ updated: 1, inserted: 2 });
 
-    const result = await SkuMasterService.applyExcelImport([{ masterSku: "ca-fm-99", moq: 10 }]);
+    const result = await SkuMasterService.applyExcelImport([{ masterSku: "ca-fm-99", fixedSize: "O" }]);
 
     expect(result).toEqual({ imported: 1, upserted: 3, updated: 1, inserted: 2 });
     expect(repositoryMock.applyExcelImport).toHaveBeenCalledWith(
-      [expect.objectContaining({ masterSku: "CA-FM-99", moq: 10 })],
+      [expect.objectContaining({ masterSku: "CA-FM-99", fixedSize: true })],
       [],
       null
     );
@@ -554,14 +557,14 @@ describe("SkuMasterService floor mat sets", () => {
     floorMatSetRepositoryMock.findExistingProductSkus.mockResolvedValue(new Set(["CA-FM-F", "CA-FM-A"]));
 
     // The planning sheet has cells like this: two values, one 3rd Row SKU.
-    const rows = [{ masterSku: "CA-FM-80-FM1", moq: 7, frontSku: "CA-FM-F", thirdRowSkus: "CA-FM-A", preOrder3Values: "None\nYes" }];
+    const rows = [{ masterSku: "CA-FM-80-FM1", frontSku: "CA-FM-F", thirdRowSkus: "CA-FM-A", preOrder3Values: "None\nYes" }];
     const result = await SkuMasterService.previewExcelImport(rows);
 
     expect(result.floorMatSetWarnings).toEqual([
       "CA-FM-80-FM1: 2 3rd Row Pre-Order values for 1 3rd Row SKU(s); 3rd Row Pre-Order not imported for this SKU",
     ]);
     // The link itself, and the row's other columns, still go through.
-    expect(result.rows[0].next).toMatchObject({ moq: 7, floorMatSet: "1st: CA-FM-F / 3rd: CA-FM-A" });
+    expect(result.rows[0].next).toMatchObject({ floorMatSet: "1st: CA-FM-F / 3rd: CA-FM-A" });
 
     repositoryMock.applyExcelImport.mockResolvedValue({ updated: 0, inserted: 1 });
     await SkuMasterService.applyExcelImport(rows);
@@ -682,7 +685,7 @@ describe("SkuMasterService excel import reads Workbench's status words", () => {
     const rows = SkuMasterService.parseExcelRows([
       { masterSku: "CA-SC-1", salesStatus: "In Production" },
       { masterSku: "CA-SC-2", salesStatus: null },
-      { masterSku: "CA-SC-3", salesStatus: "", moq: 5 },
+      { masterSku: "CA-SC-3", salesStatus: "", fixedSize: "O" },
     ]);
 
     expect(rows.map((row) => [row.masterSku, row.salesStatus])).toEqual([

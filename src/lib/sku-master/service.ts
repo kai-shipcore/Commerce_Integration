@@ -299,10 +299,14 @@ export const SkuMasterService = {
     const masterSku = String(input.masterSku ?? "").trim();
     if (!masterSku) throw new ValidationError("masterSku is required");
 
-    const moq = input.moq == null ? null : Math.max(1, Number(input.moq));
-    const orderMultiple = input.orderMultiple == null ? null : Math.max(1, Number(input.orderMultiple));
+    // CBM, MOQ and order multiple are Workbench's and are edited there (Taeho,
+    // 2026-12-24): the Sync writes Workbench's over these columns, so one saved
+    // here would last until the next Sync. A request that still names them
+    // (a page left open) saves its other fields.
+    const moq = null;
+    const orderMultiple = null;
     const caseQty = input.caseQty == null ? null : Math.max(1, Number(input.caseQty));
-    const cbmPerUnit = input.cbmPerUnit == null ? null : Math.max(0.000001, Number(input.cbmPerUnit));
+    const cbmPerUnit = null;
     const weightKg = input.weightKg == null ? null : Math.max(0, Number(input.weightKg));
     const statusValue = input.status == null ? null : String(input.status).trim().toLowerCase();
     // Named with null or "" is "In Production": the override is cleared. Only
@@ -427,12 +431,10 @@ export const SkuMasterService = {
     for (const rawRow of rawRows) {
       const row = rawRow as Record<string, unknown> | null | undefined;
       const masterSku = normalizeMasterSku(String(row?.masterSku ?? "").trim().toUpperCase());
-      const parsedCbm = Number(row?.cbmPerUnit);
-      const parsedMoq = Number(row?.moq);
-      const parsedOrderMultiple = Number(row?.orderMultiple);
-      const cbmPerUnit = Number.isFinite(parsedCbm) && parsedCbm > 0 ? parsedCbm : undefined;
-      const moq = Number.isInteger(parsedMoq) && parsedMoq >= 1 ? parsedMoq : undefined;
-      const orderMultiple = Number.isInteger(parsedOrderMultiple) && parsedOrderMultiple >= 1 ? parsedOrderMultiple : undefined;
+      // CBM, MOQ and Order Multiple are Workbench's (Taeho, 2026-12-24): a file
+      // that still carries them is read for its other columns, and those three
+      // are left as they are. A new SKU takes the defaults until the Sync
+      // brings Workbench's.
       // Sellable / Blocked, or the old active / inactive.
       const rawStatus = String(row?.status ?? "").trim();
       const status = parseSalesStatusLabel(rawStatus);
@@ -469,7 +471,7 @@ export const SkuMasterService = {
 
       if (
         !masterSku ||
-        (cbmPerUnit == null && moq == null && orderMultiple == null && status == null && salesStatus === undefined && floorMatType == null && fixedSize == null && originalOrCustom == null && !hasSetFields)
+        (status == null && salesStatus === undefined && floorMatType == null && fixedSize == null && originalOrCustom == null && !hasSetFields)
       ) {
         continue;
       }
@@ -477,7 +479,7 @@ export const SkuMasterService = {
         throw new ValidationError(`${masterSku} is not a floor mat SKU; set links and Pre-Order flags apply to CA-FM- SKUs only`);
       }
 
-      rowsBySku.set(masterSku, { masterSku, cbmPerUnit, moq, orderMultiple, status, salesStatus, floorMatType, fixedSize, originalOrCustom, ...setFields });
+      rowsBySku.set(masterSku, { masterSku, status, salesStatus, floorMatType, fixedSize, originalOrCustom, ...setFields });
     }
 
     return [...rowsBySku.values()];
@@ -536,7 +538,7 @@ export const SkuMasterService = {
   async previewExcelImport(rawRows: unknown[]) {
     const rows = await this.readExcelRows(rawRows);
     if (rows.length === 0) {
-      throw new ValidationError("No valid Master SKU / CBM / MOQ / Order Multiple / Status / Original/Custom / Floor Mat Type / Fixed Size rows found");
+      throw new ValidationError("No valid Master SKU / Status / Original/Custom / Floor Mat Type / Fixed Size rows found");
     }
 
     const [existingBySku, { resolved: setsBySku, warnings: floorMatSetWarnings }] = await Promise.all([
@@ -607,7 +609,7 @@ export const SkuMasterService = {
   async applyExcelImport(rawRows: unknown[]) {
     const rows = await this.readExcelRows(rawRows);
     if (rows.length === 0) {
-      throw new ValidationError("No valid Master SKU / CBM / MOQ / Order Multiple / Status / Original/Custom / Floor Mat Type / Fixed Size rows found");
+      throw new ValidationError("No valid Master SKU / Status / Original/Custom / Floor Mat Type / Fixed Size rows found");
     }
 
     const { resolved: setsBySku } = await this.resolveFloorMatSetImports(rows);

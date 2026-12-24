@@ -123,24 +123,6 @@ export const PlanningDashboardRepository = {
     );
   },
 
-  async getProductCbmForUpdate(sku: string, executor: SqlExecutor): Promise<number | null> {
-    const result = await executor.query<{ cbm_per_unit: number | null }>(
-      `SELECT cbm_per_unit::float8 AS cbm_per_unit
-       FROM shipcore.fc_products
-       WHERE master_sku = $1
-       FOR UPDATE`,
-      [sku],
-    );
-    return result.rows[0]?.cbm_per_unit ?? null;
-  },
-
-  async updateProductCbm(sku: string, cbm: number, executor: SqlExecutor): Promise<void> {
-    await executor.query(
-      `UPDATE shipcore.fc_products SET cbm_per_unit = $2::numeric(14,6), updated_at = NOW() WHERE master_sku = $1`,
-      [sku, cbm],
-    );
-  },
-
   async getTotalAvgCurrentOverrideForUpdate(sku: string, executor: SqlExecutor): Promise<number | null> {
     const result = await executor.query<{ total_avg_curr_override: number | null }>(
       `SELECT total_avg_curr_override::float8 AS total_avg_curr_override
@@ -199,24 +181,6 @@ export const PlanningDashboardRepository = {
        WHERE master_sku = $1`,
       [sku, value],
     );
-  },
-
-  async cascadeContainerItemsCbm(sku: string, cbm: number, executor: SqlExecutor): Promise<ContainerItemCbmRow[]> {
-    const result = await executor.query<{ item_id: number; container_name: string; cbm_unit: number; total_cbm: number }>(
-      `UPDATE shipcore.fc_container_items ci
-       SET cbm_unit   = $2::numeric(14,6),
-           updated_at = NOW()
-       FROM shipcore.fc_containers c
-       WHERE ci.container_id = c.id
-         AND ci.master_sku = $1
-       RETURNING
-         ci.id::int              AS item_id,
-         c.container_number      AS container_name,
-         ci.cbm_unit::float8     AS cbm_unit,
-         ci.total_cbm::float8    AS total_cbm`,
-      [sku, cbm],
-    );
-    return result.rows;
   },
 
   async getOosLostDemandChannelTotals(): Promise<Array<{
