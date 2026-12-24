@@ -55,6 +55,7 @@ import { FloorMatSetRepository } from "@/lib/sku-master/floor-mat-set-repository
 import { buildFloorMatView } from "@/lib/planning/floor-mat-dashboard";
 import { accumulatesBackorder } from "@/lib/planning/floor-mat-sets";
 import { TransitStockRepository } from "@/lib/transit-stock/repository";
+import { WorkbenchProductService, type WorkbenchProductApplyResult } from "@/lib/workbench-products/service";
 import { WorkbenchStockService } from "@/lib/workbench-stock/service";
 import type { ContainerRowData, DemandPlanningData, DemandPlanningContainerDetails, DemandRow } from "@/types/demand-planning";
 import { mapContainerDetails } from "./container-details";
@@ -926,6 +927,12 @@ export const DemandPlanningService = {
       stockCleared = cleared;
     }
 
+    // ── The SKU list and status are Workbench's ──────────────────────
+    // Before Step 1a, which gives a row to every Active SKU: a product made
+    // Active in Workbench shows after this Sync, and one made Inactive there
+    // gets no new row (workbench-products/service.ts).
+    let workbenchProducts = await WorkbenchProductService.apply();
+
     // ── Step 1a: a row for every Active SKU ──────────────────────────
     // Before the transit reconciliation below, which only updates rows that
     // exist: a SKU with neither stock nor sales would miss its transit stock.
@@ -1168,10 +1175,30 @@ export const DemandPlanningService = {
       ...linkRows.map((r) => String(r.master_sku)),
       ...customRows.map((r) => String(r.master_sku)),
     ])];
-    const { inserted: productsBackfilled } = await SkuMasterRepository.insertMissingProducts(discoveredMasterSkus);
+    // Only the ones Workbench has a master product for: a code that is not
+    // registered there is not a SKU here either. Its sales stay in the
+    // snapshot and show once it is registered.
+    const { inserted: productsBackfilled } = await SkuMasterRepository.insertMissingProducts(
+      await WorkbenchProductService.registered(discoveredMasterSkus),
+    );
 
     // ── Step 3b: Sync SWC SKUs into fc_products ──────────────────────
     await DemandPlanningRepository.upsertSwcProducts();
+
+    // The SWC step above can add a steering wheel code found in sales as an
+    // Active product. One that is not a Workbench master product is set
+    // Inactive in this Sync, not the next.
+    if (workbenchProducts.status === "applied") {
+      const again = await WorkbenchProductService.apply();
+      if (again.status === "applied") {
+        workbenchProducts = {
+          ...workbenchProducts,
+          statusChanged: workbenchProducts.statusChanged + again.statusChanged,
+          deactivated: workbenchProducts.deactivated + again.deactivated,
+          notDeactivated: again.notDeactivated ?? workbenchProducts.notDeactivated,
+        };
+      }
+    }
 
     await Promise.all([
       invalidatePlanningDashboardCache(),
@@ -1187,6 +1214,7 @@ export const DemandPlanningService = {
       stockSource: stock.source,
       ...(stock.source === "kept" ? { stockKeptReason: stock.reason } : {}),
       stockCleared,
+      workbenchProducts,
       velocityLinkUpserted: velocitySync.linkUpserted,
       velocityCustomUpserted: velocitySync.customUpserted,
       velocitySnapshotStale: velocitySync.stale,
@@ -1206,6 +1234,8 @@ export type RefreshStatsResult = {
   stockKeptReason?: string;
   /** SKUs whose stock was set to 0 because Workbench's stock does not list them. */
   stockCleared: number;
+  /** The SKU list and status taken from Workbench's master products (workbench-products/service.ts). */
+  workbenchProducts: WorkbenchProductApplyResult;
   /** Rows written to fc_velocity_link_snapshot / fc_velocity_custom_snapshot by Step 0. */
   velocityLinkUpserted: number;
   velocityCustomUpserted: number;

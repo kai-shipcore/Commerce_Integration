@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { getPrimaryPool } from "@/lib/db/primary-db";
 import type { SalesHoldEvaluationResult } from "@/lib/sales-hold/service";
 import type { WorkbenchContainerPushResult } from "@/lib/workbench-container-push/service";
+import type { WorkbenchProductApplyResult } from "@/lib/workbench-products/service";
 import type { WorkbenchSalesRatePushResult } from "@/lib/workbench-sales-rate-push/service";
 import type { StockComparisonResult } from "@/lib/workbench-stock/service";
 
@@ -31,6 +32,8 @@ export type PlanningStatsRefreshResult = {
   stockSource?: "workbench" | "feed" | "kept";
   stockKeptReason?: string;
   stockCleared?: number;
+  // The SKU list and status taken from Workbench's master products (2026-12-23).
+  workbenchProducts?: WorkbenchProductApplyResult;
   // Added with the Step 0 velocity-snapshot sync; absent on jobs recorded
   // before it, hence optional.
   velocityLinkUpserted?: number;

@@ -435,6 +435,51 @@ function SalesHoldDetails({ hold, pick }: { hold: Result; pick: Pick }) {
   );
 }
 
+const WORKBENCH_PRODUCT_FIELDS: FieldSpec[] = [
+  { key: "products", ko: "Workbench 마스터 상품", en: "Workbench master products", koHelp: "Workbench에 등록된 마스터 상품 수", enHelp: "Master products registered in Workbench" },
+  { key: "added", ko: "SKU 마스터 추가", en: "Added to SKU Master", koHelp: "Workbench에는 있고 Demand Pilot에는 없어서 추가한 SKU", enHelp: "In Workbench and not yet in Demand Pilot" },
+  { key: "statusChanged", ko: "상태 변경", en: "Status changed", koHelp: "Workbench의 상태에 맞춰 Active / Inactive, Hold / Discontinued를 바꾼 SKU", enHelp: "SKUs whose Active / Inactive or Hold / Discontinued was set to Workbench's status" },
+  { key: "deactivated", ko: "Workbench에 없어 Inactive", en: "Inactive: not in Workbench", koHelp: "Workbench에 마스터 상품이 없어 Inactive로 바꾼 SKU. 삭제하지 않습니다.", enHelp: "SKUs set Inactive because Workbench has no master product for them. Nothing is deleted." },
+];
+
+// The SKU list and status taken from Workbench's master products
+// (workbench-products/service.ts).
+function WorkbenchProductDetails({ products, pick }: { products: Result; pick: Pick }) {
+  const notDeactivated = typeof products.notDeactivated === "string" ? products.notDeactivated : null;
+  return (
+    <Section title={pick("SKU 목록·상태 (Workbench)", "SKU list and status (Workbench)")}>
+      {products.status === "applied" ? (
+        <dl>
+          {WORKBENCH_PRODUCT_FIELDS.map((field) => {
+            const value = num(products[field.key]);
+            return value === null ? null : (
+              <FieldRow key={field.key} label={pick(field.ko, field.en)} value={value.toLocaleString()} help={pick(field.koHelp, field.enHelp)} />
+            );
+          })}
+          {notDeactivated ? (
+            <FieldRow
+              label={pick("Inactive 처리 안 함", "Not set Inactive")}
+              value={pick("건너뜀", "Skipped")}
+              help={pick(
+                `Workbench에 없는 Active SKU가 너무 많아 목록이 잘린 것으로 보고 Inactive 처리를 하지 않았습니다: ${notDeactivated}`,
+                `Too many Active SKUs were missing from Workbench's list, which reads as a list cut short, so none was set Inactive: ${notDeactivated}`,
+              )}
+            />
+          ) : null}
+        </dl>
+      ) : (
+        <p className="break-words leading-5 text-muted-foreground">
+          {pick(
+            "Workbench의 마스터 상품을 읽지 못해 SKU 목록과 상태를 그대로 두었습니다",
+            "Workbench's master products could not be read, so the SKU list and status were left as they were",
+          )}
+          : {String(products.reason ?? products.error ?? "")}
+        </p>
+      )}
+    </Section>
+  );
+}
+
 // The feed's stock set against Workbench's (workbench-stock/service.ts).
 // Recorded only: the Sync that made this job still wrote the feed's stock.
 function StockComparisonDetails({ comparison, pick }: { comparison: Result; pick: Pick }) {
@@ -562,6 +607,9 @@ export function SyncResultDetails({ result, pick }: { result: Result; pick: Pick
     ? (result.workbenchSalesRates as Result)
     : null;
   const salesHold = result.salesHold && typeof result.salesHold === "object" ? (result.salesHold as Result) : null;
+  const workbenchProducts = result.workbenchProducts && typeof result.workbenchProducts === "object"
+    ? (result.workbenchProducts as Result)
+    : null;
   const stockComparison = result.stockComparison && typeof result.stockComparison === "object"
     ? (result.stockComparison as Result)
     : null;
@@ -590,6 +638,7 @@ export function SyncResultDetails({ result, pick }: { result: Result; pick: Pick
         </Section>
       ) : null}
 
+      {workbenchProducts ? <WorkbenchProductDetails products={workbenchProducts} pick={pick} /> : null}
       {salesHold ? <SalesHoldDetails hold={salesHold} pick={pick} /> : null}
       {push ? <WorkbenchPushDetails push={push} pick={pick} /> : null}
       {salesRatePush ? <WorkbenchSalesRateDetails push={salesRatePush} pick={pick} /> : null}

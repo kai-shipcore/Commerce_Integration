@@ -34,6 +34,7 @@ import { invalidatePlanningDashboardCache } from "@/lib/planning/dashboard-cache
 import { logAudit } from "@/lib/audit";
 import { auth } from "@/lib/auth";
 import { NotFoundError, ValidationError } from "@/lib/errors";
+import { WorkbenchProductService } from "@/lib/workbench-products/service";
 import { spellAsStored } from "@/lib/planning/stored-sku";
 
 export interface ListSkuMasterQuery {
@@ -268,10 +269,29 @@ export const SkuMasterService = {
     };
   },
 
+  // Still fills names and categories from the ShipHero feed. Which SKUs are
+  // Active is Workbench's since 2026-12-23, so its master products are applied
+  // right after: a SKU the feed adds that Workbench lacks is Inactive at once,
+  // not after the next Demand Planning Sync.
   async syncFromInventory() {
     const { sourceRowCount, masterSkus } = await SkuMasterRepository.getDistinctMasterSkusFromInventory();
     const { upserted } = await SkuMasterRepository.upsertProductsFromSync(masterSkus);
-    return { sourceRows: sourceRowCount, upserted };
+    const workbenchProducts = await WorkbenchProductService.apply();
+    return { sourceRows: sourceRowCount, upserted, workbenchProducts };
+  },
+
+  // A status or lifecycle mark changed here goes to Workbench before it is
+  // saved: the Sync reads the status back from there and would undo the edit.
+  async sendStatusToWorkbench(
+    masterSku: string,
+    change: { status?: "active" | "inactive" | null; salesStatus?: string | null; salesStatusSpecified?: boolean },
+    existing: { status: "active" | "inactive"; salesStatus: string | null } | undefined,
+    actor: string | null,
+  ) {
+    const status = change.status ?? existing?.status ?? "active";
+    const salesStatus = change.salesStatusSpecified ? change.salesStatus ?? null : existing?.salesStatus ?? null;
+    if (existing && existing.status === status && existing.salesStatus === salesStatus) return;
+    await WorkbenchProductService.send(masterSku, status, salesStatus, actor);
   },
 
   async updateProduct(input: UpdateSkuMasterInput, ip: string | null) {
@@ -342,6 +362,21 @@ export const SkuMasterService = {
       }
     }
 
+    const session = await auth();
+    const actor = session?.user?.name ?? session?.user?.email ?? session?.user?.id ?? null;
+    if (statusValue !== null || salesStatusSpecified) {
+      const existing = (await SkuMasterRepository.findExistingValuesBySkus([masterSku])).get(masterSku);
+      // A SKU that is not here is the NotFoundError below, not Workbench's business.
+      if (existing) {
+        await this.sendStatusToWorkbench(
+          masterSku,
+          { status: statusValue as "active" | "inactive" | null, salesStatus: salesStatusValue, salesStatusSpecified },
+          existing,
+          actor,
+        );
+      }
+    }
+
     const found = await SkuMasterRepository.updateProduct(masterSku, {
       moq,
       orderMultiple,
@@ -359,13 +394,8 @@ export const SkuMasterService = {
 
     if (!found) throw new NotFoundError("SKU not found");
 
-    const session = await auth();
     if (floorMatSet) {
-      await FloorMatSetRepository.save(
-        masterSku,
-        floorMatSet,
-        session?.user?.name ?? session?.user?.email ?? session?.user?.id ?? null
-      );
+      await FloorMatSetRepository.save(masterSku, floorMatSet, actor);
     }
     // Status, MOQ, CBM, Floor Mat Type, Fixed Size and set links all feed the planning grid.
     await invalidatePlanningDashboardCache();
@@ -575,8 +605,24 @@ export const SkuMasterService = {
     const floorMatSets: FloorMatSetWrite[] = [...setsBySku.entries()]
       .filter(([, set]) => set.changed)
       .map(([masterSku, set]) => ({ masterSku, set: set.next }));
-    const session = floorMatSets.length > 0 ? await auth() : null;
+    const statusRows = rows.filter((row) => row.status != null || row.salesStatus != null);
+    const session = floorMatSets.length > 0 || statusRows.length > 0 ? await auth() : null;
     const actor = session?.user?.name ?? session?.user?.email ?? session?.user?.id ?? null;
+
+    // Workbench first, one SKU at a time, and only the rows whose status the
+    // file changes. A refusal stops the import with nothing saved here; the
+    // SKUs already sent keep Workbench's new status, which the next Sync reads.
+    if (statusRows.length > 0) {
+      const existing = await SkuMasterRepository.findExistingValuesBySkus(statusRows.map((row) => row.masterSku));
+      for (const row of statusRows) {
+        await this.sendStatusToWorkbench(
+          row.masterSku,
+          { status: row.status ?? null, salesStatus: row.salesStatus ?? null, salesStatusSpecified: row.salesStatus != null },
+          existing.get(row.masterSku),
+          actor,
+        );
+      }
+    }
 
     const { updated, inserted } = await SkuMasterRepository.applyExcelImport(rows, floorMatSets, actor);
     await invalidatePlanningDashboardCache();
@@ -586,10 +632,18 @@ export const SkuMasterService = {
   async deactivateProduct(masterSku: string, ip: string | null) {
     if (!masterSku) throw new ValidationError("masterSku is required");
 
+    const session = await auth();
+    const existing = (await SkuMasterRepository.findExistingValuesBySkus([masterSku])).get(masterSku);
+    await this.sendStatusToWorkbench(
+      masterSku,
+      { status: "inactive" },
+      existing,
+      session?.user?.name ?? session?.user?.email ?? session?.user?.id ?? null,
+    );
+
     await SkuMasterRepository.deactivateProduct(masterSku);
     await invalidatePlanningDashboardCache();
 
-    const session = await auth();
     void logAudit({
       entityType: "sku",
       entityId: masterSku,

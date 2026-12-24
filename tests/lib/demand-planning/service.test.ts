@@ -73,6 +73,12 @@ vi.mock("@/lib/velocity/service", () => ({
   SyncInProgressError: SyncInProgressErrorMock,
 }));
 
+const applyWorkbenchProductsMock = vi.fn();
+const registeredSkusMock = vi.fn();
+vi.mock("@/lib/workbench-products/service", () => ({
+  WorkbenchProductService: { apply: applyWorkbenchProductsMock, registered: registeredSkusMock },
+}));
+const productsApplied = { status: "applied", products: 3, added: 0, statusChanged: 0, deactivated: 0 };
 vi.mock("@/lib/workbench-stock/service", () => ({
   WorkbenchStockService: { readForSync: readStockForSyncMock },
 }));
@@ -82,6 +88,8 @@ const { DemandPlanningService } = await import("@/lib/demand-planning/service");
 beforeEach(() => {
   vi.clearAllMocks();
   repositoryMock.clearStockNotIn.mockResolvedValue(0);
+  applyWorkbenchProductsMock.mockResolvedValue(productsApplied);
+  registeredSkusMock.mockImplementation(async (skus: string[]) => skus);
   readStockForSyncMock.mockImplementation(async () => {
     const rows = await repositoryMock.getInventoryByWarehouse();
     return rows === null || rows === undefined ? null : { source: "workbench", rows };
@@ -700,6 +708,7 @@ describe("DemandPlanningService.refreshStats", () => {
       inventoryUpserted: 1, linkSalesUpserted: 1, customSalesUpserted: 0, productsBackfilled: 1,
       statsRowsAdded: 11,
       stockSource: "workbench", stockCleared: 0,
+      workbenchProducts: productsApplied,
       velocityLinkUpserted: 10, velocityCustomUpserted: 5, velocitySnapshotStale: false,
     });
     expect(syncAllTransitStatsMock).toHaveBeenCalledTimes(1);
@@ -761,6 +770,57 @@ describe("DemandPlanningService.refreshStats", () => {
     expect(result).toMatchObject({ stockSource: "kept", stockKeptReason: "statement timeout", stockCleared: 0, inventoryUpserted: 0 });
     expect(repositoryMock.clearStockNotIn).not.toHaveBeenCalled();
     expect(syncAllTransitStatsMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes the SKU list and status from Workbench before giving every Active SKU a row, and once more after the SWC step", async () => {
+    repositoryMock.getInventoryByWarehouse.mockResolvedValue([{ master_sku: "SKU-1" }]);
+    repositoryMock.getOosEpisodes.mockResolvedValue([]);
+    repositoryMock.getOosAgg.mockResolvedValue([]);
+    repositoryMock.getOosLostDemandRaw.mockResolvedValue([]);
+    repositoryMock.getCategoryChannelRatio.mockResolvedValue([]);
+    repositoryMock.getSalesVelocity.mockResolvedValue([]);
+    applyWorkbenchProductsMock
+      .mockResolvedValueOnce({ status: "applied", products: 3, added: 2, statusChanged: 4, deactivated: 130 })
+      .mockResolvedValueOnce({ status: "applied", products: 3, added: 0, statusChanged: 0, deactivated: 1 });
+
+    const result = await DemandPlanningService.refreshStats({});
+
+    expect(result?.workbenchProducts).toEqual({ status: "applied", products: 3, added: 2, statusChanged: 4, deactivated: 131, notDeactivated: undefined });
+    expect(applyWorkbenchProductsMock).toHaveBeenCalledTimes(2);
+    expect(applyWorkbenchProductsMock.mock.invocationCallOrder[0])
+      .toBeLessThan(repositoryMock.insertMissingStatsRows.mock.invocationCallOrder[0]);
+    expect(repositoryMock.upsertSwcProducts.mock.invocationCallOrder[0])
+      .toBeLessThan(applyWorkbenchProductsMock.mock.invocationCallOrder[1]);
+  });
+
+  it("does not read Workbench's products a second time when the first read failed", async () => {
+    repositoryMock.getInventoryByWarehouse.mockResolvedValue([{ master_sku: "SKU-1" }]);
+    repositoryMock.getOosEpisodes.mockResolvedValue([]);
+    repositoryMock.getOosAgg.mockResolvedValue([]);
+    repositoryMock.getOosLostDemandRaw.mockResolvedValue([]);
+    repositoryMock.getCategoryChannelRatio.mockResolvedValue([]);
+    repositoryMock.getSalesVelocity.mockResolvedValue([]);
+    applyWorkbenchProductsMock.mockResolvedValue({ status: "failed", error: "view gone" });
+
+    const result = await DemandPlanningService.refreshStats({});
+
+    expect(result?.workbenchProducts).toEqual({ status: "failed", error: "view gone" });
+    expect(applyWorkbenchProductsMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("backfills only the SKUs Workbench has a master product for", async () => {
+    repositoryMock.getInventoryByWarehouse.mockResolvedValue([{ master_sku: "SKU-1" }, { master_sku: "NOT-REGISTERED" }]);
+    repositoryMock.getOosEpisodes.mockResolvedValue([]);
+    repositoryMock.getOosAgg.mockResolvedValue([]);
+    repositoryMock.getOosLostDemandRaw.mockResolvedValue([]);
+    repositoryMock.getCategoryChannelRatio.mockResolvedValue([]);
+    repositoryMock.getSalesVelocity.mockResolvedValue([]);
+    registeredSkusMock.mockResolvedValue(["SKU-1"]);
+
+    await DemandPlanningService.refreshStats({});
+
+    expect(registeredSkusMock).toHaveBeenCalledWith(["SKU-1", "NOT-REGISTERED"]);
+    expect(insertMissingProductsMock).toHaveBeenCalledWith(["SKU-1"]);
   });
 
   it("backfills fc_products from the union of inventory and sales-velocity SKUs discovered this run, deduplicated", async () => {
