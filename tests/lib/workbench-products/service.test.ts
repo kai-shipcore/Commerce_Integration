@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ServiceUnavailableError, ValidationError } from "@/lib/errors";
 
 const repositoryMock = {
   list: vi.fn(),
@@ -130,54 +129,5 @@ describe("WorkbenchProductService.registered", () => {
     expect(await WorkbenchProductService.registered(["A", "X"])).toEqual(["A", "X"]);
     repositoryMock.list.mockRejectedValue(new Error("down"));
     expect(await WorkbenchProductService.registered(["A", "X"])).toEqual(["A", "X"]);
-  });
-});
-
-describe("WorkbenchProductService.send", () => {
-  it("sends only the status that differs, with who changed it", async () => {
-    repositoryMock.findBySku.mockResolvedValue(product("A"));
-
-    await WorkbenchProductService.send("A", "active", "Hold", "Tester");
-
-    expect(workbenchRequestMock).toHaveBeenCalledWith(config, "POST", "/api/v1/master-products/id-A/change-status", {
-      body: { productionStatus: "ON_HOLD", reason: "Changed in Demand Pilot SKU Master by Tester" },
-    });
-  });
-
-  it("sends Inactive as Discontinued and Blocked", async () => {
-    repositoryMock.findBySku.mockResolvedValue(product("A"));
-    await WorkbenchProductService.send("A", "inactive", null, null);
-    expect(workbenchRequestMock.mock.calls[0][3]).toEqual({
-      body: { productionStatus: "DISCONTINUED", salesStatus: "BLOCKED", reason: "Changed in Demand Pilot SKU Master" },
-    });
-  });
-
-  it("sends nothing when Workbench already has that status, or is not configured, or cannot be asked", async () => {
-    repositoryMock.findBySku.mockResolvedValue(product("A", "DISCONTINUED", "SELLABLE"));
-    await WorkbenchProductService.send("A", "active", "TBD", null);
-    repositoryMock.findBySku.mockResolvedValue(undefined);
-    await WorkbenchProductService.send("A", "active", "Hold", null);
-    workbenchConfigMock.mockReturnValue(null);
-    await WorkbenchProductService.send("A", "active", "Hold", null);
-    expect(workbenchRequestMock).not.toHaveBeenCalled();
-  });
-
-  it("refuses to set Active a SKU Workbench has no master product for, and lets it be set Inactive", async () => {
-    repositoryMock.findBySku.mockResolvedValue(null);
-    await expect(WorkbenchProductService.send("X", "active", null, null)).rejects.toThrow(ValidationError);
-    await expect(WorkbenchProductService.send("X", "inactive", null, null)).resolves.toBeUndefined();
-    expect(workbenchRequestMock).not.toHaveBeenCalled();
-  });
-
-  it("turns Workbench's refusal into a validation error and an outage into service unavailable", async () => {
-    repositoryMock.findBySku.mockResolvedValue(product("A"));
-    workbenchRequestMock.mockRejectedValueOnce(new WorkbenchApiErrorMock("422", 422, 1, "A pending approval blocks this"));
-    await expect(WorkbenchProductService.send("A", "inactive", null, null)).rejects.toThrow(
-      new ValidationError("Workbench did not take the status of A: A pending approval blocks this"),
-    );
-    workbenchRequestMock.mockRejectedValueOnce(new WorkbenchApiErrorMock("401", 401));
-    await expect(WorkbenchProductService.send("A", "inactive", null, null)).rejects.toThrow(ServiceUnavailableError);
-    workbenchRequestMock.mockRejectedValueOnce(new Error("fetch failed"));
-    await expect(WorkbenchProductService.send("A", "inactive", null, null)).rejects.toThrow(ServiceUnavailableError);
   });
 });
