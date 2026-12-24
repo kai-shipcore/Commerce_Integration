@@ -158,9 +158,28 @@ Which SKUs exist and whether one is Active is read from Workbench (Taeho, 2026-1
   mark is In Production + Sellable; Hold is On Hold + Sellable; Discontinued and TBD are
   both Discontinued + Sellable; Inactive is Discontinued + Blocked. DP's statuses were
   written to Workbench this way on 2026-12-21.
-- **TBD and Discontinued are one status in Workbench.** Read back, a SKU marked TBD here
-  keeps TBD and any other reads Discontinued. A SKU set to TBD in DP is therefore TBD only
-  in DP.
+- **The screens say it in Workbench's words** (Taeho, 2026-12-24;
+  `src/lib/planning/sku-status-terms.ts`): **Sales Status** is Sellable / Blocked and
+  **Production Status** is In Production / On Hold / Discontinued, on SKU Master,
+  Inventory Management and the SKU Master Excel import and CSV.
+  - **Only the words changed.** The columns still hold `status` (active / inactive) and
+    the lifecycle mark in `sales_status` (Hold / Discontinued); the file above is the one
+    place that turns them into Workbench's words. Do not spell a status on a screen.
+  - **"Sales Status" used to name the lifecycle mark** (Hold / Discontinued / TBD). In
+    an Excel file made before 2026-12-24 that column still holds the mark, so a cell under
+    it is read by what it says; `active` / `inactive` and `Hold` are still read.
+  - **In Production in an import clears the mark** (`salesStatus: null`; '' in the staging
+    row). A blank cell leaves it, as before.
+  - **A Blocked SKU shows Discontinued**, whatever mark it keeps: Inactive is
+    Discontinued + Blocked. Workbench can also hold a Blocked product that is still In
+    Production or On Hold; DP keeps that one Sellable with its production status (none on
+    2026-12-24). Showing it needs Workbench's two statuses stored as they are.
+  - **The Demand Planning grid's status cell keeps the value `Hold`** and shows "On Hold":
+    saved filters and formulas hold the value. That column still mixes the class
+    (Original / Custom / Part / SWC) with the production status, under its old header.
+- **TBD is gone** (Taeho, 2026-12-24). Workbench never had it: a TBD SKU was Discontinued
+  there. No screen offers it, a stored TBD reads Discontinued, an import's TBD is read as
+  Discontinued, and the Sync writes Discontinued over it.
 - **Read in the Sync** (`WorkbenchProductService.apply`, in `refreshStats` before Step 1a
   and once more after the SWC step, and after SKU Master's Sync Inventory): a master
   product missing here is added, every SKU takes Workbench's status, and **a SKU with no

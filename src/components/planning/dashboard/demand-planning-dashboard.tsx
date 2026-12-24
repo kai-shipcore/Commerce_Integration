@@ -195,15 +195,14 @@ const CATEGORY_CHANGE_DEBOUNCE_MS = 60;
 
 /** Every sales status a row can carry, in the order the status badge already
  *  ranks them: the two that make up almost the whole catalogue first, then the
- *  exceptions. All seven occur in production. */
+ *  exceptions. Hold shows as Workbench's "On Hold"; TBD went on 2026-12-24. */
 const SALES_STATUS_FILTER_OPTIONS: ToolbarMultiSelectOption<SalesStatus>[] = [
   { value: "Original", label: "Original" },
   { value: "Custom", label: "Custom" },
   { value: "Part", label: "Part" },
   { value: "SWC", label: "SWC" },
-  { value: "Hold", label: "Hold" },
+  { value: "Hold", label: "On Hold" },
   { value: "Discontinued", label: "Discontinued" },
-  { value: "TBD", label: "TBD" },
 ];
 
 const FLOOR_MAT_TYPE_FILTER_OPTIONS: ToolbarMultiSelectOption<FloorMatType>[] = FLOOR_MAT_TYPES.map((value) => ({

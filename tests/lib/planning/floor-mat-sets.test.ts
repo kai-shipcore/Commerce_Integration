@@ -21,6 +21,13 @@ describe("parseOverrideSalesStatus", () => {
     expect(parseOverrideSalesStatus("hold")).toBe("Hold");
   });
 
+  it("reads Workbench's On Hold as Hold, and the old TBD as Discontinued", () => {
+    expect(parseOverrideSalesStatus("On Hold")).toBe("Hold");
+    expect(parseOverrideSalesStatus("Discontinued")).toBe("Discontinued");
+    expect(parseOverrideSalesStatus("TBD")).toBe("Discontinued");
+    expect(parseOverrideSalesStatus("In Production")).toBeUndefined();
+  });
+
   it("does not accept floor mat types", () => {
     expect(parseOverrideSalesStatus("1+2set")).toBeUndefined();
     expect(parseOverrideSalesStatus(" 1ST ROW ")).toBeUndefined();

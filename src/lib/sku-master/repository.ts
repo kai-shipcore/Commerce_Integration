@@ -51,7 +51,8 @@ export interface ExcelSkuRow extends FloorMatSetImportFields {
   moq?: number;
   orderMultiple?: number;
   status?: "active" | "inactive";
-  salesStatus?: OverrideSalesStatus;
+  /** The lifecycle mark to set. Null is In Production: the mark is cleared. A blank cell (undefined) leaves it. */
+  salesStatus?: OverrideSalesStatus | null;
   floorMatType?: FloorMatType;
   /** Fixed Size column: O ticks it, X unticks it, a blank cell leaves it. */
   fixedSize?: boolean;
@@ -142,9 +143,14 @@ const forecastDashboardViewSql = `
 // written as 'Original'/'Custom' (a footgun in the old single-dropdown UI) are also treated as having
 // no override, same as NULL — Original/Custom live in originalOrCustomSql.
 // The list is a compile-time constant, never user input, so inlining it is safe.
-const OVERRIDE_STATUS_SQL_LIST = OVERRIDE_SALES_STATUSES.map((value) => `'${value}'`).join(", ");
+// TBD was a lifecycle mark until 2026-12-24 and can still be stored on a SKU
+// the Sync has not rewritten (one Workbench has no master product for). It is
+// still a mark to clear, and it reads Discontinued.
+const OVERRIDE_STATUS_SQL_LIST = [...OVERRIDE_SALES_STATUSES, "TBD"].map((value) => `'${value}'`).join(", ");
 const FLOOR_MAT_TYPE_SQL_LIST = FLOOR_MAT_TYPES.map((value) => `'${value}'`).join(", ");
-const overrideStatusSql = `(CASE WHEN p.sales_status IN (${OVERRIDE_STATUS_SQL_LIST}) THEN p.sales_status ELSE NULL END)`;
+const overrideStatusOf = (column: string) =>
+  `(CASE WHEN ${column} = 'TBD' THEN 'Discontinued' WHEN ${column} IN (${OVERRIDE_STATUS_SQL_LIST}) THEN ${column} ELSE NULL END)`;
+const overrideStatusSql = overrideStatusOf("p.sales_status");
 // Original vs Custom is derived purely from actual order/velocity data (the is_custom flag baked
 // into fc_stats/fc_stats_custom), independent of any manual override on fc_products.
 // Replacement parts are a third sales type, and they take precedence over the
@@ -628,7 +634,7 @@ export const SkuMasterRepository = {
     }>(
       `SELECT p.master_sku, p.cbm_per_unit::text, p.moq, p.order_multiple, p.fixed_size,
               p.status::text AS status,
-              CASE WHEN p.sales_status IN (${OVERRIDE_STATUS_SQL_LIST}) THEN p.sales_status ELSE NULL END AS sales_status,
+              ${overrideStatusSql} AS sales_status,
               CASE WHEN p.floor_mat_type IN (${FLOOR_MAT_TYPE_SQL_LIST}) THEN p.floor_mat_type ELSE NULL END AS floor_mat_type,
               ${originalOrCustomSql} AS original_or_custom
        FROM shipcore.fc_products p
@@ -699,7 +705,7 @@ export const SkuMasterRepository = {
           importedMoq: row.moq ?? null,
           importedOrderMultiple: row.orderMultiple ?? null,
           importedStatus: row.status ?? null,
-          importedSalesStatus: row.salesStatus ?? null,
+          importedSalesStatus: row.salesStatus === null ? "" : row.salesStatus ?? null,
           importedFloorMatType: row.floorMatType ?? null,
           importedFixedSize: row.fixedSize ?? null,
           importedSalesType: row.originalOrCustom ?? null,
@@ -758,7 +764,13 @@ export const SkuMasterRepository = {
           moq = COALESCE(stg.imported_moq, product.moq),
           order_multiple = COALESCE(stg.imported_order_multiple, product.order_multiple),
           status = COALESCE(stg.imported_status, product.status),
-          sales_status = COALESCE(stg.imported_sales_status, product.sales_status),
+          -- '' in the staging row is In Production: a lifecycle mark is
+          -- cleared, anything else in the column (SWC, Part) is left.
+          sales_status = CASE
+            WHEN stg.imported_sales_status = '' THEN
+              CASE WHEN product.sales_status IN (${OVERRIDE_STATUS_SQL_LIST}) THEN NULL ELSE product.sales_status END
+            ELSE COALESCE(stg.imported_sales_status, product.sales_status)
+          END,
           floor_mat_type = COALESCE(stg.imported_floor_mat_type, product.floor_mat_type),
           fixed_size = COALESCE(stg.imported_fixed_size, product.fixed_size),
           -- Written only when the cell differs from what the SKU reads as now.
@@ -803,7 +815,7 @@ export const SkuMasterRepository = {
           COALESCE(imported_moq, default_moq),
           COALESCE(imported_order_multiple, default_order_multiple),
           COALESCE(imported_cbm_per_unit, default_cbm_per_unit),
-          case_qty, weight_kg, imported_sales_status, imported_floor_mat_type, COALESCE(imported_fixed_size, FALSE),
+          case_qty, weight_kg, NULLIF(imported_sales_status, ''), imported_floor_mat_type, COALESCE(imported_fixed_size, FALSE),
           imported_sales_type,
           NOW(), NOW()
         FROM stg_excel_sku stg

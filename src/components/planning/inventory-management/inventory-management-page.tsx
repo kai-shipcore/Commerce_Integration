@@ -4,9 +4,10 @@
  * Code Guide:
  * Inventory Management page: every SKU in SKU Master, active and inactive, with
  * its stock split by warehouse. Demand Planning shows active SKUs only; this is
- * where TBD and Discontinued SKUs are reviewed. A row whose stock comes from
+ * where Discontinued and Blocked SKUs are reviewed. A row whose stock comes from
  * another SKU says so under the SKU, with the source SKU and the units.
- * Read-only: Status and Sales Status are edited in SKU Master.
+ * Read-only: Sales Status (Sellable / Blocked) and Production Status, in
+ * Workbench's words, are edited in SKU Master.
  *
  * Stock is what the last Demand Planning Sync wrote: Workbench's, the same
  * numbers as Demand Planning. The header says when that Sync ran. The page
@@ -19,6 +20,7 @@ import { PackageSearch } from "lucide-react";
 import * as XLSX from "xlsx";
 import { apiPath } from "@/lib/api-path";
 import { useI18n } from "@/lib/i18n/i18n-provider";
+import { productionStatusLabel, salesStatusLabel } from "@/lib/planning/sku-status-terms";
 
 type StockQty = { onHand: number; available: number };
 // "other" is in the data for a warehouse the Sync keeps no column for; there
@@ -54,13 +56,13 @@ const WAREHOUSE_COLUMNS: Array<{ key: WarehouseKey; label: string }> = [
   { key: "ttmJefferson", label: "TTM Jeff." },
 ];
 
-/** A SKU with no Hold / Discontinued / TBD set is in production. */
 const IN_PRODUCTION = "In Production";
 const PAGE_SIZE = 200;
 const numberFormat = new Intl.NumberFormat("en-US");
 
+/** The Production Status, in Workbench's words. */
 function salesStatusOf(row: InventoryRow): string {
-  return row.salesStatus ?? IN_PRODUCTION;
+  return productionStatusLabel(row.status, row.salesStatus);
 }
 
 function sortValue(row: InventoryRow, column: SortColumn, measure: Measure): string | number {
@@ -189,8 +191,8 @@ export function InventoryManagementPage() {
       "Product Type": row.categoryCode ?? "",
       "SKU": row.masterSku,
       "Product Name": row.productName ?? "",
-      "DP Status": row.status,
-      "Sales Status": salesStatusOf(row),
+      "Sales Status": salesStatusLabel(row.status),
+      "Production Status": salesStatusOf(row),
       "Original/Custom": row.originalOrCustom,
       ...Object.fromEntries(WAREHOUSE_COLUMNS.flatMap((warehouse) => [
         [`${warehouse.label} On Hand`, row.warehouses[warehouse.key].onHand],
@@ -219,8 +221,8 @@ export function InventoryManagementPage() {
             <h1 className="text-lg font-semibold">{pick("재고 관리", "Inventory Management")}</h1>
             <p className="mt-1 max-w-3xl text-xs text-muted-foreground">
               {pick(
-                "SKU Master의 모든 SKU(Active, Inactive)의 창고별 재고입니다. 마지막 Demand Planning Sync 기준 Workbench 재고로, Demand Planning과 같은 숫자입니다. Status와 Sales Status는 SKU Master에서 수정합니다.",
-                "Stock by warehouse for every SKU in SKU Master, active and inactive. It is Workbench's stock as of the last Demand Planning Sync, the same numbers as Demand Planning. Status and Sales Status are edited in SKU Master.",
+                "SKU Master의 모든 SKU(Active, Inactive)의 창고별 재고입니다. 마지막 Demand Planning Sync 기준 Workbench 재고로, Demand Planning과 같은 숫자입니다. Sales Status와 Production Status는 SKU Master에서 수정합니다.",
+                "Stock by warehouse for every SKU in SKU Master, active and inactive. It is Workbench's stock as of the last Demand Planning Sync, the same numbers as Demand Planning. Sales Status and Production Status are edited in SKU Master.",
               )}
             </p>
             {stockSyncedAt ? (
@@ -258,8 +260,8 @@ export function InventoryManagementPage() {
 
       <div className="grid grid-cols-4 border-b border-[#e2dfd8] bg-[#f8f7f4]">
         <Stat label={pick("전체 SKU", "All SKUs")} value={counts.total} />
-        <Stat label={pick("Demand Pilot Active", "Active in Demand Pilot")} value={counts.active} />
-        <Stat label={pick("Demand Pilot Inactive", "Inactive in Demand Pilot")} value={counts.inactive} />
+        <Stat label="Sellable" value={counts.active} />
+        <Stat label="Blocked" value={counts.inactive} />
         <Stat label={pick("다른 SKU 재고 포함", "With stock from another SKU")} value={counts.fromOtherSku} tone="source" />
       </div>
 
@@ -274,13 +276,13 @@ export function InventoryManagementPage() {
           <option value="all">{pick("제품 유형: 전체", "Product Type: All")}</option>
           {typeOptions.map((option) => <option key={option} value={option}>{option}</option>)}
         </select>
-        <select aria-label="Status" className={selectClass} value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); resetPage(); }}>
-          <option value="all">{pick("DP Status: 전체", "DP Status: All")}</option>
-          <option value="active">{pick("DP Active", "DP: Active")}</option>
-          <option value="inactive">{pick("DP Inactive", "DP: Inactive")}</option>
-        </select>
-        <select aria-label="Sales Status" className={selectClass} value={salesStatusFilter} onChange={(event) => { setSalesStatusFilter(event.target.value); resetPage(); }}>
+        <select aria-label="Sales Status" className={selectClass} value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); resetPage(); }}>
           <option value="all">{pick("Sales Status: 전체", "Sales Status: All")}</option>
+          <option value="active">Sellable</option>
+          <option value="inactive">Blocked</option>
+        </select>
+        <select aria-label="Production Status" className={selectClass} value={salesStatusFilter} onChange={(event) => { setSalesStatusFilter(event.target.value); resetPage(); }}>
+          <option value="all">{pick("Production Status: 전체", "Production Status: All")}</option>
           {salesStatusOptions.map((option) => <option key={option} value={option}>{option}</option>)}
         </select>
         <select aria-label="Original/Custom" className={selectClass} value={salesTypeFilter} onChange={(event) => { setSalesTypeFilter(event.target.value); resetPage(); }}>
@@ -312,8 +314,8 @@ export function InventoryManagementPage() {
           <SortHeader label={pick("유형", "Type")} column="type" sortColumn={sortColumn} direction={sortDirection} onSort={toggleSort} />
           <SortHeader label="SKU" column="sku" sortColumn={sortColumn} direction={sortDirection} onSort={toggleSort} />
           <span>{pick("제품명", "Product")}</span>
-          <SortHeader label="DP Status" column="status" sortColumn={sortColumn} direction={sortDirection} onSort={toggleSort} />
-          <SortHeader label="Sales Status" column="salesStatus" sortColumn={sortColumn} direction={sortDirection} onSort={toggleSort} />
+          <SortHeader label="Sales Status" column="status" sortColumn={sortColumn} direction={sortDirection} onSort={toggleSort} />
+          <SortHeader label="Production Status" column="salesStatus" sortColumn={sortColumn} direction={sortDirection} onSort={toggleSort} />
           <SortHeader label="Orig/Custom" column="salesType" sortColumn={sortColumn} direction={sortDirection} onSort={toggleSort} />
           {WAREHOUSE_COLUMNS.map((warehouse) => (
             <SortHeader key={warehouse.key} label={warehouse.label} column={warehouse.key} sortColumn={sortColumn} direction={sortDirection} onSort={toggleSort} align="right" />
@@ -354,7 +356,7 @@ export function InventoryManagementPage() {
                     ? "border-[#e2dfd8] bg-[#f0eee9] text-muted-foreground"
                     : "border-[#b7e0c4] bg-[#eefaf1] text-[#1a7f3c]"}`}
                   >
-                    {inactive ? "Inactive" : "Active"}
+                    {salesStatusLabel(row.status)}
                   </span>
                 </span>
                 <span>

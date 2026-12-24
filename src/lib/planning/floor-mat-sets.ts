@@ -9,8 +9,12 @@
 export const FLOOR_MAT_TYPES = ["1+2 Set", "1+2+3 Set", "1st Row", "2nd Row", "3rd Row"] as const;
 export type FloorMatType = (typeof FLOOR_MAT_TYPES)[number];
 
-/** Lifecycle overrides stored independently in fc_products.sales_status. */
-export const OVERRIDE_SALES_STATUSES = ["Hold", "Discontinued", "TBD"] as const;
+/**
+ * Lifecycle marks stored in fc_products.sales_status. On screen they are
+ * Workbench's Production Status: Hold reads "On Hold" (`sku-status-terms.ts`).
+ * TBD was a third one until 2026-12-24; a stored TBD reads Discontinued.
+ */
+export const OVERRIDE_SALES_STATUSES = ["Hold", "Discontinued"] as const;
 export type OverrideSalesStatus = (typeof OVERRIDE_SALES_STATUSES)[number];
 
 const statusKey = (value: string) =>
@@ -19,10 +23,15 @@ const statusKey = (value: string) =>
     .replace(/\(\s*-c\s*\)/g, "") // the sheet writes "1+2+3 Set (-C)"
     .replace(/\s+/g, "");
 
-const STATUS_BY_KEY = new Map(OVERRIDE_SALES_STATUSES.map((value) => [statusKey(value), value] as const));
+const STATUS_BY_KEY = new Map<string, (typeof OVERRIDE_SALES_STATUSES)[number]>([
+  ...OVERRIDE_SALES_STATUSES.map((value) => [statusKey(value), value] as const),
+  // Workbench's word for Hold, and the old TBD of files made before it went.
+  ["onhold", "Hold"],
+  ["tbd", "Discontinued"],
+]);
 const FLOOR_MAT_TYPE_BY_KEY = new Map(FLOOR_MAT_TYPES.map((value) => [statusKey(value), value] as const));
 
-/** Case- and spacing-insensitive match ("1+2set", "1+2+3 Set (-C)", "hold"). */
+/** Case- and spacing-insensitive match ("hold", "On Hold", "discontinued"; "TBD" reads Discontinued). */
 export function parseOverrideSalesStatus(value: unknown): OverrideSalesStatus | undefined {
   return STATUS_BY_KEY.get(statusKey(String(value ?? "")));
 }

@@ -302,7 +302,10 @@ describe("SkuMasterRepository.applyExcelImport", () => {
     const productUpdate = clientQueryMock.mock.calls.find(([sql]) =>
       typeof sql === "string" && sql.includes("UPDATE shipcore.fc_products"));
     expect(productUpdate?.[0]).toContain("status = COALESCE(stg.imported_status");
-    expect(productUpdate?.[0]).toContain("sales_status = COALESCE(stg.imported_sales_status");
+    expect(productUpdate?.[0]).toContain("ELSE COALESCE(stg.imported_sales_status, product.sales_status)");
+    // In Production in the file ('' in staging) clears a lifecycle mark and nothing else.
+    expect(productUpdate?.[0]).toContain("WHEN stg.imported_sales_status = '' THEN");
+    expect(productUpdate?.[0]).toContain("CASE WHEN product.sales_status IN ('Hold', 'Discontinued', 'TBD') THEN NULL ELSE product.sales_status END");
     // Original/Custom: staged, and stored only where it differs from what the SKU reads as now.
     expect(stagingInsert?.[1]?.[16]).toEqual(["Custom"]);
     expect(productUpdate?.[0]).toContain("stg.imported_sales_type IS DISTINCT FROM (CASE WHEN BTRIM(product.master_sku)");

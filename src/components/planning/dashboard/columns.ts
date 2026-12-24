@@ -254,7 +254,7 @@ export const ALL_COLS: ColDef[] = [
   { id: "workflow_note_2", grp: "fix", label: "Note 2",      w: 110, align: "left", tint: "",        gh: "gh-fix",    val: (r) => r.workflow_note_2 ?? "", sortVal: (r) => r.workflow_note_2 ?? "" },
   { id: "workflow_note_3", grp: "fix", label: "Note 3",      w: 110, align: "left", tint: "",        gh: "gh-fix",    val: (r) => r.workflow_note_3 ?? "", sortVal: (r) => r.workflow_note_3 ?? "" },
   { id: "back",      grp: "fix", label: "Back",             w: 38,  align: "num",  tint: "",        gh: "gh-fix",    val: (r) => { const b = r.back || 0; return b < 0 ? { html: `<span class="bo-pos">${b}</span>` } : (b || ""); }, sortVal: (r) => r.back ?? 0 },
-  { id: "status",    grp: "fix", label: "Sales\nStatus",    w: 72,  align: "ctr",  tint: "",        gh: "gh-fix",    val: (r) => ({ html: `<span class="sc ${r.sales_status === "Custom" ? "sc-cust" : r.sales_status === "Part" ? "sc-part" : r.sales_status === "Hold" ? "sc-hold" : r.sales_status === "Discontinued" ? "sc-disc" : r.sales_status === "TBD" ? "sc-tbd" : r.sales_status === "SWC" ? "sc-swc" : "sc-orig"}">${r.sales_status || ""}</span>` }), sortVal: (r) => r.sales_status ?? "" },
+  { id: "status",    grp: "fix", label: "Sales\nStatus",    w: 72,  align: "ctr",  tint: "",        gh: "gh-fix",    val: (r) => ({ html: `<span class="sc ${r.sales_status === "Custom" ? "sc-cust" : r.sales_status === "Part" ? "sc-part" : r.sales_status === "Hold" ? "sc-hold" : r.sales_status === "Discontinued" ? "sc-disc" : r.sales_status === "SWC" ? "sc-swc" : "sc-orig"}">${salesStatusCellLabel(r.sales_status)}</span>` }), sortVal: (r) => r.sales_status ?? "" },
   { id: "floor_mat_type", grp: "fix", label: "Floor Mat\nType", w: 86, align: "ctr", tint: "", gh: "gh-fix", val: (r) => r.floor_mat_type ?? "", sortVal: (r) => r.floor_mat_type ?? "" },
   // Ticked on SKU Master: a product that never sells as Custom. Its T.Avg
   // current is held while it is sold out (see sales-hold.ts).
@@ -569,8 +569,17 @@ export function loadSavedHeaderHeight(): number {
 export type SalesStatus = DemandRow["sales_status"];
 
 export const SALES_STATUS_VALUES: SalesStatus[] = [
-  "Original", "Custom", "Part", "SWC", "Hold", "Discontinued", "TBD",
+  "Original", "Custom", "Part", "SWC", "Hold", "Discontinued",
 ];
+
+/**
+ * What the status cell and its filter show for a row's value. The value "Hold"
+ * stays as it is stored (saved filters and formulas hold it); on screen it is
+ * Workbench's "On Hold".
+ */
+export function salesStatusCellLabel(status: string | null | undefined): string {
+  return status === "Hold" ? "On Hold" : status || "";
+}
 
 export { FLOOR_MAT_TYPES };
 export type { FloorMatType };
