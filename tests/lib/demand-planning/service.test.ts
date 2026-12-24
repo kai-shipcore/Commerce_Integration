@@ -30,6 +30,7 @@ const repositoryMock = {
 // The Sync's stock read. By default it hands back what the test set on
 // `getInventoryByWarehouse`, as Workbench's stock.
 const readStockForSyncMock = vi.fn();
+const readStockAsOfMock = vi.fn();
 
 const getCacheMock = vi.fn();
 const setCacheMock = vi.fn();
@@ -80,7 +81,7 @@ vi.mock("@/lib/workbench-products/service", () => ({
 }));
 const productsApplied = { status: "applied", products: 3, added: 0, statusChanged: 0, deactivated: 0 };
 vi.mock("@/lib/workbench-stock/service", () => ({
-  WorkbenchStockService: { readForSync: readStockForSyncMock },
+  WorkbenchStockService: { readForSync: readStockForSyncMock, readAsOf: readStockAsOfMock },
 }));
 
 const { DemandPlanningService } = await import("@/lib/demand-planning/service");
@@ -107,6 +108,7 @@ beforeEach(() => {
   repositoryMock.getZeroMarks.mockResolvedValue([]);
   repositoryMock.getVelocitySnapshot.mockResolvedValue([]);
   repositoryMock.getInventorySnapshotAsOf.mockResolvedValue([]);
+  readStockAsOfMock.mockResolvedValue(null);
   repositoryMock.getInventoryHistoryCoverage.mockResolvedValue(null);
   repositoryMock.getVelocityHistoryMinDate.mockResolvedValue(null);
   getCacheMock.mockResolvedValue(null);
@@ -599,6 +601,71 @@ describe("DemandPlanningService.getDashboardData — historical inventory", () =
 
     // floor(105 / total_avg_real 10) — against current stock it would be 4.
     expect(row.sod_days_raw).toBe(10);
+  });
+
+  describe("from Workbench's daily snapshot", () => {
+    const workbenchRow = (overrides: Record<string, unknown> = {}) => ({
+      master_sku: "SKU-1", west_stock: 70, east_stock: 20, total_stock: 90, back: 0,
+      west_available_stock: 60, east_available_stock: 15,
+      fullerton_stock: 50, canary_stock: 0, ttm_stock: 12, ttm_jeff_stock: 8, dream_trans_stock: 20, linkone_stock: 0,
+      fullerton_available_stock: 45, canary_available_stock: 0, ttm_available_stock: 9, ttm_jeff_available_stock: 6,
+      dream_trans_available_stock: 15, linkone_available_stock: 0,
+      ...overrides,
+    });
+
+    it("reads the day's stock by warehouse, keeping transit current", async () => {
+      readStockAsOfMock.mockResolvedValue([workbenchRow()]);
+
+      const result = await DemandPlanningService.getDashboardData({ ...baseQuery, asOf: "2026-12-10" });
+      const row = result.data.rows[0];
+
+      expect(readStockAsOfMock).toHaveBeenCalledWith("2026-12-10");
+      // 60 + 15 available that day, plus the 5 in transit today.
+      expect(row.total_stock).toBe(80);
+      expect(row.transit_stock).toBe(5);
+      expect(row.west_stock).toBe(70);
+      expect(row.east_available_stock).toBe(15);
+      expect(row.fullerton_available_stock).toBe(45);
+      expect(row.ttm_jeff_stock).toBe(8);
+      expect(result.data.inventory_historical).toBe(true);
+      expect(result.data.inventory_snapshot_date).toBe("2026-12-10");
+    });
+
+    it("takes the back order from the inventory history, which the snapshot does not keep", async () => {
+      readStockAsOfMock.mockResolvedValue([workbenchRow()]);
+      repositoryMock.getInventorySnapshotAsOf.mockResolvedValue([snapshot({ available_stock: 999, backorder: 4 })]);
+
+      const row = (await DemandPlanningService.getDashboardData({ ...baseQuery, asOf: "2026-12-10" })).data.rows[0];
+
+      expect(row.back).toBe(-4);
+      expect(row.total_stock).toBe(80);
+    });
+
+    it("reads a SKU the snapshot does not hold as no stock that day, not as today's", async () => {
+      readStockAsOfMock.mockResolvedValue([workbenchRow({ master_sku: "SOME-OTHER-SKU" })]);
+
+      const row = (await DemandPlanningService.getDashboardData({ ...baseQuery, asOf: "2026-12-10" })).data.rows[0];
+
+      expect(row.total_stock).toBe(5);
+      expect(row.west_available_stock).toBe(0);
+      expect(row.fullerton_stock).toBe(0);
+      expect(row.back).toBe(0);
+    });
+
+    it("reads the inventory history when Workbench has no snapshot of the day", async () => {
+      readStockAsOfMock.mockResolvedValue(null);
+      repositoryMock.getInventorySnapshotAsOf.mockResolvedValue([snapshot()]);
+
+      const row = (await DemandPlanningService.getDashboardData({ ...baseQuery, asOf: "2026-08-12" })).data.rows[0];
+
+      expect(row.total_stock).toBe(105);
+      expect(row.west_stock).toBeNull();
+    });
+
+    it("does not read it for today", async () => {
+      await DemandPlanningService.getDashboardData(baseQuery);
+      expect(readStockAsOfMock).not.toHaveBeenCalled();
+    });
   });
 
   it("falls back to current stock for a SKU the history does not cover", async () => {

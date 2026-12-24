@@ -3,12 +3,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const feedMock = vi.fn();
 const workbenchMock = vi.fn();
 const notCountedMock = vi.fn();
+const asOfMock = vi.fn();
 
 vi.mock("@/lib/demand-planning/repository", () => ({
   DemandPlanningRepository: { getInventoryByWarehouse: feedMock },
 }));
 vi.mock("@/lib/workbench-stock/repository", () => ({
-  WorkbenchStockRepository: { getStockByWarehouse: workbenchMock, getWarehousesNotCounted: notCountedMock },
+  WorkbenchStockRepository: {
+    getStockByWarehouse: workbenchMock,
+    getWarehousesNotCounted: notCountedMock,
+    getStockByWarehouseAsOf: asOfMock,
+  },
 }));
 
 const { WorkbenchStockService, configuredStockSource } = await import("@/lib/workbench-stock/service");
@@ -110,5 +115,35 @@ describe("WorkbenchStockService.readForSync", () => {
       reason: "canceling statement due to statement timeout",
     });
     expect(feedMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("WorkbenchStockService.readAsOf", () => {
+  it("reads the day's snapshot", async () => {
+    asOfMock.mockResolvedValue([{ master_sku: "CC-A", total_stock: 3 }]);
+    expect(await WorkbenchStockService.readAsOf("2026-12-10")).toEqual([{ master_sku: "CC-A", total_stock: 3 }]);
+    expect(asOfMock).toHaveBeenCalledWith("2026-12-10");
+  });
+
+  it("does not ask for a day before the first snapshot", async () => {
+    expect(await WorkbenchStockService.readAsOf("2026-12-01")).toBeNull();
+    expect(asOfMock).not.toHaveBeenCalled();
+    asOfMock.mockResolvedValue([{ master_sku: "CC-A" }]);
+    expect(await WorkbenchStockService.readAsOf("2026-12-02")).toEqual([{ master_sku: "CC-A" }]);
+  });
+
+  it("is null for a day with no snapshot, without a connection, and when the read fails", async () => {
+    asOfMock.mockResolvedValue([]);
+    expect(await WorkbenchStockService.readAsOf("2026-12-10")).toBeNull();
+    asOfMock.mockResolvedValue(null);
+    expect(await WorkbenchStockService.readAsOf("2026-12-10")).toBeNull();
+    asOfMock.mockRejectedValue(new Error("statement timeout"));
+    expect(await WorkbenchStockService.readAsOf("2026-12-10")).toBeNull();
+  });
+
+  it("is null when the env says the feed", async () => {
+    vi.stubEnv("STOCK_SOURCE", "feed");
+    expect(await WorkbenchStockService.readAsOf("2026-12-10")).toBeNull();
+    expect(asOfMock).not.toHaveBeenCalled();
   });
 });

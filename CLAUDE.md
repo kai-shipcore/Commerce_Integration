@@ -145,8 +145,9 @@ Where the two differ, Workbench's number is the one to trust.
   - **Only the six warehouses the Sync keeps a column for.** A warehouse Workbench adds
     is in neither page until it has a column (`warehousesNotCounted` in the comparison).
 - **Still on the feed** (`ecommerce_data.coverland_inventory_by_warehouse`): SKU Master's
-  Sync Inventory, for names and categories. The As of view and the OOS episodes stay on
-  `vw_coverland_inventory_history`: Workbench's daily snapshots start 2026-12-02.
+  Sync Inventory, for names and categories. The OOS episodes stay on
+  `vw_coverland_inventory_history`. The As of view reads Workbench's daily snapshots from
+  2026-12-02 and that view before (see "The As-of date replays…").
 - **Not done yet:** CBM / MOQ from Workbench.
 
 ### The SKU list and SKU status are Workbench's master products
@@ -617,7 +618,20 @@ The Demand Planning toolbar's As of control (`?asOf=`) recomputes the view for a
 date. Two sources can actually answer for a past date, and only two:
 
 - **Sales** — `fc_velocity_*_snapshot`, re-aggregated by `getVelocitySnapshot`.
-- **Stock** — Supabase `ecommerce_data.vw_coverland_inventory_history`, via
+- **Stock, from 2026-12-02** — Workbench's daily snapshot
+  (`workbench_public.inventory_daily_snapshot_view`, `WorkbenchStockService.readAsOf`;
+  Taeho, 2026-12-24): every inventory row as it stood at the end of that day in LA (taken
+  at 07:00 UTC the next day). The same figures the Sync writes for today (on hand less
+  unsellable, Workbench's available), **by warehouse**, so the warehouse columns are that
+  day's and not blanked. About five seconds a day.
+  - **Read under the product's current SKU** (joined by master product id): the snapshot's
+    own `master_product_sku` is the code of that day, which a rename has since changed.
+  - **A SKU the snapshot does not hold had no stock that day**, not today's.
+  - **Back order still comes from the inventory history below**: Workbench keeps today's
+    only.
+  - A day with no snapshot, a read that fails, or `STOCK_SOURCE=feed` reads the history
+    below, as before. `inventory_by_warehouse` in the response says which one answered.
+- **Stock, before 2026-12-02** — Supabase `ecommerce_data.vw_coverland_inventory_history`, via
   `getInventorySnapshotAsOf`. That view is a **change log**, not a daily snapshot: a SKU
   gets a row only on a day it moved (~500 rows/day against ~11.3k SKUs). The state as of a
   date is each SKU's most recent row at or before it, carried forward. `snapshot_date = D`
@@ -626,8 +640,8 @@ date. Two sources can actually answer for a past date, and only two:
 Everything else is current and stays current, because nothing records its past:
 `transit_stock` (`fc_transit_records` logs no status change and hard-deletes), remaining /
 mistake (`fc_available_stock.total_qty` is mutated in place), and container quantities
-(`fc_container_audit_log` stores `items_update` as `{skuCount, totalQty}` only). Per-warehouse
-stock is blanked to `null` on a historical view rather than shown — the history keeps SKU
+(`fc_container_audit_log` stores `items_update` as `{skuCount, totalQty}` only). Before
+2026-12-02 per-warehouse stock is blanked to `null` on a historical view rather than shown — the history keeps SKU
 totals, and the two columns it does carry (`fullerton_qty`, `ttmgroup_qty`) do not map onto
 the five buckets the grid shows. A historical view is therefore *that day's sales and stock
 against today's transit and container plan*, and the toolbar says so.

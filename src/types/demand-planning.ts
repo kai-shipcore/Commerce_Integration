@@ -221,10 +221,13 @@ export interface DemandPlanningData {
   sales_synced_at?: string | null;
   /** The date the figures are computed against — the As of date, or today. */
   as_of?: string;
-  /** True when stock figures came from the inventory history rather than
-   *  fc_stats, i.e. the per-warehouse columns are blank and transit,
+  /** True when stock figures are a past day's rather than fc_stats': transit,
    *  remaining/mistake and the containers are still current. */
   inventory_historical?: boolean;
+  /** True when that past day is Workbench's daily snapshot (from 2026-12-02):
+   *  the per-warehouse columns are that day's. False on the older inventory
+   *  history, which keeps SKU totals only, so those columns are blank. */
+  inventory_by_warehouse?: boolean;
   /** Newest day the replayed inventory actually came from. The history only
    *  records a SKU on days it moved, so this trails the As of date. */
   inventory_snapshot_date?: string | null;
