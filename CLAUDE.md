@@ -138,8 +138,49 @@ Where the two differ, Workbench's number is the one to trust.
   Management page, the Inventory page and SKU Master's Sync Inventory, so those can show
   stock Demand Planning reads as 0. The As of view and the OOS episodes stay on
   `vw_coverland_inventory_history`: Workbench's daily snapshots start 2026-12-02.
-- **Not done yet:** the SKU list and status from Workbench's master products (a SKU
-  Workbench lacks is to be set Inactive, not deleted), CBM / MOQ, and the pages above.
+- **Not done yet:** CBM / MOQ from Workbench, and the pages above.
+
+### The SKU list and SKU status are Workbench's master products
+
+Which SKUs exist and whether one is Active is read from Workbench (Taeho, 2026-12-23;
+`src/lib/workbench-products/`, `src/lib/planning/workbench-product-status.ts`).
+
+- **The mapping** (Workbench keeps two statuses, production and sales): Active with no
+  mark is In Production + Sellable; Hold is On Hold + Sellable; Discontinued and TBD are
+  both Discontinued + Sellable; Inactive is Discontinued + Blocked. DP's statuses were
+  written to Workbench this way on 2026-12-21.
+- **TBD and Discontinued are one status in Workbench.** Read back, a SKU marked TBD here
+  keeps TBD and any other reads Discontinued. A SKU set to TBD in DP is therefore TBD only
+  in DP.
+- **Read in the Sync** (`WorkbenchProductService.apply`, in `refreshStats` before Step 1a
+  and once more after the SWC step, and after SKU Master's Sync Inventory): a master
+  product missing here is added, every SKU takes Workbench's status, and **a SKU with no
+  Workbench master product is set Inactive**. Nothing is deleted: the row keeps its
+  settings, sales and container lines. A change made in Workbench shows after the next
+  Sync. Workbench drafts do not count as products.
+- **A SKU set Active here that Workbench lacks goes back to Inactive on the next Sync.**
+  To plan a SKU, register it in Workbench. On 2026-12-23 that was 138 Active SKUs (floor
+  mats `CA-FM-TX-80-…`, seat cover parts, codes the Custom sales view makes up,
+  accessories).
+- **No SKU is set Inactive when more than a tenth of the Active ones are missing from
+  Workbench's list** (`MAX_DEACTIVATED_SHARE`): that is a list cut short. The job result
+  says so (`notDeactivated`).
+- **The sales backfill adds only SKUs Workbench has** (`registered`). A code found in sales
+  that is not registered there is not added: its sales stay in the snapshot and show once
+  it is registered. With Workbench unreadable the backfill adds what it found, as before.
+- **A status changed on SKU Master is sent to Workbench first** (`send`: the edit, the
+  deactivate, and the rows of an Excel import whose status changes), through
+  `POST /api/v1/master-products/{id}/change-status`. Workbench's refusal is a 400 with
+  nothing saved. Setting a SKU Active that Workbench has no master product for is
+  refused. With `WORKBENCH_API_*` unset nothing is sent, and the next Sync puts
+  Workbench's status back.
+- **Read through the lookup DB** (`workbench_public.master_product_view`), like the stock.
+  An empty or failed read changes nothing: it is reported in the job result
+  (`workbenchProducts`) and the SKUs stay as they were.
+- **Names and categories still come from the ShipHero feed** (SKU Master's Sync Inventory,
+  `upsertProductsFromSync`): Workbench's master product has no name. The insert-only rule
+  above still holds for the backfill itself; it is `apply` that now sets status, on every
+  Sync, so a manual Inactive that was not sent to Workbench does not last.
 
 ### Dates: order date is UTC, the planning business day is LA
 

@@ -33,6 +33,12 @@ vi.mock("@/lib/auth", () => ({ auth: authMock }));
 const invalidateDashboardMock = vi.fn();
 vi.mock("@/lib/planning/dashboard-cache", () => ({ invalidatePlanningDashboardCache: invalidateDashboardMock }));
 
+const applyWorkbenchProductsMock = vi.fn();
+const sendStatusMock = vi.fn();
+vi.mock("@/lib/workbench-products/service", () => ({
+  WorkbenchProductService: { apply: applyWorkbenchProductsMock, send: sendStatusMock },
+}));
+
 const { SkuMasterService } = await import("@/lib/sku-master/service");
 
 beforeEach(() => {
@@ -40,6 +46,8 @@ beforeEach(() => {
   authMock.mockResolvedValue({ user: { id: "u1", name: "Tester", email: "t@example.com" } });
   // SKU Master spells every SKU in upper case unless a test says otherwise.
   repositoryMock.getStoredSkuSpellings.mockResolvedValue(new Map());
+  repositoryMock.findExistingValuesBySkus.mockResolvedValue(new Map());
+  applyWorkbenchProductsMock.mockResolvedValue({ status: "applied", products: 2, added: 0, statusChanged: 0, deactivated: 0 });
   floorMatSetRepositoryMock.findBySkus.mockResolvedValue(new Map());
   floorMatSetRepositoryMock.findExistingProductSkus.mockResolvedValue(new Set());
 });
@@ -133,7 +141,7 @@ describe("SkuMasterService.syncFromInventory", () => {
     const result = await SkuMasterService.syncFromInventory();
 
     expect(repositoryMock.upsertProductsFromSync).toHaveBeenCalledWith(["A", "B"]);
-    expect(result).toEqual({ sourceRows: 10, upserted: 2 });
+    expect(result).toMatchObject({ sourceRows: 10, upserted: 2 });
   });
 });
 
@@ -592,5 +600,63 @@ describe("SkuMasterService status change reaches Demand Planning", () => {
       SkuMasterService.updateProduct({ masterSku: "SKU-1", status: "inactive" } as never, null)
     ).rejects.toThrow(NotFoundError);
     expect(invalidateDashboardMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("SkuMasterService sends a status change to Workbench first", () => {
+  const existing = (status: "active" | "inactive", salesStatus: string | null) =>
+    new Map([["SKU-1", { status, salesStatus }]]);
+
+  it("sends the new status before saving an edit", async () => {
+    repositoryMock.findExistingValuesBySkus.mockResolvedValue(existing("active", null));
+    repositoryMock.updateProduct.mockResolvedValue(true);
+
+    await SkuMasterService.updateProduct({ masterSku: "SKU-1", salesStatus: "Hold" } as never, null);
+
+    expect(sendStatusMock).toHaveBeenCalledWith("SKU-1", "active", "Hold", "Tester");
+    expect(sendStatusMock.mock.invocationCallOrder[0]).toBeLessThan(repositoryMock.updateProduct.mock.invocationCallOrder[0]);
+  });
+
+  it("saves nothing when Workbench refuses", async () => {
+    repositoryMock.findExistingValuesBySkus.mockResolvedValue(existing("inactive", null));
+    sendStatusMock.mockRejectedValueOnce(new ValidationError("SKU-1 is not a master product in Workbench."));
+
+    await expect(SkuMasterService.updateProduct({ masterSku: "SKU-1", status: "active" } as never, null)).rejects.toThrow(ValidationError);
+    expect(repositoryMock.updateProduct).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing when the edit leaves the status as it is", async () => {
+    repositoryMock.findExistingValuesBySkus.mockResolvedValue(existing("active", "Hold"));
+    repositoryMock.updateProduct.mockResolvedValue(true);
+
+    await SkuMasterService.updateProduct({ masterSku: "SKU-1", status: "active", salesStatus: "Hold", moq: 5 } as never, null);
+    await SkuMasterService.updateProduct({ masterSku: "SKU-1", moq: 6 } as never, null);
+
+    expect(sendStatusMock).not.toHaveBeenCalled();
+    expect(repositoryMock.updateProduct).toHaveBeenCalledTimes(2);
+  });
+
+  it("sends Inactive before deactivating", async () => {
+    repositoryMock.findExistingValuesBySkus.mockResolvedValue(existing("active", "TBD"));
+
+    await SkuMasterService.deactivateProduct("SKU-1", null);
+
+    expect(sendStatusMock).toHaveBeenCalledWith("SKU-1", "inactive", "TBD", "Tester");
+    expect(sendStatusMock.mock.invocationCallOrder[0]).toBeLessThan(repositoryMock.deactivateProduct.mock.invocationCallOrder[0]);
+  });
+
+  it("applies Workbench's master products after Sync Inventory", async () => {
+    repositoryMock.getDistinctMasterSkusFromInventory.mockResolvedValue({ sourceRowCount: 3, masterSkus: ["A"] });
+    repositoryMock.upsertProductsFromSync.mockResolvedValue({ upserted: 1 });
+
+    const result = await SkuMasterService.syncFromInventory();
+
+    expect(result).toEqual({
+      sourceRows: 3,
+      upserted: 1,
+      workbenchProducts: { status: "applied", products: 2, added: 0, statusChanged: 0, deactivated: 0 },
+    });
+    expect(repositoryMock.upsertProductsFromSync.mock.invocationCallOrder[0])
+      .toBeLessThan(applyWorkbenchProductsMock.mock.invocationCallOrder[0]);
   });
 });
