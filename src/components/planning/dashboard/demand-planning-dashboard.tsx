@@ -4666,10 +4666,15 @@ export function DemandPlanningDashboard({ gridMode = "native" }: { gridMode?: "n
             )}
             {isHistoricalDate && (
               <span
-                title={pick(
-                  "판매는 이 날짜 기준으로 다시 집계됩니다.\n재고는 SKU 합계만 재현되며, 창고별 재고는 이력이 없어 —로 표시됩니다.\nTransit 재고, Remaining/Mistake, 컨테이너 목록·수량은 이력이 없어 현재 값 그대로입니다.",
-                  "Sales are re-aggregated for this date.\nStock is replayed as SKU totals only — per-warehouse figures have no history and show as —.\nTransit stock, remaining/mistake and the container list and quantities have no history either, so they stay at today's values.",
-                )}
+                title={data.inventory_by_warehouse
+                  ? pick(
+                      "판매는 이 날짜 기준으로 다시 집계됩니다.\n재고는 Workbench가 그날 끝에 기록한 창고별 재고입니다 (2026-12-02부터).\nTransit 재고, Remaining/Mistake, 컨테이너 목록·수량은 이력이 없어 현재 값 그대로입니다.",
+                      "Sales are re-aggregated for this date.\nStock is Workbench's record of each warehouse at the end of that day (from 2026-12-02).\nTransit stock, remaining/mistake and the container list and quantities have no history, so they stay at today's values.",
+                    )
+                  : pick(
+                      "판매는 이 날짜 기준으로 다시 집계됩니다.\n재고는 SKU 합계만 재현되며, 창고별 재고는 이력이 없어 —로 표시됩니다 (2026-12-02 이전).\nTransit 재고, Remaining/Mistake, 컨테이너 목록·수량은 이력이 없어 현재 값 그대로입니다.",
+                      "Sales are re-aggregated for this date.\nStock is replayed as SKU totals only — per-warehouse figures have no history before 2026-12-02 and show as —.\nTransit stock, remaining/mistake and the container list and quantities have no history either, so they stay at today's values.",
+                    )}
                 style={{
                   fontSize: 10,
                   color: "#1A4FC0",

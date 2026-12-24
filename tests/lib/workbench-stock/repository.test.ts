@@ -77,3 +77,24 @@ describe("WorkbenchStockRepository.getWarehousesNotCounted", () => {
     expect(await WorkbenchStockRepository.getWarehousesNotCounted()).toEqual([]);
   });
 });
+
+describe("WorkbenchStockRepository.getStockByWarehouseAsOf", () => {
+  it("reads one day of the daily snapshot, under the product's current SKU, with no back order", async () => {
+    await WorkbenchStockRepository.getStockByWarehouseAsOf("2026-12-10");
+    const [sql, params] = queryMock.mock.calls[2];
+    expect(params).toEqual(["2026-12-10"]);
+    expect(sql).toContain("FROM workbench_public.inventory_daily_snapshot_view i");
+    expect(sql).toContain("AND i.snapshot_date = $1::date");
+    expect(sql).toContain("JOIN workbench_public.master_product_view mp ON mp.id = i.master_product_id");
+    expect(sql).toContain("mp.sku AS master_sku");
+    expect(sql).toContain("WHERE NOT w.is_manually_managed");
+    expect(sql).toContain("GREATEST(COALESCE(i.on_hand, 0) - COALESCE(i.unsellable, 0), 0) AS stock");
+    expect(sql).not.toContain("shiphero_warehouse_product_view");
+    expect(sql).toContain("THEN available ELSE 0 END)::int AS fullerton_available_stock");
+  });
+
+  it("returns null without a lookup connection", async () => {
+    getLookupPoolMock.mockReturnValue(null);
+    expect(await WorkbenchStockRepository.getStockByWarehouseAsOf("2026-12-10")).toBeNull();
+  });
+});

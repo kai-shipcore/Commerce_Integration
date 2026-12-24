@@ -128,6 +128,12 @@ const STOCK_ROLLUP_KEYS = [
 
 type StockBuckets = Record<(typeof STOCK_ROLLUP_KEYS)[number], number>;
 
+/** A SKU's stock on a past day. `byWarehouse` is set when Workbench's daily snapshot answered. */
+type HistoricalStockRow = InventorySnapshotRow & { byWarehouse?: Record<string, unknown> };
+
+/** A SKU Workbench's snapshot of a day does not hold: nothing in any warehouse. */
+const NO_STOCK_THAT_DAY = { available_stock: 0, backorder: 0, byWarehouse: {} } as const;
+
 /** How far getVelocitySnapshot reaches behind its as-of date to fill the
  *  "previous period" windows. */
 const VELOCITY_WINDOW_LOOKBACK_DAYS = 96;
@@ -234,7 +240,7 @@ export const DemandPlanningService = {
 
     const filters = { mode: query.mode, categoryCodes: query.categoryCodes, inboundStatuses };
 
-    const [containersResult, rowsResult, availStockResult, lastSync, salesSyncedAt, invSnapshotRows, invCoverage, velocityMinDate, colorReferenceRules] = await Promise.all([
+    const [containersResult, rowsResult, availStockResult, lastSync, salesSyncedAt, invSnapshotRows, workbenchAsOfRows, invCoverage, velocityMinDate, colorReferenceRules] = await Promise.all([
       DemandPlanningRepository.getContainerHeaders(query.categoryCodes),
       DemandPlanningRepository.getStatsRows(filters),
       DemandPlanningRepository.getAvailableStockTotals(query.categoryCodes),
@@ -243,6 +249,8 @@ export const DemandPlanningService = {
       isToday
         ? Promise.resolve([] as InventorySnapshotRow[])
         : DemandPlanningRepository.getInventorySnapshotAsOf(todayStr),
+      // Workbench's snapshot of that day, from 2026-12-02; null before it.
+      isToday ? Promise.resolve(null) : WorkbenchStockService.readAsOf(todayStr),
       // Neither lookup may take the dashboard down with it; the date picker
       // just loses the corresponding half of its lower bound.
       DemandPlanningRepository.getInventoryHistoryCoverage().catch(() => null),
@@ -352,9 +360,31 @@ export const DemandPlanningService = {
       inventoryHistoryMinDate,
       velocityMinDate ? addSheetDays(velocityMinDate, VELOCITY_WINDOW_LOOKBACK_DAYS) : null,
     );
-    const invMap = new Map<string, InventorySnapshotRow>();
+    // From 2026-12-02 the stock of a past day is Workbench's daily snapshot
+    // (Taeho, 2026-12-24): the same figures the Sync writes for today, by
+    // warehouse, so the warehouse columns are filled and not blanked. A SKU
+    // the snapshot does not hold had no stock that day. The back order still
+    // comes from the inventory history: Workbench keeps today's only.
+    const invMap = new Map<string, HistoricalStockRow>();
     let inventorySnapshotDate: string | null = null;
-    if (inventoryUsable) {
+    const stockFromWorkbench = workbenchAsOfRows !== null;
+    if (workbenchAsOfRows) {
+      const backorderBySku = new Map(invSnapshotRows.map((row) => [row.master_sku, Number(row.backorder) || 0]));
+      inventorySnapshotDate = todayStr;
+      for (const row of workbenchAsOfRows) {
+        const sku = String(row.master_sku);
+        invMap.set(sku, {
+          master_sku: sku,
+          snapshot_date: todayStr,
+          available_stock: Number(row.west_available_stock ?? 0) + Number(row.east_available_stock ?? 0),
+          backorder: backorderBySku.get(sku) ?? 0,
+          byWarehouse: row,
+        });
+      }
+      for (const [sku, backorder] of backorderBySku) {
+        if (!invMap.has(sku)) invMap.set(sku, { ...NO_STOCK_THAT_DAY, master_sku: sku, snapshot_date: todayStr, backorder });
+      }
+    } else if (inventoryUsable) {
       for (const row of invSnapshotRows) {
         invMap.set(row.master_sku, row);
         if (!inventorySnapshotDate || row.snapshot_date > inventorySnapshotDate) {
@@ -404,10 +434,19 @@ export const DemandPlanningService = {
 
     // Stock the same way: current fc_stats columns, or the inventory history's
     // SKU total (plus current transit) when asOf != today.
-    function effectiveStock(r: Record<string, unknown>, inv: InventorySnapshotRow | undefined): StockBuckets {
+    const invFor = (sku: string): HistoricalStockRow | undefined =>
+      invMap.get(sku) ?? (stockFromWorkbench ? { ...NO_STOCK_THAT_DAY, master_sku: sku, snapshot_date: todayStr } : undefined);
+
+    function effectiveStock(r: Record<string, unknown>, inv: HistoricalStockRow | undefined): StockBuckets {
       const stock = Object.fromEntries(
         STOCK_ROLLUP_KEYS.map((key) => [key, Number(r[key] ?? 0)]),
       ) as StockBuckets;
+      // Workbench's snapshot answers by warehouse; transit stays current.
+      if (inv?.byWarehouse) {
+        for (const key of STOCK_ROLLUP_KEYS) {
+          if (key !== "transit_stock" && key !== "total_stock") stock[key] = Number(inv.byWarehouse[key] ?? 0);
+        }
+      }
       // fc_stats.total_stock is west_available + east_available + transit; the
       // historical equivalent is the view's SKU-total available plus that same
       // (current) transit figure.
@@ -440,7 +479,7 @@ export const DemandPlanningService = {
       const finalSku = toFinalMasterSku(sku);
       if (finalSku === sku) continue;
       const windows = effectiveSalesWindows(r, velEntryFor(r, sku));
-      const stock = effectiveStock(r, invMap.get(sku));
+      const stock = effectiveStock(r, invFor(sku));
       const accumulated = rollupWindows.get(finalSku);
       if (accumulated) {
         // Both remaps can fire independently, so more than one legacy SKU can
@@ -491,7 +530,7 @@ export const DemandPlanningService = {
         ? `${r.latest_eta ?? ""} - (${r.latest_container}) - ${r.latest_qty ?? ""}`
         : "";
 
-      const inv = invMap.get(masterSku);
+      const inv = invFor(masterSku);
       const rolledUpFrom = rollupSources.get(masterSku);
       const ownStock = effectiveStock(r, inv);
       const contributedStock = rollupStock.get(masterSku);
@@ -502,9 +541,10 @@ export const DemandPlanningService = {
         : ownStock;
       const totalStock = stock.total_stock;
       // fc_stats stores back orders negated; the history view stores them positive.
-      const back = inv ? -inv.backorder : (r.back as number);
+      const back = inv ? -inv.backorder || 0 : (r.back as number);
       // Blanked rather than zeroed for a historical date - see the note above.
-      const warehouseStock = <T,>(current: T) => (inv ? null : current);
+      // Workbench's snapshot has the warehouses; the inventory history does not.
+      const warehouseStock = <T,>(current: T) => (inv && !inv.byWarehouse ? null : current);
 
       const skuCross = query.includeContainers ? crossMap.get(masterSku) : undefined;
       const containersObj: Record<string, ContainerRowData> = {};
@@ -844,6 +884,7 @@ export const DemandPlanningService = {
       sales_synced_at: salesSyncedAt,
       as_of: todayStr,
       inventory_historical: invMap.size > 0,
+      inventory_by_warehouse: stockFromWorkbench,
       inventory_snapshot_date: inventorySnapshotDate,
       inventory_history_min_date: inventoryHistoryMinDate,
       sales_history_min_date: velocityMinDate,
