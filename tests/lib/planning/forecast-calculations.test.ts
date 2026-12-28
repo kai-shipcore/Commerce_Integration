@@ -77,6 +77,18 @@ describe("a recorded back order outlives the no-recent-sales rule", () => {
     expect(sheetBaselineBackorderQty("CC-CC-15-CHCM14-DGBK-STR", -1, 0, 1)).toBe(1);
   });
 
+  it("owes only the part of a recorded back order the stock does not fill", () => {
+    // Available is stock less the recorded back order, so the stock is already
+    // spent on it. Total Stock 2, Back -2: nothing is left owed.
+    expect(baselineBackorderQty(0, 5, 2)).toBe(0);
+    expect(sheetBaselineBackorderQty("CA-FM-80-FS-14123-BK-1TO", 0, 5, 2)).toBe(0);
+    // Stock above the back order: filled, with stock left over.
+    expect(baselineBackorderQty(1, 5, 1)).toBe(0);
+    // Stock 1, Back -3: two are still owed, not three.
+    expect(baselineBackorderQty(-2, 5, 3)).toBe(2);
+    expect(baselineBackorderQty(-2, 0, 3)).toBe(2);
+  });
+
   it("changes nothing when there is no recorded back order", () => {
     expect(baselineBackorderQty(-12, 0, 0)).toBe(0);
     expect(baselineBackorderQty(-12, 1, 0)).toBe(12);

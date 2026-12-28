@@ -118,13 +118,20 @@ export function inventoryLifeDays(carryover: number, dailyRate: number, seasonal
  * 30-day sales to zero in the first place.
  *
  * `recordedBackorder` is in positive units, i.e. `-row.back`.
+ *
+ * Only the part the stock on hand does not fill is owed. `availableQty` is
+ * stock less the recorded back order, so stock that fills it has already been
+ * spent on it there. Returning the whole recorded quantity took it off twice
+ * wherever nothing was left over: Total Stock 2 with Back -2 read Avail 0 at
+ * Base, then -2 at the next container (`CA-FM-80-FS-14123-BK-1TO`,
+ * 2026-12-28).
  */
 export function baselineBackorderQty(
   availableQty: number,
   total30d: number,
   recordedBackorder = 0,
 ): number {
-  if (recordedBackorder > 0) return recordedBackorder;
+  if (recordedBackorder > 0) return Math.min(recordedBackorder, Math.max(0, -availableQty));
   return total30d <= 0 ? 0 : Math.max(0, -availableQty);
 }
 
