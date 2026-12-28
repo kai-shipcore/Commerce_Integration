@@ -478,6 +478,34 @@ export const WorkbenchContainerWriter = {
   },
 
   /**
+   * One-off (Taeho, 2026-12-28): a Final container DP saved as Loaded before
+   * Final became Purchase Order Sent is set to Purchase Order Sent. Only one
+   * Workbench still holds as Loaded is moved; with `dryRun` nothing is.
+   */
+  async loadedToPurchaseOrderSent(
+    row: PushableContainerRow,
+    dryRun: boolean,
+  ): Promise<{ status: "moved" | "would_move"; updatedAt: string; workbenchStatus: string } | { status: "not_sent"; reason: string }> {
+    const config = workbenchConfig();
+    if (!config) return { status: "not_sent", reason: "Workbench is not configured" };
+    if (!row.workbench_container_id) return { status: "not_sent", reason: "not in Workbench" };
+    const container = await getContainer(config, row.workbench_container_id);
+    if (!container) return { status: "not_sent", reason: "not in Workbench" };
+    if (container.status !== "CARGO_LOADED") return { status: "not_sent", reason: `${container.status} in Workbench` };
+    if (dryRun) return { status: "would_move", updatedAt: container.updatedAt, workbenchStatus: container.status };
+    try {
+      const moved: WorkbenchContainer = await post(
+        config,
+        `/api/v1/inbound-containers/${encodeURIComponent(container.id)}/update-status`,
+        { status: "PURCHASE_ORDER_SENT", expectedUpdatedAt: container.updatedAt },
+      );
+      return { status: "moved", updatedAt: moved.updatedAt, workbenchStatus: moved.status };
+    } catch (error) {
+      return { status: "not_sent", reason: errorText(error) };
+    }
+  },
+
+  /**
    * A container deleted in DP. A draft is archived in Workbench (it keeps its
    * number there, and making a container of that number again brings it
    * back). Workbench deletes nothing, so a container past Draft stays as it

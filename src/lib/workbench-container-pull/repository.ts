@@ -196,6 +196,22 @@ export const WorkbenchContainerPullRepository = {
     return result.rows.map((row) => row.id);
   },
 
+  /** Ids of linked Final containers DP has as Loaded in Workbench, in id order after `afterId`. */
+  async listLoadedFinalIds(afterId: string, limit: number): Promise<string[]> {
+    const result = await getPrimaryPool().query<{ id: string }>(
+      `SELECT id::text AS id
+         FROM shipcore.fc_containers
+        WHERE status = 'packing_received'
+          AND workbench_container_id IS NOT NULL
+          AND workbench_status = 'CARGO_LOADED'
+          AND id > $1::bigint
+        ORDER BY id
+        LIMIT $2`,
+      [afterId, limit],
+    );
+    return result.rows.map((row) => row.id);
+  },
+
   async listItems(containerId: string, executor: SqlExecutor): Promise<ContainerItemRow[]> {
     const result = await executor.query<ContainerItemRow>(
       `SELECT id::text AS id, master_sku, qty

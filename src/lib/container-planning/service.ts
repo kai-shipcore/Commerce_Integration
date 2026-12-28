@@ -161,7 +161,7 @@ async function saveItem<T>(itemId: number, write: (client: PoolClient) => Promis
 export type WorkbenchLinkOutcome = {
   containerNumber: string;
   status: string;
-  outcome: "linked" | "unlinked" | "not_sent" | "failed";
+  outcome: "linked" | "unlinked" | "moved" | "would_move" | "not_sent" | "failed";
   /** The reason for not_sent and failed. */
   reason?: string;
 };
@@ -238,6 +238,46 @@ export const ContainerPlanningService = {
       }));
     }
     if (outcomes.some((outcome) => outcome.outcome === "unlinked")) await invalidatePlanningDashboardCache();
+    return { outcomes, nextAfterId: ids.length === limit ? ids[ids.length - 1] : null };
+  },
+
+  /**
+   * One-off (Taeho, 2026-12-28): Final is Purchase Order Sent in Workbench.
+   * The Final containers saved before that were set to Loaded there; each one
+   * Workbench still holds as Loaded is set to Purchase Order Sent. `dryRun`
+   * lists what would move and changes nothing. A batch answers `nextAfterId`
+   * until there are no more.
+   */
+  async moveLoadedToPurchaseOrderSent(
+    afterId: string,
+    limit: number,
+    dryRun: boolean,
+  ): Promise<{ outcomes: WorkbenchLinkOutcome[]; nextAfterId: string | null }> {
+    if (!WorkbenchContainerWriter.isConfigured()) throw new ServiceUnavailableError("Workbench is not configured.");
+    const ids = await WorkbenchContainerPullRepository.listLoadedFinalIds(afterId, limit);
+    const outcomes: WorkbenchLinkOutcome[] = [];
+    for (const id of ids) {
+      outcomes.push(await oneAtATime(id, async (): Promise<WorkbenchLinkOutcome> => {
+        const row = await WorkbenchContainerPushRepository.getContainer(id);
+        if (!row) return { containerNumber: `#${id}`, status: "gone", outcome: "not_sent", reason: "deleted" };
+        const base = { containerNumber: row.container_number, status: row.status };
+        if (row.status !== "packing_received") return { ...base, outcome: "not_sent", reason: "not Final" };
+        try {
+          const result = await WorkbenchContainerWriter.loadedToPurchaseOrderSent(row, dryRun);
+          if (result.status === "not_sent") return { ...base, outcome: "not_sent", reason: result.reason };
+          if (result.status === "would_move") return { ...base, outcome: "would_move" };
+          // The stamp is left empty, so the next pull reads the container as Workbench now holds it.
+          await WorkbenchContainerPushRepository.setWorkbenchLink(id, {
+            workbenchContainerId: row.workbench_container_id!,
+            updatedAt: null,
+            workbenchStatus: result.workbenchStatus,
+          });
+          return { ...base, outcome: "moved" };
+        } catch (error) {
+          return { ...base, outcome: "failed", reason: error instanceof Error ? error.message : String(error) };
+        }
+      }));
+    }
     return { outcomes, nextAfterId: ids.length === limit ? ids[ids.length - 1] : null };
   },
 
