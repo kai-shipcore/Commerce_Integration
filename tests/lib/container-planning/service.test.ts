@@ -57,6 +57,7 @@ const workbenchMock = {
   isConfigured: vi.fn(),
   save: vi.fn(),
   remove: vi.fn(),
+  loadedToPurchaseOrderSent: vi.fn(),
 };
 const workbenchRepositoryMock = {
   getContainer: vi.fn(),
@@ -77,7 +78,7 @@ vi.mock("@/lib/container-planning/repository", () => ({
 vi.mock("@/lib/workbench-container-push/writer", () => ({ WorkbenchContainerWriter: workbenchMock }));
 vi.mock("@/lib/db/primary-db", () => ({ getPrimaryPool: () => POOL }));
 vi.mock("@/lib/workbench-container-push/repository", () => ({ WorkbenchContainerPushRepository: workbenchRepositoryMock }));
-const pullRepositoryMock = { listLinkedDraftIds: vi.fn(), clearLink: vi.fn() };
+const pullRepositoryMock = { listLinkedDraftIds: vi.fn(), listLoadedFinalIds: vi.fn(), clearLink: vi.fn() };
 vi.mock("@/lib/workbench-container-pull/repository", () => ({ WorkbenchContainerPullRepository: pullRepositoryMock }));
 vi.mock("@/lib/planning/dashboard-cache", () => ({ invalidatePlanningDashboardCache: invalidateCacheMock }));
 vi.mock("@/lib/container-audit", () => ({ logContainerAudit: logContainerAuditMock }));
@@ -872,6 +873,47 @@ describe("ContainerPlanningService.releaseDraftsFromWorkbench", () => {
       ],
       nextAfterId: "3",
     });
+  });
+});
+
+describe("ContainerPlanningService.moveLoadedToPurchaseOrderSent", () => {
+  const final = (id: string) => ({
+    id, container_number: `C-${id}`, status: "packing_received", dest_warehouse: "LA", dest_warehouse_name: null,
+    eta_date: null, eta_lax_lgb_date: null, items: [], cbm_capacity: null, note: null, calendar_color: null,
+    workbench_container_id: `wb-${id}`, workbench_updated_at: "2026-12-18T10:00:00.000Z", workbench_status: "CARGO_LOADED",
+  });
+
+  beforeEach(() => {
+    workbenchMock.isConfigured.mockReturnValue(true);
+    pullRepositoryMock.listLoadedFinalIds.mockResolvedValue(["1", "2"]);
+    workbenchRepositoryMock.getContainer.mockImplementation(async (id: string) => final(id));
+  });
+
+  it("moves each one Workbench still holds as Loaded, and leaves the next pull to read it", async () => {
+    workbenchMock.loadedToPurchaseOrderSent
+      .mockResolvedValueOnce({ status: "moved", updatedAt: "2026-12-28T10:00:00.000Z", workbenchStatus: "PURCHASE_ORDER_SENT" })
+      .mockResolvedValueOnce({ status: "not_sent", reason: "IN_TRANSIT in Workbench" });
+
+    const result = await ContainerPlanningService.moveLoadedToPurchaseOrderSent("0", 2, false);
+
+    expect(workbenchRepositoryMock.setWorkbenchLink).toHaveBeenCalledTimes(1);
+    expect(workbenchRepositoryMock.setWorkbenchLink).toHaveBeenCalledWith("1", { workbenchContainerId: "wb-1", updatedAt: null, workbenchStatus: "PURCHASE_ORDER_SENT" });
+    expect(result).toEqual({
+      outcomes: [
+        { containerNumber: "C-1", status: "packing_received", outcome: "moved" },
+        { containerNumber: "C-2", status: "packing_received", outcome: "not_sent", reason: "IN_TRANSIT in Workbench" },
+      ],
+      nextAfterId: "2",
+    });
+  });
+
+  it("changes nothing on a dry run", async () => {
+    workbenchMock.loadedToPurchaseOrderSent.mockResolvedValue({ status: "would_move", updatedAt: "x", workbenchStatus: "CARGO_LOADED" });
+    const result = await ContainerPlanningService.moveLoadedToPurchaseOrderSent("0", 5, true);
+    expect(workbenchMock.loadedToPurchaseOrderSent).toHaveBeenCalledWith(expect.objectContaining({ id: "1" }), true);
+    expect(workbenchRepositoryMock.setWorkbenchLink).not.toHaveBeenCalled();
+    expect(result.outcomes.map((outcome) => outcome.outcome)).toEqual(["would_move", "would_move"]);
+    expect(result.nextAfterId).toBeNull();
   });
 });
 
