@@ -5274,6 +5274,10 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
         return sum + (typeof value === "number" && Number.isFinite(value) ? value : 0);
       }, 0));
     }
+    // Back, in Basic Info, gets a total the same way (planning team,
+    // 2026-12-28). Its cell value is markup for a negative number, so it is
+    // summed from the row.
+    totals.set("back", visibleRows.reduce((sum, row) => sum + (row.back ?? 0), 0));
     return totals;
   }, [visibleRows]);
 
@@ -8286,7 +8290,10 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
       const groupColumnIds = currentGroupChildren
         .map((column) => column.colId)
         .filter((id): id is string => Boolean(id));
-      const totalColumns: ContainerTotalColumn[] = groupId === "stock"
+      // Every stock column has a total. In any other group only a column
+      // that has one (Back) shows it, and the rest hold their width empty.
+      const hasTotals = groupId === "stock" || groupColumnIds.some((columnId) => inventoryColumnTotals.has(columnId));
+      const totalColumns: ContainerTotalColumn[] = hasTotals
         ? groupColumnIds.map((columnId) => {
             const column = baseCandidates.find((candidate) => candidate.id === columnId);
             return {
