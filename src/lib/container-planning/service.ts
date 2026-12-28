@@ -102,8 +102,8 @@ type SaveTarget<T> =
  * A draft is DP's alone until it leaves Draft (Taeho, 2026-12-18): it is a
  * plan still being worked out, and Workbench staff should not see it. Its
  * first save past Draft makes it in Workbench with everything DP keeps. A
- * draft that is linked is one Workbench has already moved on (Purchase Order
- * Sent, Container List Sent count as Draft here), so it is saved there.
+ * draft that is linked is one still in Draft in Workbench from the day drafts
+ * were written there (2026-12-18), so it is saved there.
  */
 function staysInDp(row: { status: string; workbench_container_id: string | null }): boolean {
   return row.status === "draft" && !row.workbench_container_id;

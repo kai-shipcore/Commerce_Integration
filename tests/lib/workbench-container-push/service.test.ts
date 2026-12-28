@@ -45,6 +45,7 @@ type Row = {
   calendar_color: string | null;
   workbench_container_id: string | null;
   workbench_updated_at: string | null;
+  workbench_status?: string | null;
 };
 
 function row(overrides: Partial<Row> = {}): Row {
@@ -147,6 +148,17 @@ describe("prepareContainer", () => {
       null,
     );
     expect(prepared.kind === "ready" && prepared.container.warehouseId).toBe(TTM_ID);
+  });
+
+  it("does not send a Final container Workbench holds before Loaded: the import would set it to Loaded", () => {
+    for (const workbench_status of ["PURCHASE_ORDER_SENT", "CONTAINER_LIST_SENT", "PACKING_LIST_CONFIRMED"]) {
+      expect(prepareContainer(row({ status: "packing_received", workbench_status }), ids, null)).toEqual({
+        kind: "skip",
+        reason: "before Loaded in Workbench: change it in Container Planning or in Workbench",
+      });
+    }
+    expect(prepareContainer(row({ status: "packing_received", workbench_status: "CARGO_LOADED" }), ids, null).kind).toBe("ready");
+    expect(prepareContainer(row({ status: "packing_received", workbench_status: null }), ids, null).kind).toBe("ready");
   });
 
   it("skips a container with a warehouse date when the Workbench warehouse has no time zone", () => {

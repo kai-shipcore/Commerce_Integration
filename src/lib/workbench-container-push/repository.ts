@@ -25,6 +25,8 @@ export type PushableContainerRow = {
   workbench_container_id: string | null;
   /** The `updatedAt` Workbench gave the container when DP last saved or read it; null when DP has not caught up with it. */
   workbench_updated_at: string | null;
+  /** Workbench's own status when DP last saved or read the container; null when it never has. */
+  workbench_status?: string | null;
 };
 
 // Dates go out as text: node-pg turns a DATE into a local-midnight Date,
@@ -41,6 +43,7 @@ const SELECT_CONTAINER = `SELECT c.id::text AS id,
               c.note,
               c.calendar_color,
               c.workbench_container_id::text AS workbench_container_id,
+              c.workbench_status,
               to_char(c.workbench_updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS workbench_updated_at
          FROM shipcore.fc_containers c
          LEFT JOIN shipcore.fc_warehouses w

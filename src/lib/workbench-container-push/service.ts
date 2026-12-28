@@ -34,7 +34,10 @@ import {
  * DP status → Workbench status. A DP status missing here is not sent.
  * Decided 2026-11-16: draft is a plan, not a movement, so it stays in DP.
  * packing_received ("Final" / 최종) is an order whose list is final but which
- * may not be loaded yet; Workbench has no earlier state than CARGO_LOADED.
+ * may not be loaded yet. The whole-container import takes no status earlier
+ * than CARGO_LOADED, and it replaces the status it finds, so a Final
+ * container Workbench holds at an earlier status is not sent this way
+ * (`EARLIER_THAN_IMPORT_TAKES`): sending it would set it to Loaded.
  */
 export const WORKBENCH_STATUS_BY_DP_STATUS = {
   packing_received: "CARGO_LOADED",
@@ -42,6 +45,9 @@ export const WORKBENCH_STATUS_BY_DP_STATUS = {
   // Workbench renamed DELIVERED to ARRIVED (in production since 2026-12-15).
   complete: "ARRIVED",
 } as const;
+
+/** Workbench's statuses of a Final container that the import cannot send. */
+const EARLIER_THAN_IMPORT_TAKES = new Set(["PURCHASE_ORDER_SENT", "CONTAINER_LIST_SENT", "PACKING_LIST_CONFIRMED"]);
 
 type WorkbenchStatus = (typeof WORKBENCH_STATUS_BY_DP_STATUS)[keyof typeof WORKBENCH_STATUS_BY_DP_STATUS];
 
@@ -232,6 +238,9 @@ export function prepareContainer(
 ): PrepareOutcome {
   const status = WORKBENCH_STATUS_BY_DP_STATUS[row.status as keyof typeof WORKBENCH_STATUS_BY_DP_STATUS];
   if (!status) return { kind: "skip", reason: `status ${row.status} is not sent` };
+  if (row.status === "packing_received" && row.workbench_status && EARLIER_THAN_IMPORT_TAKES.has(row.workbench_status)) {
+    return { kind: "skip", reason: "before Loaded in Workbench: change it in Container Planning or in Workbench" };
+  }
 
   const destination = row.dest_warehouse?.trim();
   if (!destination) return { kind: "skip", reason: "no destination warehouse" };
