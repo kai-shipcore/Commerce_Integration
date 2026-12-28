@@ -38,24 +38,10 @@ import {
   type LinkedContainerRow,
   type PulledContainerFields,
 } from "@/lib/workbench-container-pull/repository";
+import { DP_STATUS_FOR_WORKBENCH } from "@/lib/planning/workbench-container-status";
 import type { PoolClient } from "pg";
 
-/**
- * The step each Workbench status is counted in (planning team, 2026-12-18):
- * Final from the packing list on, arrived from the warehouse arrival on.
- */
-export const DP_STATUS_FOR_WORKBENCH: Record<string, string> = {
-  DRAFT: "draft",
-  PURCHASE_ORDER_SENT: "draft",
-  CONTAINER_LIST_SENT: "draft",
-  PACKING_LIST_CONFIRMED: "packing_received",
-  CARGO_LOADED: "packing_received",
-  IN_TRANSIT: "shipped",
-  ARRIVED: "complete",
-  RECEIVING: "complete",
-  RECEIVED: "complete",
-  CANCELLED: "cancelled",
-};
+export { DP_STATUS_FOR_WORKBENCH };
 
 const PAGE_SIZE = 100;
 const ITEM_CONTAINERS_PER_READ = 100;

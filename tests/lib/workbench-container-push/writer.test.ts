@@ -141,14 +141,14 @@ describe("WorkbenchContainerWriter.save", () => {
         return ok([{ masterProduct: { sku: "SKU-A" }, loadedQuantity: 5 }, { masterProduct: { sku: "SKU-B" }, loadedQuantity: 3 }], 2);
       }
       if (call.method === "PATCH") return ok((state = { ...state, updatedAt: "2026-12-18T10:00:01.000Z" }));
-      if (call.path.endsWith("/update-status")) return ok((state = { ...state, status: "CARGO_LOADED", updatedAt: "2026-12-18T10:00:02.000Z" }));
+      if (call.path.endsWith("/update-status")) return ok((state = { ...state, status: "PURCHASE_ORDER_SENT", updatedAt: "2026-12-18T10:00:02.000Z" }));
       throw new Error(`unexpected ${call.method} ${call.path}`);
     };
 
     const result = await WorkbenchContainerWriter.save(null, dp({ workbench_container_id: null, note: " Rush ", calendar_color: "#aabbcc" }));
 
     // Made here, so read back once by the next pull: null.
-    expect(result).toEqual({ status: "sent", workbenchContainerId: "wb-1", updatedAt: null, workbenchStatus: "CARGO_LOADED" });
+    expect(result).toEqual({ status: "sent", workbenchContainerId: "wb-1", updatedAt: null, workbenchStatus: "PURCHASE_ORDER_SENT" });
     expect(written().map((call) => `${call.method} ${call.path}`)).toEqual([
       "POST /api/v1/inbound-containers",
       "PATCH /api/v1/inbound-containers/wb-1",
@@ -166,7 +166,8 @@ describe("WorkbenchContainerWriter.save", () => {
       route: { stops: [], warehouseStop: { estimatedArrival: "2027-01-12" } },
       expectedUpdatedAt: "2026-12-18T10:00:00.000Z",
     });
-    expect(written()[2].body).toEqual({ status: "CARGO_LOADED", expectedUpdatedAt: "2026-12-18T10:00:01.000Z" });
+    // Final is Purchase Order Sent in Workbench.
+    expect(written()[2].body).toEqual({ status: "PURCHASE_ORDER_SENT", expectedUpdatedAt: "2026-12-18T10:00:01.000Z" });
   });
 
   it("sends a draft with no destination nowhere, and says why", async () => {
@@ -282,6 +283,21 @@ describe("WorkbenchContainerWriter.save", () => {
     await WorkbenchContainerWriter.save(dp({ status: "shipped" }), dp({ status: "packing_received", items: [{ sku: "SKU-A", qty: 7 }, { sku: "SKU-B", qty: 3 }] }));
     expect(written().map((call) => call.method)).toEqual(["POST", "PATCH"]);
     expect(written()[0].body).toMatchObject({ status: "CARGO_LOADED" });
+  });
+
+  it("keeps the Final status Workbench already holds", async () => {
+    for (const status of ["PURCHASE_ORDER_SENT", "CONTAINER_LIST_SENT", "PACKING_LIST_CONFIRMED", "CARGO_LOADED"]) {
+      calls.length = 0;
+      handler = (call) => {
+        if (call.method === "GET" && call.path === "/api/v1/inbound-containers") return ok([wb({ status })]);
+        if (call.method === "GET" && call.path.endsWith("/items")) return ok([{ masterProduct: { sku: "SKU-A" }, loadedQuantity: 5 }, { masterProduct: { sku: "SKU-B" }, loadedQuantity: 3 }], 2);
+        return ok(wb({ status }));
+      };
+      // A first save links the container and sends every field DP keeps: the status stays.
+      const result = await WorkbenchContainerWriter.save(null, dp({ workbench_container_id: null }));
+      expect(result).toMatchObject({ status: "sent", workbenchStatus: status });
+      expect(written().filter((call) => call.path.endsWith("/update-status"))).toEqual([]);
+    }
   });
 
   it("refuses to set a container back to Draft, and writes nothing", async () => {

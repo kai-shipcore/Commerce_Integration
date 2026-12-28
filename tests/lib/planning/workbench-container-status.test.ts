@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { workbenchRevertBlock, workbenchStatusWord, workbenchStepBlock, workbenchStepWord } from "@/lib/planning/workbench-container-status";
+import { workbenchRevertBlock, workbenchStatusForFinal, workbenchStatusWord, workbenchStepBlock, workbenchStepWord } from "@/lib/planning/workbench-container-status";
 
 describe("workbenchStatusWord", () => {
   it("uses Workbench's own words", () => {
@@ -49,8 +49,18 @@ describe("workbenchStepWord", () => {
   });
 
   it("names it for a draft too: its first step past Draft makes it in Workbench", () => {
-    expect(workbenchStepWord(null, "draft", "final-list-sent")).toBe("Loaded");
-    expect(workbenchStepWord("PURCHASE_ORDER_SENT", "draft", "final-list-sent")).toBe("Loaded");
+    expect(workbenchStepWord(null, "draft", "final-list-sent")).toBe("Purchase Order Sent");
+    expect(workbenchStepWord("DRAFT", "draft", "final-list-sent")).toBe("Purchase Order Sent");
+  });
+
+  it("keeps the Final status Workbench already holds", () => {
+    expect(workbenchStepWord("CONTAINER_LIST_SENT", "draft", "final-list-sent")).toBe("Container List Sent");
+    expect(workbenchStatusForFinal("PACKING_LIST_CONFIRMED")).toBeNull();
+    expect(workbenchStatusForFinal("CARGO_LOADED")).toBeNull();
+    expect(workbenchStatusForFinal("DRAFT")).toBe("PURCHASE_ORDER_SENT");
+    expect(workbenchStatusForFinal(null)).toBe("PURCHASE_ORDER_SENT");
+    expect(workbenchStatusForFinal("IN_TRANSIT")).toBe("CARGO_LOADED");
+    expect(workbenchStatusForFinal("ARRIVED")).toBe("CARGO_LOADED");
   });
 
   it("keeps a container Workbench is receiving as it is when DP sets it complete", () => {

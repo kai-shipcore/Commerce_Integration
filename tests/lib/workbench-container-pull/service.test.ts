@@ -116,11 +116,11 @@ beforeEach(() => {
 });
 
 describe("DP_STATUS_FOR_WORKBENCH", () => {
-  it("counts a container as Final from the packing list on, and arrived from the warehouse arrival on", () => {
+  it("counts a container as Final from the purchase order on, and arrived from the warehouse arrival on", () => {
     expect(DP_STATUS_FOR_WORKBENCH).toEqual({
       DRAFT: "draft",
-      PURCHASE_ORDER_SENT: "draft",
-      CONTAINER_LIST_SENT: "draft",
+      PURCHASE_ORDER_SENT: "packing_received",
+      CONTAINER_LIST_SENT: "packing_received",
       PACKING_LIST_CONFIRMED: "packing_received",
       CARGO_LOADED: "packing_received",
       IN_TRANSIT: "shipped",
@@ -243,7 +243,7 @@ describe("WorkbenchContainerPullService.pullNow", () => {
 
     expect(result).toMatchObject({ outcomes: [{ containerNumber: "NEW-1", outcome: "added" }] });
     expect(pullRepo.insertContainer).toHaveBeenCalledWith(
-      expect.objectContaining({ containerNumber: "NEW-1", status: "draft", workbenchStatus: "PURCHASE_ORDER_SENT", workbenchContainerId: "wb-new" }),
+      expect.objectContaining({ containerNumber: "NEW-1", status: "packing_received", workbenchStatus: "PURCHASE_ORDER_SENT", workbenchContainerId: "wb-new" }),
       client,
     );
     expect(planningRepo.insertContainerItems).toHaveBeenCalledWith("99", [{ sku: "SKU-N", qty: 4, cbm: 0.05 }], client);

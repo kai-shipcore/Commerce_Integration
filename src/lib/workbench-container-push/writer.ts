@@ -31,6 +31,7 @@ import {
   type WorkbenchConfig,
 } from "@/lib/workbench/client";
 import { ConflictError, ServiceUnavailableError, ValidationError } from "@/lib/errors";
+import { workbenchStatusForFinal } from "@/lib/planning/workbench-container-status";
 import type { PushableContainerRow } from "@/lib/workbench-container-push/repository";
 import {
   cachedPortLocationId,
@@ -39,10 +40,14 @@ import {
   type WarehouseTarget,
 } from "@/lib/workbench-container-push/service";
 
-/** The Workbench status each DP status is saved as. */
+/**
+ * The Workbench status each DP status is saved as. Final is Purchase Order
+ * Sent (Taeho, 2026-12-28; Loaded until then), and only for a container
+ * Workbench still holds in Draft: see `workbenchStatusForFinal`.
+ */
 export const WORKBENCH_STATUS_FOR_DP = {
   draft: "DRAFT",
-  packing_received: "CARGO_LOADED",
+  packing_received: "PURCHASE_ORDER_SENT",
   shipped: "IN_TRANSIT",
   complete: "ARRIVED",
 } as const;
@@ -263,7 +268,7 @@ async function attempt(
   if (after.status === "cancelled") {
     throw new ValidationError(`Container ${number} is cancelled in Workbench and cannot be changed. Nothing was saved.`);
   }
-  const target = WORKBENCH_STATUS_FOR_DP[after.status as keyof typeof WORKBENCH_STATUS_FOR_DP];
+  let target: string = WORKBENCH_STATUS_FOR_DP[after.status as keyof typeof WORKBENCH_STATUS_FOR_DP];
   if (!target) throw new NotSent(`status ${after.status} is not saved to Workbench`);
 
   let container = after.workbench_container_id ? await getContainer(config, after.workbench_container_id) : null;
@@ -331,10 +336,17 @@ async function attempt(
     if (route) body.route = route;
   }
 
-  const targetRank = statusRank(target);
-  const currentRank = statusRank(container.status);
   const statusChanged = was === null || was.status !== after.status;
   let moveStatus = statusChanged && container.status !== target;
+  if (after.status === "packing_received") {
+    // Final is four statuses in Workbench. One of them already there is kept:
+    // staff moved the container on, and DP's Final says nothing more exact.
+    const finalStatus = workbenchStatusForFinal(container.status);
+    if (finalStatus) target = finalStatus;
+    else moveStatus = false;
+  }
+  const targetRank = statusRank(target);
+  const currentRank = statusRank(container.status);
   if (moveStatus && target === "ARRIVED" && (container.status === "RECEIVING" || container.status === "RECEIVED")) {
     moveStatus = false; // Workbench is already past it.
   }
