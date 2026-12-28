@@ -331,13 +331,3 @@ describe("SkuMasterRepository.applyExcelImport", () => {
     expect(clientQueryMock).toHaveBeenCalledWith(expect.stringContaining("CREATE VIEW"));
   });
 });
-
-describe("SkuMasterRepository.deactivateProduct", () => {
-  it("issues the soft-delete update", async () => {
-    poolQueryMock.mockResolvedValue({ rowCount: 1 });
-
-    await SkuMasterRepository.deactivateProduct("SKU-1");
-
-    expect(poolQueryMock).toHaveBeenCalledWith(expect.stringContaining("status = 'inactive'"), ["SKU-1"]);
-  });
-});

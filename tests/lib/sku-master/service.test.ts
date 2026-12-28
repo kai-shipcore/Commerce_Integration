@@ -11,7 +11,6 @@ const repositoryMock = {
   findExistingValuesBySkus: vi.fn(),
   getStoredSkuSpellings: vi.fn(),
   applyExcelImport: vi.fn(),
-  deactivateProduct: vi.fn(),
 };
 
 const floorMatSetRepositoryMock = {
@@ -34,9 +33,8 @@ const invalidateDashboardMock = vi.fn();
 vi.mock("@/lib/planning/dashboard-cache", () => ({ invalidatePlanningDashboardCache: invalidateDashboardMock }));
 
 const applyWorkbenchProductsMock = vi.fn();
-const sendStatusMock = vi.fn();
 vi.mock("@/lib/workbench-products/service", () => ({
-  WorkbenchProductService: { apply: applyWorkbenchProductsMock, send: sendStatusMock },
+  WorkbenchProductService: { apply: applyWorkbenchProductsMock },
 }));
 
 const { SkuMasterService } = await import("@/lib/sku-master/service");
@@ -150,29 +148,17 @@ describe("SkuMasterService.updateProduct", () => {
     await expect(SkuMasterService.updateProduct({ masterSku: "" } as never, null)).rejects.toThrow(ValidationError);
   });
 
-  it("throws ValidationError for an invalid salesStatus", async () => {
-    await expect(
-      SkuMasterService.updateProduct({ masterSku: "SKU-1", salesStatus: "bogus" } as never, null)
-    ).rejects.toThrow(ValidationError);
-  });
-
-  it("throws ValidationError for an invalid status", async () => {
-    await expect(
-      SkuMasterService.updateProduct({ masterSku: "SKU-1", status: "bogus" } as never, null)
-    ).rejects.toThrow(ValidationError);
-  });
-
   it("treats an echoed Part classification as no override change and still saves other fields", async () => {
     repositoryMock.updateProduct.mockResolvedValue(true);
 
     await SkuMasterService.updateProduct(
-      { masterSku: "CA-SC-PART-BB-F-DB", originalOrCustom: "Part", status: "inactive" } as never,
+      { masterSku: "CA-SC-PART-BB-F-DB", originalOrCustom: "Part", caseQty: 4 } as never,
       null
     );
 
     expect(repositoryMock.updateProduct).toHaveBeenCalledWith(
       "CA-SC-PART-BB-F-DB",
-      expect.objectContaining({ status: "inactive", salesTypeOverride: undefined })
+      expect.objectContaining({ caseQty: 4, salesTypeOverride: undefined })
     );
   });
 
@@ -182,20 +168,28 @@ describe("SkuMasterService.updateProduct", () => {
     ).rejects.toThrow("Invalid originalOrCustom");
   });
 
-  it("reads a named null salesStatus as In Production, and a missing one as no change", async () => {
+  // Sales Status and Production Status are Workbench's and are changed there
+  // (Taeho, 2026-12-24): a page left open still sends them, and saves the rest.
+  it("writes neither status, whatever the request names", async () => {
     repositoryMock.updateProduct.mockResolvedValue(true);
 
-    await SkuMasterService.updateProduct({ masterSku: "SKU-1", salesStatus: null } as never, null);
-    expect(repositoryMock.updateProduct).toHaveBeenLastCalledWith(
-      "SKU-1",
-      expect.objectContaining({ salesStatus: null, salesStatusSpecified: true })
-    );
-
-    await SkuMasterService.updateProduct({ masterSku: "SKU-1", moq: 5 } as never, null);
-    expect(repositoryMock.updateProduct).toHaveBeenLastCalledWith(
-      "SKU-1",
-      expect.objectContaining({ salesStatus: undefined, salesStatusSpecified: false })
-    );
+    for (const named of [
+      { status: "inactive" },
+      { status: "active", salesStatus: "Hold" },
+      { salesStatus: null },
+      { status: "bogus", salesStatus: "bogus" },
+    ]) {
+      await SkuMasterService.updateProduct({ masterSku: "SKU-1", caseQty: 3, ...named } as never, null);
+      expect(repositoryMock.updateProduct).toHaveBeenLastCalledWith(
+        "SKU-1",
+        expect.objectContaining({ caseQty: 3, status: null, salesStatus: undefined, salesStatusSpecified: false })
+      );
+    }
+    expect(repositoryMock.findExistingValuesBySkus).not.toHaveBeenCalled();
+    const audit = logAuditMock.mock.calls.at(-1)?.[0];
+    expect(audit.action).toBe("update");
+    expect(audit.after).not.toHaveProperty("status");
+    expect(audit.after).not.toHaveProperty("salesStatus");
   });
 
   it("passes an Original/Custom override to the repository", async () => {
@@ -228,18 +222,10 @@ describe("SkuMasterService.updateProduct", () => {
     );
 
     expect(repositoryMock.updateProduct).toHaveBeenCalledWith("SKU-1", expect.objectContaining({
-      moq: null, orderMultiple: null, caseQty: 1, weightKg: 0, cbmPerUnit: null, status: "active",
+      moq: null, orderMultiple: null, caseQty: 1, weightKg: 0, cbmPerUnit: null, status: null,
     }));
     expect(logAuditMock.mock.calls.at(-1)?.[0].after).not.toHaveProperty("moq");
     expect(logAuditMock).toHaveBeenCalledWith(expect.objectContaining({ entityId: "SKU-1", action: "update", ip: "1.2.3.4" }));
-  });
-
-  it("logs a delete action when status is set to inactive", async () => {
-    repositoryMock.updateProduct.mockResolvedValue(true);
-
-    await SkuMasterService.updateProduct({ masterSku: "SKU-1", status: "inactive" } as never, null);
-
-    expect(logAuditMock).toHaveBeenCalledWith(expect.objectContaining({ action: "delete" }));
   });
 });
 
@@ -252,7 +238,7 @@ describe("SkuMasterService excel import", () => {
   it("previews an insert for a brand-new SKU", async () => {
     repositoryMock.findExistingValuesBySkus.mockResolvedValue(new Map());
 
-    const result = await SkuMasterService.previewExcelImport([{ masterSku: "ca-fm-99", status: "active" }]);
+    const result = await SkuMasterService.previewExcelImport([{ masterSku: "ca-fm-99", fixedSize: "O" }]);
 
     expect(result.summary).toEqual({ insert: 1, update: 0, unchanged: 0 });
     expect(result.rows[0]).toMatchObject({ masterSku: "CA-FM-99", action: "insert" });
@@ -270,13 +256,13 @@ describe("SkuMasterService excel import", () => {
     const result = await SkuMasterService.previewExcelImport([
       { masterSku: "CA-SC-1", fixedSize: "O" },
       { masterSku: "CA-SC-2", fixedSize: "x" },
-      { masterSku: "CA-SC-3", fixedSize: "", status: "active" },
+      { masterSku: "CA-SC-3", fixedSize: "", originalOrCustom: "Custom" },
     ]);
 
     expect(result.rows.map((row) => [row.masterSku, row.next.fixedSize, row.changedFields])).toEqual([
       ["CA-SC-1", true, ["fixedSize"]],
       ["CA-SC-2", false, ["fixedSize"]],
-      ["CA-SC-3", true, []],
+      ["CA-SC-3", true, ["originalOrCustom"]],
     ]);
     await expect(
       SkuMasterService.previewExcelImport([{ masterSku: "CA-SC-1", fixedSize: "maybe" }])
@@ -297,7 +283,7 @@ describe("SkuMasterService excel import", () => {
     const result = await SkuMasterService.previewExcelImport([
       { masterSku: "CA-SC-1", originalOrCustom: "custom" },
       { masterSku: "CA-SC-2", originalOrCustom: "Custom" },
-      { masterSku: "CA-SC-3", originalOrCustom: "", status: "active" },
+      { masterSku: "CA-SC-3", originalOrCustom: "", fixedSize: "X" },
       { masterSku: "CA-SC-PART-ARM5-BR", originalOrCustom: "Part", fixedSize: "O" },
       { masterSku: "CA-SC-NEW", originalOrCustom: "Custom" },
     ]);
@@ -338,43 +324,45 @@ describe("SkuMasterService excel import", () => {
     ]);
   });
 
-  it("normalizes and previews imported Status and Type values", async () => {
+  // Sales Status and Production Status are Workbench's (Taeho, 2026-12-24):
+  // a file that still carries them is read for its other columns.
+  it("does not read the status columns", async () => {
     repositoryMock.findExistingValuesBySkus.mockResolvedValue(
-      new Map([["CA-FM-99", {
-        cbmPerUnit: 0.1,
-        moq: 10,
-        orderMultiple: 10,
-        status: "active",
-        salesStatus: null,
-      }]])
+      new Map([["CA-FM-99", { cbmPerUnit: 0.1, moq: 10, orderMultiple: 10, status: "active", salesStatus: null, fixedSize: false }]])
     );
 
     const result = await SkuMasterService.previewExcelImport([
-      { masterSku: "ca-fm-99", status: "INACTIVE", salesStatus: "discontinued" },
+      { masterSku: "ca-fm-99", status: "INACTIVE", salesStatus: "discontinued", fixedSize: "O" },
     ]);
 
     expect(result.rows[0]).toMatchObject({
       action: "update",
-      next: { status: "inactive", salesStatus: "Discontinued" },
-      changedFields: ["status", "salesStatus"],
+      next: { status: "active", salesStatus: null },
+      changedFields: ["fixedSize"],
     });
   });
 
-  it("rejects invalid imported Status and Sales Status values", async () => {
+  it("skips a row that carries a status and nothing else, whatever the cell says", async () => {
+    const rows = SkuMasterService.parseExcelRows([
+      { masterSku: "CA-SC-1", status: "Blocked", salesStatus: "Discontinued" },
+      { masterSku: "CA-SC-2", status: "Paused", salesStatus: "Paused", fixedSize: "O" },
+      { masterSku: "CA-SC-3", salesStatus: null },
+    ]);
+
+    expect(rows.map((row) => row.masterSku)).toEqual(["CA-SC-2"]);
+    expect(rows[0]).not.toHaveProperty("status");
+    expect(rows[0]).not.toHaveProperty("salesStatus");
     await expect(
-      SkuMasterService.previewExcelImport([{ masterSku: "CA-FM-99", status: "archived" }])
-    ).rejects.toThrow("Invalid Sales Status");
-    await expect(
-      SkuMasterService.previewExcelImport([{ masterSku: "CA-FM-99", salesStatus: "Original" }])
-    ).rejects.toThrow("Invalid Production Status");
+      SkuMasterService.previewExcelImport([{ masterSku: "CA-FM-99", status: "inactive" }])
+    ).rejects.toThrow("No valid Master SKU");
   });
 
   it("previews unchanged when imported values match the existing row", async () => {
     repositoryMock.findExistingValuesBySkus.mockResolvedValue(
-      new Map([["CA-FM-99", { cbmPerUnit: 0.1, moq: 10, orderMultiple: 10, status: "active" }]])
+      new Map([["CA-FM-99", { cbmPerUnit: 0.1, moq: 10, orderMultiple: 10, status: "active", fixedSize: true }]])
     );
 
-    const result = await SkuMasterService.previewExcelImport([{ masterSku: "ca-fm-99", status: "active" }]);
+    const result = await SkuMasterService.previewExcelImport([{ masterSku: "ca-fm-99", fixedSize: "O" }]);
 
     expect(result.rows[0]).toMatchObject({ action: "unchanged", changedFields: [] });
   });
@@ -577,77 +565,30 @@ describe("SkuMasterService floor mat sets", () => {
 });
 
 describe("SkuMasterService.deactivateProduct", () => {
-  it("throws ValidationError when masterSku is empty", async () => {
-    await expect(SkuMasterService.deactivateProduct("", null)).rejects.toThrow(ValidationError);
-  });
-
-  it("deactivates and logs an audit entry", async () => {
-    await SkuMasterService.deactivateProduct("SKU-1", "9.9.9.9");
-
-    expect(repositoryMock.deactivateProduct).toHaveBeenCalledWith("SKU-1");
-    expect(logAuditMock).toHaveBeenCalledWith(expect.objectContaining({ action: "delete", entityId: "SKU-1", ip: "9.9.9.9" }));
-    expect(invalidateDashboardMock).toHaveBeenCalled();
+  it("is refused: a status is changed in Workbench", () => {
+    expect(() => SkuMasterService.deactivateProduct()).toThrow(ValidationError);
+    expect(() => SkuMasterService.deactivateProduct()).toThrow("changed in Workbench");
+    expect(logAuditMock).not.toHaveBeenCalled();
   });
 });
 
-describe("SkuMasterService status change reaches Demand Planning", () => {
-  it("clears the planning dashboard cache after setting a SKU inactive via Edit", async () => {
+describe("SkuMasterService edit reaches Demand Planning", () => {
+  it("clears the planning dashboard cache after an edit", async () => {
     repositoryMock.updateProduct.mockResolvedValue(true);
-    await SkuMasterService.updateProduct({ masterSku: "SKU-1", status: "inactive" } as never, null);
+    await SkuMasterService.updateProduct({ masterSku: "SKU-1", fixedSize: true } as never, null);
     expect(invalidateDashboardMock).toHaveBeenCalled();
   });
 
   it("does not clear the cache when the SKU was not found", async () => {
     repositoryMock.updateProduct.mockResolvedValue(false);
     await expect(
-      SkuMasterService.updateProduct({ masterSku: "SKU-1", status: "inactive" } as never, null)
+      SkuMasterService.updateProduct({ masterSku: "SKU-1", fixedSize: true } as never, null)
     ).rejects.toThrow(NotFoundError);
     expect(invalidateDashboardMock).not.toHaveBeenCalled();
   });
 });
 
-describe("SkuMasterService sends a status change to Workbench first", () => {
-  const existing = (status: "active" | "inactive", salesStatus: string | null) =>
-    new Map([["SKU-1", { status, salesStatus }]]);
-
-  it("sends the new status before saving an edit", async () => {
-    repositoryMock.findExistingValuesBySkus.mockResolvedValue(existing("active", null));
-    repositoryMock.updateProduct.mockResolvedValue(true);
-
-    await SkuMasterService.updateProduct({ masterSku: "SKU-1", salesStatus: "Hold" } as never, null);
-
-    expect(sendStatusMock).toHaveBeenCalledWith("SKU-1", "active", "Hold", "Tester");
-    expect(sendStatusMock.mock.invocationCallOrder[0]).toBeLessThan(repositoryMock.updateProduct.mock.invocationCallOrder[0]);
-  });
-
-  it("saves nothing when Workbench refuses", async () => {
-    repositoryMock.findExistingValuesBySkus.mockResolvedValue(existing("inactive", null));
-    sendStatusMock.mockRejectedValueOnce(new ValidationError("SKU-1 is not a master product in Workbench."));
-
-    await expect(SkuMasterService.updateProduct({ masterSku: "SKU-1", status: "active" } as never, null)).rejects.toThrow(ValidationError);
-    expect(repositoryMock.updateProduct).not.toHaveBeenCalled();
-  });
-
-  it("sends nothing when the edit leaves the status as it is", async () => {
-    repositoryMock.findExistingValuesBySkus.mockResolvedValue(existing("active", "Hold"));
-    repositoryMock.updateProduct.mockResolvedValue(true);
-
-    await SkuMasterService.updateProduct({ masterSku: "SKU-1", status: "active", salesStatus: "Hold", moq: 5 } as never, null);
-    await SkuMasterService.updateProduct({ masterSku: "SKU-1", moq: 6 } as never, null);
-
-    expect(sendStatusMock).not.toHaveBeenCalled();
-    expect(repositoryMock.updateProduct).toHaveBeenCalledTimes(2);
-  });
-
-  it("sends Inactive before deactivating", async () => {
-    repositoryMock.findExistingValuesBySkus.mockResolvedValue(existing("active", "Discontinued"));
-
-    await SkuMasterService.deactivateProduct("SKU-1", null);
-
-    expect(sendStatusMock).toHaveBeenCalledWith("SKU-1", "inactive", "Discontinued", "Tester");
-    expect(sendStatusMock.mock.invocationCallOrder[0]).toBeLessThan(repositoryMock.deactivateProduct.mock.invocationCallOrder[0]);
-  });
-
+describe("SkuMasterService Sync Inventory", () => {
   it("applies Workbench's master products after Sync Inventory", async () => {
     repositoryMock.getDistinctMasterSkusFromInventory.mockResolvedValue({ sourceRowCount: 3, masterSkus: ["A"] });
     repositoryMock.upsertProductsFromSync.mockResolvedValue({ upserted: 1 });
@@ -661,54 +602,5 @@ describe("SkuMasterService sends a status change to Workbench first", () => {
     });
     expect(repositoryMock.upsertProductsFromSync.mock.invocationCallOrder[0])
       .toBeLessThan(applyWorkbenchProductsMock.mock.invocationCallOrder[0]);
-  });
-});
-
-describe("SkuMasterService excel import reads Workbench's status words", () => {
-  it("reads Sellable / Blocked and On Hold / Discontinued, and the old words", () => {
-    const rows = SkuMasterService.parseExcelRows([
-      { masterSku: "CA-SC-1", status: "Blocked", salesStatus: "Discontinued" },
-      { masterSku: "CA-SC-2", status: "Sellable", salesStatus: "On Hold" },
-      { masterSku: "CA-SC-3", status: "inactive", salesStatus: "Hold" },
-      { masterSku: "CA-SC-4", salesStatus: "TBD" },
-    ]);
-
-    expect(rows.map((row) => [row.masterSku, row.status, row.salesStatus])).toEqual([
-      ["CA-SC-1", "inactive", "Discontinued"],
-      ["CA-SC-2", "active", "Hold"],
-      ["CA-SC-3", "inactive", "Hold"],
-      ["CA-SC-4", undefined, "Discontinued"],
-    ]);
-  });
-
-  it("reads In Production as the mark cleared, and a blank cell as left alone", () => {
-    const rows = SkuMasterService.parseExcelRows([
-      { masterSku: "CA-SC-1", salesStatus: "In Production" },
-      { masterSku: "CA-SC-2", salesStatus: null },
-      { masterSku: "CA-SC-3", salesStatus: "", fixedSize: "O" },
-    ]);
-
-    expect(rows.map((row) => [row.masterSku, row.salesStatus])).toEqual([
-      ["CA-SC-1", null],
-      ["CA-SC-2", null],
-      ["CA-SC-3", undefined],
-    ]);
-  });
-
-  it("refuses a status that is neither", () => {
-    expect(() => SkuMasterService.parseExcelRows([{ masterSku: "CA-SC-1", status: "Paused" }]))
-      .toThrow("Invalid Sales Status for CA-SC-1: Paused (use Sellable or Blocked)");
-    expect(() => SkuMasterService.parseExcelRows([{ masterSku: "CA-SC-1", salesStatus: "Paused" }]))
-      .toThrow("Invalid Production Status for CA-SC-1: Paused (use In Production, On Hold or Discontinued)");
-  });
-
-  it("sends a cleared mark to Workbench before the import is saved", async () => {
-    repositoryMock.findExistingValuesBySkus.mockResolvedValue(new Map([["CA-SC-1", { status: "active", salesStatus: "Hold" }]]));
-    repositoryMock.applyExcelImport.mockResolvedValue({ inserted: 0, updated: 1 });
-
-    await SkuMasterService.applyExcelImport([{ masterSku: "CA-SC-1", salesStatus: "In Production" }]);
-
-    expect(sendStatusMock).toHaveBeenCalledWith("CA-SC-1", "active", null, "Tester");
-    expect(sendStatusMock.mock.invocationCallOrder[0]).toBeLessThan(repositoryMock.applyExcelImport.mock.invocationCallOrder[0]);
   });
 });

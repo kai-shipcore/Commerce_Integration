@@ -838,14 +838,4 @@ export const SkuMasterRepository = {
       client.release();
     }
   },
-
-  async deactivateProduct(masterSku: string): Promise<void> {
-    const pool = getPrimaryPool();
-    await pool.query(
-      `UPDATE shipcore.fc_products
-       SET status = 'inactive', updated_at = NOW()
-       WHERE master_sku = $1`,
-      [masterSku]
-    );
-  },
 };

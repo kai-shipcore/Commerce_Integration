@@ -18,7 +18,6 @@ import {
   isFloorMatType,
   isFloorMatSku,
   mergeFloorMatSetImport,
-  parseOverrideSalesStatus,
   parseFloorMatType,
   parsePreOrder,
   parseSkuList,
@@ -28,11 +27,9 @@ import {
   type FloorMatSet,
   type FloorMatSetImportFields,
   type FloorMatType,
-  type OverrideSalesStatus,
 } from "@/lib/planning/floor-mat-sets";
 import { invalidatePlanningDashboardCache } from "@/lib/planning/dashboard-cache";
 import { logAudit } from "@/lib/audit";
-import { isInProductionLabel, parseSalesStatusLabel } from "@/lib/planning/sku-status-terms";
 import { auth } from "@/lib/auth";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import { WorkbenchProductService } from "@/lib/workbench-products/service";
@@ -70,7 +67,6 @@ export interface UpdateSkuMasterInput {
 
 const VALID_TYPE_FILTERS: readonly string[] = ["In Production", ...OVERRIDE_SALES_STATUSES];
 const VALID_FLOOR_MAT_TYPE_FILTERS: readonly string[] = FLOOR_MAT_TYPES;
-const VALID_SALES_STATUSES: readonly string[] = OVERRIDE_SALES_STATUSES;
 const VALID_SALES_TYPES = ["Original", "Custom"] as const;
 
 const floorMatOnlyTypeMessage = (masterSku: string, floorMatType: string) =>
@@ -281,20 +277,6 @@ export const SkuMasterService = {
     return { sourceRows: sourceRowCount, upserted, workbenchProducts };
   },
 
-  // A status or lifecycle mark changed here goes to Workbench before it is
-  // saved: the Sync reads the status back from there and would undo the edit.
-  async sendStatusToWorkbench(
-    masterSku: string,
-    change: { status?: "active" | "inactive" | null; salesStatus?: string | null; salesStatusSpecified?: boolean },
-    existing: { status: "active" | "inactive"; salesStatus: string | null } | undefined,
-    actor: string | null,
-  ) {
-    const status = change.status ?? existing?.status ?? "active";
-    const salesStatus = change.salesStatusSpecified ? change.salesStatus ?? null : existing?.salesStatus ?? null;
-    if (existing && existing.status === status && existing.salesStatus === salesStatus) return;
-    await WorkbenchProductService.send(masterSku, status, salesStatus, actor);
-  },
-
   async updateProduct(input: UpdateSkuMasterInput, ip: string | null) {
     const masterSku = String(input.masterSku ?? "").trim();
     if (!masterSku) throw new ValidationError("masterSku is required");
@@ -308,12 +290,12 @@ export const SkuMasterService = {
     const caseQty = input.caseQty == null ? null : Math.max(1, Number(input.caseQty));
     const cbmPerUnit = null;
     const weightKg = input.weightKg == null ? null : Math.max(0, Number(input.weightKg));
-    const statusValue = input.status == null ? null : String(input.status).trim().toLowerCase();
-    // Named with null or "" is "In Production": the override is cleared. Only
-    // a request that leaves the field out keeps the stored one.
-    const salesStatusSpecified = Object.prototype.hasOwnProperty.call(input, "salesStatus");
-    const salesStatusRaw = input.salesStatus == null ? "" : String(input.salesStatus).trim();
-    const salesStatusValue = salesStatusSpecified ? (salesStatusRaw === "" ? null : salesStatusRaw) : undefined;
+    // Sales Status and Production Status are Workbench's too and are changed
+    // there (Taeho, 2026-12-24): the Sync writes Workbench's over both, and
+    // nothing here sets them. A request that still names them saves the rest.
+    const statusValue = null;
+    const salesStatusSpecified = false;
+    const salesStatusValue = undefined;
     const floorMatTypeSpecified = Object.prototype.hasOwnProperty.call(input, "floorMatType");
     const floorMatTypeRaw = input.floorMatType == null ? null : String(input.floorMatType).trim();
     const floorMatTypeValue = floorMatTypeSpecified
@@ -327,9 +309,6 @@ export const SkuMasterService = {
 
     // Original/Custom are derived from order data (see shapeProduct/originalOrCustomSql) and must
     // never be written manually; Part/SWC are auto-detected — only override statuses are settable here.
-    if (salesStatusValue != null && !VALID_SALES_STATUSES.includes(salesStatusValue)) {
-      throw new ValidationError("Invalid salesStatus");
-    }
     if (floorMatTypeValue != null && !isFloorMatType(floorMatTypeValue)) {
       throw new ValidationError("Invalid floorMatType");
     }
@@ -340,9 +319,6 @@ export const SkuMasterService = {
       throw new ValidationError("Invalid originalOrCustom");
     }
 
-    if (statusValue !== null && statusValue !== "active" && statusValue !== "inactive") {
-      throw new ValidationError("Invalid status");
-    }
     if (input.fixedSize != null && typeof input.fixedSize !== "boolean") {
       throw new ValidationError("Invalid fixedSize");
     }
@@ -369,26 +345,13 @@ export const SkuMasterService = {
 
     const session = await auth();
     const actor = session?.user?.name ?? session?.user?.email ?? session?.user?.id ?? null;
-    if (statusValue !== null || salesStatusSpecified) {
-      const existing = (await SkuMasterRepository.findExistingValuesBySkus([masterSku])).get(masterSku);
-      // A SKU that is not here is the NotFoundError below, not Workbench's business.
-      if (existing) {
-        await this.sendStatusToWorkbench(
-          masterSku,
-          { status: statusValue as "active" | "inactive" | null, salesStatus: salesStatusValue, salesStatusSpecified },
-          existing,
-          actor,
-        );
-      }
-    }
-
     const found = await SkuMasterRepository.updateProduct(masterSku, {
       moq,
       orderMultiple,
       cbmPerUnit,
       caseQty,
       weightKg,
-      status: statusValue as "active" | "inactive" | null,
+      status: statusValue,
       salesStatus: salesStatusValue,
       salesStatusSpecified,
       floorMatType: floorMatTypeValue as FloorMatType | null | undefined,
@@ -412,10 +375,10 @@ export const SkuMasterService = {
       userId: session?.user?.id ?? null,
       userName: session?.user?.name ?? null,
       userEmail: session?.user?.email ?? null,
-      action: statusValue === "inactive" ? "delete" : "update",
+      action: "update",
       after: Object.fromEntries(
         Object.entries({
-          moq, orderMultiple, cbmPerUnit, caseQty, weightKg, status: statusValue, salesStatus: salesStatusValue,
+          caseQty, weightKg,
           floorMatType: floorMatTypeValue, originalOrCustom: salesTypeOverride, fixedSize,
           floorMatSet: floorMatSet ? describeFloorMatSet(floorMatSet) ?? "(cleared)" : undefined,
         })
@@ -435,25 +398,12 @@ export const SkuMasterService = {
       // that still carries them is read for its other columns, and those three
       // are left as they are. A new SKU takes the defaults until the Sync
       // brings Workbench's.
-      // Sellable / Blocked, or the old active / inactive.
-      const rawStatus = String(row?.status ?? "").trim();
-      const status = parseSalesStatusLabel(rawStatus);
-      // The Production Status: On Hold / Discontinued set the mark, In
-      // Production (sent as null too) clears it, a blank cell leaves it.
-      const clearsSalesStatus = row?.salesStatus === null || isInProductionLabel(row?.salesStatus);
-      const rawSalesStatus = clearsSalesStatus ? "" : String(row?.salesStatus ?? "").trim();
-      const salesStatus: OverrideSalesStatus | null | undefined = clearsSalesStatus
-        ? null
-        : parseOverrideSalesStatus(rawSalesStatus);
+      // Neither are Sales Status and Production Status (Taeho, 2026-12-24):
+      // they are changed in Workbench, and a new SKU is Sellable / In
+      // Production until the Sync brings Workbench's.
       const rawFloorMatType = String(row?.floorMatType ?? "").trim();
       const floorMatType: FloorMatType | undefined = parseFloorMatType(rawFloorMatType);
 
-      if (rawStatus && !status) {
-        throw new ValidationError(`Invalid Sales Status for ${masterSku || "SKU row"}: ${rawStatus} (use Sellable or Blocked)`);
-      }
-      if (rawSalesStatus && !salesStatus) {
-        throw new ValidationError(`Invalid Production Status for ${masterSku || "SKU row"}: ${rawSalesStatus} (use In Production, On Hold or Discontinued)`);
-      }
       if (rawFloorMatType && !floorMatType) {
         throw new ValidationError(`Invalid Floor Mat Type for ${masterSku || "SKU row"}: ${rawFloorMatType}`);
       }
@@ -471,7 +421,7 @@ export const SkuMasterService = {
 
       if (
         !masterSku ||
-        (status == null && salesStatus === undefined && floorMatType == null && fixedSize == null && originalOrCustom == null && !hasSetFields)
+        (floorMatType == null && fixedSize == null && originalOrCustom == null && !hasSetFields)
       ) {
         continue;
       }
@@ -479,7 +429,7 @@ export const SkuMasterService = {
         throw new ValidationError(`${masterSku} is not a floor mat SKU; set links and Pre-Order flags apply to CA-FM- SKUs only`);
       }
 
-      rowsBySku.set(masterSku, { masterSku, status, salesStatus, floorMatType, fixedSize, originalOrCustom, ...setFields });
+      rowsBySku.set(masterSku, { masterSku, floorMatType, fixedSize, originalOrCustom, ...setFields });
     }
 
     return [...rowsBySku.values()];
@@ -538,7 +488,7 @@ export const SkuMasterService = {
   async previewExcelImport(rawRows: unknown[]) {
     const rows = await this.readExcelRows(rawRows);
     if (rows.length === 0) {
-      throw new ValidationError("No valid Master SKU / Status / Original/Custom / Floor Mat Type / Fixed Size rows found");
+      throw new ValidationError("No valid Master SKU / Original/Custom / Floor Mat Type / Fixed Size rows found");
     }
 
     const [existingBySku, { resolved: setsBySku, warnings: floorMatSetWarnings }] = await Promise.all([
@@ -609,63 +559,27 @@ export const SkuMasterService = {
   async applyExcelImport(rawRows: unknown[]) {
     const rows = await this.readExcelRows(rawRows);
     if (rows.length === 0) {
-      throw new ValidationError("No valid Master SKU / Status / Original/Custom / Floor Mat Type / Fixed Size rows found");
+      throw new ValidationError("No valid Master SKU / Original/Custom / Floor Mat Type / Fixed Size rows found");
     }
 
     const { resolved: setsBySku } = await this.resolveFloorMatSetImports(rows);
     const floorMatSets: FloorMatSetWrite[] = [...setsBySku.entries()]
       .filter(([, set]) => set.changed)
       .map(([masterSku, set]) => ({ masterSku, set: set.next }));
-    const statusRows = rows.filter((row) => row.status != null || row.salesStatus !== undefined);
-    const session = floorMatSets.length > 0 || statusRows.length > 0 ? await auth() : null;
+    const session = floorMatSets.length > 0 ? await auth() : null;
     const actor = session?.user?.name ?? session?.user?.email ?? session?.user?.id ?? null;
-
-    // Workbench first, one SKU at a time, and only the rows whose status the
-    // file changes. A refusal stops the import with nothing saved here; the
-    // SKUs already sent keep Workbench's new status, which the next Sync reads.
-    if (statusRows.length > 0) {
-      const existing = await SkuMasterRepository.findExistingValuesBySkus(statusRows.map((row) => row.masterSku));
-      for (const row of statusRows) {
-        await this.sendStatusToWorkbench(
-          row.masterSku,
-          { status: row.status ?? null, salesStatus: row.salesStatus ?? null, salesStatusSpecified: row.salesStatus !== undefined },
-          existing.get(row.masterSku),
-          actor,
-        );
-      }
-    }
 
     const { updated, inserted } = await SkuMasterRepository.applyExcelImport(rows, floorMatSets, actor);
     await invalidatePlanningDashboardCache();
     return { imported: rows.length, upserted: updated + inserted, updated, inserted };
   },
 
-  async deactivateProduct(masterSku: string, ip: string | null) {
-    if (!masterSku) throw new ValidationError("masterSku is required");
-
-    const session = await auth();
-    const existing = (await SkuMasterRepository.findExistingValuesBySkus([masterSku])).get(masterSku);
-    await this.sendStatusToWorkbench(
-      masterSku,
-      { status: "inactive" },
-      existing,
-      session?.user?.name ?? session?.user?.email ?? session?.user?.id ?? null,
-    );
-
-    await SkuMasterRepository.deactivateProduct(masterSku);
-    await invalidatePlanningDashboardCache();
-
-    void logAudit({
-      entityType: "sku",
-      entityId: masterSku,
-      entityLabel: masterSku,
-      userId: session?.user?.id ?? null,
-      userName: session?.user?.name ?? null,
-      userEmail: session?.user?.email ?? null,
-      action: "delete",
-      before: { status: "active" },
-      after: { status: "inactive" },
-      ip,
-    });
+  /**
+   * `DELETE /api/planning/sku-master` used to set a SKU Inactive. Status is
+   * Workbench's (Taeho, 2026-12-24): block the product there, and the next Sync
+   * shows it here.
+   */
+  deactivateProduct(): never {
+    throw new ValidationError("A SKU's status is changed in Workbench. Demand Pilot shows Workbench's status after the next Sync.");
   },
 };

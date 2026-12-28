@@ -89,14 +89,11 @@ export async function PUT(request: NextRequest) {
   }
 }
 
-export async function DELETE(request: NextRequest) {
+export async function DELETE() {
   const denied = await guardPermission("sku-master", "delete");
   if (denied) return denied;
   try {
-    const { searchParams } = new URL(request.url);
-    const masterSku = searchParams.get("masterSku")?.trim() ?? "";
-    await SkuMasterService.deactivateProduct(masterSku, getIp(request.headers));
-    return apiSuccess({});
+    return SkuMasterService.deactivateProduct();
   } catch (error) {
     console.error("SKU master DELETE failed:", error);
     return handleApiError(error);
