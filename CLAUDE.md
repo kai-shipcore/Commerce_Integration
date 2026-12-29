@@ -554,6 +554,17 @@ The grid's two target-days buttons (fixed target, and target by sales range) pla
   `planning-auto-order-targets`, with named plans; `use-auto-order-targets.ts`). They are
   the user's, not the tab's, so every tab reads the same ones.
 - The dialog lists the SKUs left below target with the reason (`shortfalls`).
+- **A fixed target is a floor** (planning team, 2026-12-29). The fixed-target dialog opens
+  on the full quantity, so every SKU ordered reaches the target days; Fit to capacity is
+  the option to pick. It used to open on Fit, which lowered a 90-day target to 8.5 days on
+  a Seat Cover container. The sales-range dialog still opens on Fit.
+  - **Order multiple and MOQ are the dialog's to set** (`OrderRounding`, `orderUnitsFor`):
+    each SKU's own multiple or 1 / 3 / 5 / 10 for all, and MOQ on or off. With MOQ off the
+    order is the smallest multiple that reaches the target. They are not saved.
+  - **Selected SKUs only** (`onlySkus`): the SKUs of the cells selected when the dialog
+    opened. Every other SKU's quantity in the container stays and counts toward capacity.
+  - **Result by SKU** (`results`, both dialogs): Inv. Life at the container before and
+    after the order, the figure the grid shows once applied.
 - The first button (the optimizer, `calcOrderQty`) is a different calculation and was not
   changed.
 

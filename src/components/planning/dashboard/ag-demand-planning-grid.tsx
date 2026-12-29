@@ -105,7 +105,15 @@ import {
   getTier,
   type SkuOrderInput,
 } from "@/lib/planning/order-optimizer";
-import { planTargetOrders, type TargetOrderCandidate, type TargetShortfallReason } from "@/lib/planning/target-order-plan";
+import {
+  ORDER_MULTIPLE_CHOICES,
+  SKU_ORDER_ROUNDING,
+  orderUnitsFor,
+  planTargetOrders,
+  type OrderRounding,
+  type TargetOrderCandidate,
+  type TargetShortfallReason,
+} from "@/lib/planning/target-order-plan";
 import {
   MAX_TARGET_DAYS,
   formatSalesThreshold,
@@ -297,8 +305,28 @@ type TargetShortfall = {
   plannedDays: number | null;
   qty: number;
 };
+/** One calculated SKU: its inventory life at the container before and after the order. */
+type TargetSkuResult = {
+  sku: string;
+  avgDaily: number;
+  /** NaN for a SKU in the back-orders-only range. */
+  targetDays: number;
+  /** Inv. Life at this container without a quantity of its own; null when the SKU has no daily rate. */
+  daysBefore: number | null;
+  /** Inv. Life at this container with the calculated quantity, as the grid will show it. */
+  daysAfter: number | null;
+  qty: number;
+};
+/** Which SKUs a target calculation plans, and how it rounds them. */
+type TargetOrderOptions = {
+  rounding?: OrderRounding;
+  /** Plan these SKUs alone; every other SKU's quantity in the container stays. */
+  onlySkus?: ReadonlySet<string> | null;
+};
 type TargetOrderPreview = {
   orders: TargetOrder[];
+  /** Every SKU the calculation planned, in display order. */
+  results: TargetSkuResult[];
   /** Candidate SKUs that already hold a quantity in this container but get none from this calculation. */
   clears: DemandRow[];
   /** Candidate SKUs whose existing quantity in this container is replaced (re-planned or cleared). */
@@ -327,7 +355,7 @@ type TargetOrderPreview = {
 
 function emptyTargetOrderPreview(capacityCbm = 0): TargetOrderPreview {
   return {
-    orders: [], clears: [], replacedSkuCount: 0, skuCount: 0, totalQty: 0, totalCbm: 0, capacityCbm, fixedCbm: 0,
+    orders: [], results: [], clears: [], replacedSkuCount: 0, skuCount: 0, totalQty: 0, totalCbm: 0, capacityCbm, fixedCbm: 0,
     excessCbm: 0, requiredSkuCount: 0, requiredQty: 0, requiredCbm: 0, targetScale: 1,
     replacingSoon: { skuCount: 0, orderedSkuCount: 0, qty: 0, cbm: 0 },
     backordersOnly: { skuCount: 0, orderedSkuCount: 0, qty: 0 },
@@ -3393,6 +3421,89 @@ function ShortfallPanel({ shortfalls }: { shortfalls: TargetShortfall[] }) {
   );
 }
 
+const RESULT_LIST_LIMIT = 500;
+
+/**
+ * What the calculation orders per SKU, with the Inv. Life it leaves at this
+ * container: the figure the planner used to read off the grid after each try
+ * (planning team, 2026-12-29).
+ */
+function TargetResultPanel({ results }: { results: TargetSkuResult[] }) {
+  const { pick } = useI18n();
+  const [expanded, setExpanded] = useState(false);
+  const ordered = results.filter((item) => item.qty > 0);
+  if (ordered.length === 0) return null;
+  const afterDays = ordered.flatMap((item) => (item.daysAfter == null ? [] : [item.daysAfter]));
+  const lowest = afterDays.length > 0 ? Math.min(...afterDays) : null;
+  const highest = afterDays.length > 0 ? Math.max(...afterDays) : null;
+  const listed = ordered.slice(0, RESULT_LIST_LIMIT);
+  const days = (value: number | null) => (value == null ? "-" : formatTargetDays(Math.floor(value * 10) / 10));
+
+  return (
+    <div className="rounded-md border border-[#D8D6CE] bg-white px-3 py-2 text-xs text-[#5A5750]">
+      <div className="flex items-center justify-between gap-2">
+        <span>
+          <strong className="text-[#1A1917]">{pick("SKU별 계산 결과", "Result by SKU")}</strong>
+          {lowest != null && highest != null ? (
+            <>
+              {" · "}
+              {pick(
+                `발주 후 Inv. Life ${days(lowest)}일 ~ ${days(highest)}일`,
+                `Inv. Life after order ${days(lowest)} to ${days(highest)} days`,
+              )}
+            </>
+          ) : null}
+        </span>
+        <button
+          type="button"
+          onClick={() => setExpanded((current) => !current)}
+          className="rounded border border-[#D8D6CE] bg-white px-2 py-0.5 text-[11px] font-semibold text-[#2A2825]"
+        >
+          {expanded ? pick("결과 숨기기", "Hide results") : pick("결과 보기", "Show results")}
+        </button>
+      </div>
+      {expanded ? (
+        <div className="mt-2 max-h-[240px] overflow-auto rounded border border-[#E2DFD8]">
+          <table className="w-full border-collapse text-[11px]">
+            <thead className="sticky top-0 bg-[#F4F3EE] text-left text-[#5A5750]">
+              <tr>
+                <th className="px-2 py-1 font-semibold">SKU</th>
+                <th className="px-2 py-1 text-right font-semibold">T.Avg</th>
+                <th className="px-2 py-1 text-right font-semibold">{pick("목표일", "Target")}</th>
+                <th className="px-2 py-1 text-right font-semibold">{pick("발주 전 Inv. Life", "Inv. Life before")}</th>
+                <th className="px-2 py-1 text-right font-semibold">{pick("수량", "Qty")}</th>
+                <th className="px-2 py-1 text-right font-semibold">{pick("발주 후 Inv. Life", "Inv. Life after")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {listed.map((item) => (
+                <tr key={item.sku} className="border-t border-[#EEECE6]">
+                  <td className="px-2 py-1 font-mono">{item.sku}</td>
+                  <td className="px-2 py-1 text-right font-mono">{item.avgDaily.toFixed(2)}</td>
+                  <td className="px-2 py-1 text-right font-mono">
+                    {Number.isFinite(item.targetDays) ? formatTargetDays(item.targetDays) : pick("백오더", "Back orders")}
+                  </td>
+                  <td className="px-2 py-1 text-right font-mono">{days(item.daysBefore)}</td>
+                  <td className="px-2 py-1 text-right font-mono font-bold text-[#1A1917]">{item.qty.toLocaleString()}</td>
+                  <td className="px-2 py-1 text-right font-mono">{days(item.daysAfter)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {ordered.length > listed.length ? (
+            <div className="px-2 py-1 text-[11px] text-[#7A766F]">
+              {pick(
+                `처음 ${listed.length.toLocaleString()}개만 표시합니다.`,
+                `Showing the first ${listed.length.toLocaleString()}.`,
+              )}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function CapacityModePanel({
   mode,
   onChange,
@@ -3508,6 +3619,7 @@ function CapacityModePanel({
           )}
         </div>
       ) : null}
+      <TargetResultPanel results={preview.results} />
       <ShortfallPanel shortfalls={preview.shortfalls} />
       {overCapacity ? (
         <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
@@ -3538,6 +3650,11 @@ function FixedTargetDialog({
   capacityMode,
   preview,
   onCapacityModeChange,
+  rounding,
+  onRoundingChange,
+  scope,
+  selectedSkuCount,
+  onScopeChange,
   onOpenChange,
   onApply,
 }: {
@@ -3547,10 +3664,17 @@ function FixedTargetDialog({
   capacityMode: CapacityMode;
   preview: TargetOrderPreview;
   onCapacityModeChange: (mode: CapacityMode) => void;
+  rounding: OrderRounding;
+  onRoundingChange: (rounding: OrderRounding) => void;
+  scope: "all" | "selected";
+  /** Selected SKUs the calculation can plan; 0 leaves the choice out. */
+  selectedSkuCount: number;
+  onScopeChange: (scope: "all" | "selected") => void;
   onOpenChange: (open: boolean) => void;
   onApply: () => void;
 }) {
   const { pick } = useI18n();
+  const fieldClass = "h-7 rounded border border-[#D8D6CE] bg-white px-1.5 text-xs text-[#1A1917]";
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -3565,6 +3689,69 @@ function FixedTargetDialog({
               `${targetDays}일 고정 목표 재고일수를 기준으로 Con. Qty를 계산합니다.`,
               `Calculates Con. Qty using a fixed inventory target of ${targetDays} days.`,
             )}
+          </div>
+          <div className="space-y-2 rounded-lg border border-[#D8D6CE] bg-[#FAFAF7] p-3 text-xs text-[#2A2825]">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <label className="flex items-center gap-1.5">
+                <strong>{pick("발주 배수", "Order multiple")}</strong>
+                <select
+                  className={fieldClass}
+                  value={rounding.multiple == null ? "sku" : String(rounding.multiple)}
+                  onChange={(event) => onRoundingChange({
+                    ...rounding,
+                    multiple: event.target.value === "sku" ? null : Number(event.target.value),
+                  })}
+                >
+                  <option value="sku">{pick("SKU별 배수 (SKU Master)", "Each SKU's own (SKU Master)")}</option>
+                  {ORDER_MULTIPLE_CHOICES.map((multiple) => (
+                    <option key={multiple} value={multiple}>{pick(`${multiple}의 배수`, `Multiples of ${multiple}`)}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex cursor-pointer items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={rounding.applyMoq}
+                  onChange={(event) => onRoundingChange({ ...rounding, applyMoq: event.target.checked })}
+                />
+                <strong>{pick("MOQ 적용", "Apply MOQ")}</strong>
+              </label>
+              {selectedSkuCount > 0 ? (
+                <label className="flex items-center gap-1.5">
+                  <strong>{pick("대상 SKU", "SKUs")}</strong>
+                  <select
+                    className={fieldClass}
+                    value={scope}
+                    onChange={(event) => onScopeChange(event.target.value === "selected" ? "selected" : "all")}
+                  >
+                    <option value="all">{pick("화면의 모든 SKU", "Every SKU on the grid")}</option>
+                    <option value="selected">
+                      {pick(`선택한 SKU만 (${selectedSkuCount.toLocaleString()}개)`, `Selected SKUs only (${selectedSkuCount.toLocaleString()})`)}
+                    </option>
+                  </select>
+                </label>
+              ) : null}
+            </div>
+            <div className="text-[11px] text-[#7A766F]">
+              {capacityMode === "fit"
+                ? pick(
+                  "용량에 맞춤을 고르면 목표일수가 낮아져, 발주 후 Inv. Life가 목표보다 짧을 수 있습니다.",
+                  "Fit to capacity lowers the target days, so Inv. Life after the order can fall short of the target.",
+                )
+                : rounding.applyMoq
+                ? pick(
+                  "목표일수 이상이 되는 가장 작은 배수로 발주하고, MOQ보다 적으면 MOQ로 올립니다.",
+                  "Orders the smallest multiple that reaches the target days, raised to the MOQ when it is less.",
+                )
+                : pick(
+                  "목표일수 이상이 되는 가장 작은 배수로 발주합니다. MOQ보다 적은 수량도 그대로 발주합니다.",
+                  "Orders the smallest multiple that reaches the target days, below the MOQ when the need is.",
+                )}
+              {scope === "selected" ? pick(
+                " 선택하지 않은 SKU의 수량은 그대로 둡니다.",
+                " Quantities on the SKUs not selected stay as they are.",
+              ) : ""}
+            </div>
           </div>
           <CapacityModePanel mode={capacityMode} onChange={onCapacityModeChange} preview={preview} fixedTargetDays={targetDays} />
         </div>
@@ -4632,8 +4819,16 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
     container: ContainerMeta;
     containerIndex: number;
     targetDays: number;
+    /** SKUs of the cells selected when the dialog opened. */
+    selectedSkus: ReadonlySet<string>;
   } | null>(null);
-  const [fixedTargetCapacityMode, setFixedTargetCapacityMode] = useState<CapacityMode>("fit");
+  // A fixed target is a floor (planning team, 2026-12-29): the dialog opens
+  // on the full quantity, so every SKU ordered reaches the target days. Fit
+  // lowers every SKU's target to what the container holds (90 days read 8.5
+  // on a Seat Cover container), and is now the option to pick, not the default.
+  const [fixedTargetCapacityMode, setFixedTargetCapacityMode] = useState<CapacityMode>("unlimited");
+  const [fixedTargetRounding, setFixedTargetRounding] = useState<OrderRounding>(SKU_ORDER_ROUNDING);
+  const [fixedTargetScope, setFixedTargetScope] = useState<"all" | "selected">("all");
   const [backfill3Dialog, setBackfill3Dialog] = useState<{ container: ContainerMeta; containerIndex: number } | null>(null);
   const {
     settings: backfill3Tiers,
@@ -7618,7 +7813,10 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
     containerIndex: number,
     resolveTarget: (row: DemandRow) => ResolvedSalesTarget,
     capacityMode: CapacityMode,
+    options: TargetOrderOptions = {},
   ): TargetOrderPreview => {
+    const rounding = options.rounding ?? SKU_ORDER_ROUNDING;
+    const onlySkus = options.onlySkus ?? null;
     const prevContainer = containers[containerIndex - 1];
     const capacityCbm = Number(container.cbm_cap) || 0;
     if (!prevContainer) return emptyTargetOrderPreview(capacityCbm);
@@ -7642,7 +7840,13 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
     // by a filter) stays and takes its share of the capacity first. Both used
     // to be ignored, so applying added on top of what was already planned and
     // pushed the container past its capacity.
-    const rows = targetCandidateRows();
+    //
+    // With `onlySkus` (the fixed-target dialog's "selected SKUs only") the
+    // candidates outside the selection are other SKUs in that sense too:
+    // their quantities stay and count toward the capacity.
+    const rows = onlySkus
+      ? targetCandidateRows().filter((row) => onlySkus.has(row.sku))
+      : targetCandidateRows();
     const candidateSkus = new Set(rows.map((row) => row.sku));
     let fixedCbm = 0;
     for (const row of data.rows) {
@@ -7698,8 +7902,7 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
         targetDays: target.targetDays,
         backorder: 0,
         remainingAtArrival: beforeOwnQty - estimatedSales,
-        moq: row.moq ?? 1,
-        step: row.order_multiple ?? 1,
+        ...orderUnitsFor(row.moq, row.order_multiple, rounding),
         cbmUnit: row.cbm_per_unit ?? 0,
         fixedNeed,
       };
@@ -7710,6 +7913,7 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
     );
 
     const orders: TargetOrder[] = [];
+    const results: TargetSkuResult[] = [];
     const clears: DemandRow[] = [];
     const shortfalls: TargetShortfall[] = [];
     let replacedSkuCount = 0;
@@ -7720,9 +7924,20 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
       const hadQty = existingQtyInContainer(row).qty > 0;
       if (hadQty) replacedSkuCount += 1;
       if (row.replacing_soon_days != null) replacingSoon.skuCount += 1;
+      const candidate = candidates[index];
+      // The grid's own Inv. Life for this container: Carry over (never below
+      // 0) over the seasonal daily rate. Carry over is what was there before
+      // the container's own quantity, less Est. Sales, plus the quantity.
+      results.push({
+        sku: row.sku,
+        avgDaily: row.total_avg_curr ?? 0,
+        targetDays: backordersOnlySkus.has(row.sku) ? Number.NaN : candidate.targetDays,
+        daysBefore: inventoryLifeDays(Math.max(0, candidate.remainingAtArrival), row.total_avg_curr ?? 0, seasonFactor),
+        daysAfter: inventoryLifeDays(Math.max(0, candidate.remainingAtArrival + qty), row.total_avg_curr ?? 0, seasonFactor),
+        qty,
+      });
       const reason = plan.shortfallByKey.get(row.sku);
       if (reason) {
-        const candidate = candidates[index];
         shortfalls.push({
           sku: row.sku,
           reason,
@@ -7766,6 +7981,7 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
     const totalCbm = fixedCbm + orders.reduce((sum, order) => sum + order.qty * order.cbmUnit, 0);
     return {
       orders,
+      results,
       clears,
       replacedSkuCount,
       skuCount: orders.length,
@@ -7821,10 +8037,11 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
     containerIndex: number,
     targetDays: number,
     capacityMode: CapacityMode,
+    options: TargetOrderOptions = {},
   ): void => {
     applyTargetOrders(
       container,
-      calculateTargetOrders(container, containerIndex, () => ({ targetDays, backordersOnly: false }), capacityMode),
+      calculateTargetOrders(container, containerIndex, () => ({ targetDays, backordersOnly: false }), capacityMode, options),
     );
   }, [applyTargetOrders, calculateTargetOrders]);
 
@@ -7845,6 +8062,21 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
     );
   }, [applyTargetOrders, calculateTargetOrders]);
 
+  // Selected SKUs the calculation can plan: the selection can hold rows that
+  // are no candidate (Hold, no sales, another category).
+  const fixedTargetSelectedCount = useMemo(() => {
+    const selected = fixedTargetDialog?.selectedSkus;
+    if (!selected || selected.size === 0) return 0;
+    return targetCandidateRows().filter((row) => selected.has(row.sku)).length;
+  }, [fixedTargetDialog, targetCandidateRows]);
+
+  const fixedTargetOptions = useMemo<TargetOrderOptions>(() => ({
+    rounding: fixedTargetRounding,
+    onlySkus: fixedTargetScope === "selected" && fixedTargetSelectedCount > 0
+      ? fixedTargetDialog?.selectedSkus ?? null
+      : null,
+  }), [fixedTargetDialog, fixedTargetRounding, fixedTargetScope, fixedTargetSelectedCount]);
+
   const fixedTargetPreview = useMemo<TargetOrderPreview>(() => {
     if (!fixedTargetDialog) {
       return emptyTargetOrderPreview();
@@ -7854,8 +8086,9 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
       fixedTargetDialog.containerIndex,
       () => ({ targetDays: fixedTargetDialog.targetDays, backordersOnly: false }),
       fixedTargetCapacityMode,
+      fixedTargetOptions,
     );
-  }, [calculateTargetOrders, fixedTargetCapacityMode, fixedTargetDialog]);
+  }, [calculateTargetOrders, fixedTargetCapacityMode, fixedTargetDialog, fixedTargetOptions]);
 
   const backfill3Preview = useMemo<TargetOrderPreview>(() => {
     if (!backfill3Dialog) {
@@ -8724,7 +8957,15 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
               });
             },
             onAutoFill2: (days: number) => {
-              setFixedTargetDialog({ container, containerIndex, targetDays: days });
+              // The SKUs of the selected cells, read when the dialog opens:
+              // the dialog can plan those alone.
+              const selectedSkus = new Set<string>();
+              for (const key of selectedCellsRef.current) {
+                const separator = key.indexOf("::");
+                if (separator > 0) selectedSkus.add(key.slice(0, separator));
+              }
+              setFixedTargetScope("all");
+              setFixedTargetDialog({ container, containerIndex, targetDays: days, selectedSkus });
             },
             onAutoFill3: () => {
               setBackfill3Dialog({ container, containerIndex });
@@ -9540,6 +9781,11 @@ autoFilling3: autoFillingContainers3.has(container.name),
       capacityMode={fixedTargetCapacityMode}
       preview={fixedTargetPreview}
       onCapacityModeChange={setFixedTargetCapacityMode}
+      rounding={fixedTargetRounding}
+      onRoundingChange={setFixedTargetRounding}
+      scope={fixedTargetSelectedCount > 0 ? fixedTargetScope : "all"}
+      selectedSkuCount={fixedTargetSelectedCount}
+      onScopeChange={setFixedTargetScope}
       onOpenChange={(open) => {
         if (!open) setFixedTargetDialog(null);
       }}
@@ -9547,7 +9793,7 @@ autoFilling3: autoFillingContainers3.has(container.name),
         if (!fixedTargetDialog) return;
         const { container, containerIndex, targetDays } = fixedTargetDialog;
         setAutoFillingContainers2((current) => new Set(current).add(container.name));
-        autoFill2(container, containerIndex, targetDays, fixedTargetCapacityMode);
+        autoFill2(container, containerIndex, targetDays, fixedTargetCapacityMode, fixedTargetOptions);
         setAutoFillingContainers2((current) => {
           const next = new Set(current);
           next.delete(container.name);

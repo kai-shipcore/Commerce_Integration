@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { planTargetOrders, targetOrderQty, type TargetOrderCandidate } from "@/lib/planning/target-order-plan";
+import { orderUnitsFor, planTargetOrders, targetOrderQty, type TargetOrderCandidate } from "@/lib/planning/target-order-plan";
 
 function sku(key: string, overrides: Partial<TargetOrderCandidate> = {}): TargetOrderCandidate {
   return {
@@ -155,5 +155,31 @@ describe("planTargetOrders", () => {
     const plan = planTargetOrders([sku("A"), sku("B")], 0);
     expect([...plan.qtyByKey.values()]).toEqual([0, 0]);
     expect(plan.required.skuCount).toBe(2);
+  });
+});
+
+describe("orderUnitsFor", () => {
+  it("rounds with the SKU's own MOQ and order multiple unless told otherwise", () => {
+    expect(orderUnitsFor(10, 5)).toEqual({ moq: 10, step: 5 });
+    expect(orderUnitsFor(null, undefined)).toEqual({ moq: 1, step: 1 });
+  });
+
+  it("takes the chosen multiple over the SKU's own", () => {
+    expect(orderUnitsFor(10, 5, { multiple: 3, applyMoq: true })).toEqual({ moq: 10, step: 3 });
+    expect(orderUnitsFor(10, 5, { multiple: 0, applyMoq: true })).toEqual({ moq: 10, step: 5 });
+  });
+
+  it("orders the smallest multiple that reaches the target when the MOQ is off", () => {
+    // The meeting's example: 19 days on hand at 1.2 a day, 30-day target.
+    // (30 - 19) x 1.2 = 13.2, so 15 in multiples of 5: 31.5 days, not 29.
+    const units = orderUnitsFor(50, 1, { multiple: 5, applyMoq: false });
+    expect(units).toEqual({ moq: 1, step: 5 });
+    const qty = targetOrderQty(sku("A", { adjDaily: 1.2, targetDays: 30, remainingAtArrival: 19 * 1.2, ...units }));
+    expect(qty).toBe(15);
+    expect((19 * 1.2 + qty) / 1.2).toBeGreaterThanOrEqual(30);
+    // With the MOQ on, the same need is raised to it.
+    expect(targetOrderQty(sku("A", {
+      adjDaily: 1.2, targetDays: 30, remainingAtArrival: 19 * 1.2, ...orderUnitsFor(50, 1, { multiple: 5, applyMoq: true }),
+    }))).toBe(50);
   });
 });

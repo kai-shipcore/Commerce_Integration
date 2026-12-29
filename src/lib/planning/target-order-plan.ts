@@ -56,6 +56,32 @@ export type TargetOrderPlan = {
   shortfallByKey: Map<string, TargetShortfallReason>;
 };
 
+/**
+ * How a calculated need is rounded to an orderable quantity (planning team,
+ * 2026-12-29).
+ *   multiple   null rounds to the SKU's own order multiple (SKU Master); a
+ *              number rounds every SKU to that multiple instead.
+ *   applyMoq   false orders the smallest multiple that reaches the target,
+ *              below the MOQ when the need is.
+ */
+export type OrderRounding = { multiple: number | null; applyMoq: boolean };
+
+/** The fixed-target dialog's choices for the multiple, next to the SKU's own. */
+export const ORDER_MULTIPLE_CHOICES = [1, 3, 5, 10] as const;
+
+export const SKU_ORDER_ROUNDING: OrderRounding = { multiple: null, applyMoq: true };
+
+/** The MOQ and order multiple a candidate is rounded with. */
+export function orderUnitsFor(
+  moq: number | null | undefined,
+  orderMultiple: number | null | undefined,
+  rounding: OrderRounding = SKU_ORDER_ROUNDING,
+): { moq: number; step: number } {
+  const chosen = rounding.multiple;
+  const step = chosen != null && Number.isFinite(chosen) && chosen >= 1 ? Math.floor(chosen) : orderMultiple ?? 1;
+  return { moq: rounding.applyMoq ? moq ?? 1 : 1, step };
+}
+
 const EPS = 1e-9;
 
 function roundUpToOrder(need: number, candidate: TargetOrderCandidate): number {
