@@ -21,6 +21,24 @@ import {
   usableArrivalIn,
 } from "@/lib/planning/floor-mat-dashboard";
 
+// The header and the fill picker must agree on the default after Reset.
+// Several Workbench statuses share the planning step packing_received.
+export function defaultContainerHeaderPalette(container: ContainerMeta) {
+  if (container.workbench_status === "PURCHASE_ORDER_SENT") {
+    return { fill: "#FFEDBD", statusColor: "#823500", totalColor: "#004F3D" };
+  }
+  if (container.workbench_status === "DRAFT" || (!container.workbench_status && container.status === "draft")) {
+    return { fill: "#9FC5E8", statusColor: "inherit", totalColor: "inherit" };
+  }
+  if (container.status === "shipped") {
+    return { fill: "#2B3951", statusColor: "#93C5FD", totalColor: "#8FE6A6" };
+  }
+  if (container.status === "packing_received") {
+    return { fill: "#553F1F", statusColor: "#FCD34D", totalColor: "#8FE6A6" };
+  }
+  return { fill: "#2A2825", statusColor: "inherit", totalColor: "#8FE6A6" };
+}
+
 export const TINT_COLORS: Record<string, string> = {
   "t-stock":   "#F5F9FF",
   "t-fmset":   "#F4FBF4",

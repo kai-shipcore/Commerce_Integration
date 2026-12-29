@@ -7,7 +7,7 @@ import { createPortal, flushSync } from "react-dom";
 import { toast } from "sonner";
 import { warnIfNotInWorkbench } from "@/features/planning/workbench-container-note";
 import { AgGridProvider, AgGridReact, type CustomCellEditorProps } from "ag-grid-react";
-import { ArrowUpDown, CalendarDays, ChartColumn, ChevronLeft, ChevronRight, ClipboardPaste, Copy, ExternalLink, Scissors, Search } from "lucide-react";
+import { ArrowUpDown, CalendarDays, ChartColumn, ChevronLeft, ChevronRight, ClipboardPaste, Pin, PinOff, Copy, ExternalLink, Scissors, Search } from "lucide-react";
 import {
   AllCommunityModule,
   themeQuartz,
@@ -29,6 +29,7 @@ import {
   DEFAULT_COLUMN_FILTER_MENU_SIZE,
   DEFAULT_ROW_HEIGHT,
   DEFAULT_HEADER_HEIGHT,
+  defaultContainerHeaderPalette,
   COLUMN_WIDTHS_STORAGE_KEY,
   CON_SUBCOLS,
   conQtyCellText,
@@ -334,7 +335,29 @@ function emptyTargetOrderPreview(capacityCbm = 0): TargetOrderPreview {
   };
 }
 
-type QtyNavigationKey = "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight" | "Enter";
+type ArrowKey = "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight";
+
+function isArrowKey(key: string): key is ArrowKey {
+  return key === "ArrowUp" || key === "ArrowDown" || key === "ArrowLeft" || key === "ArrowRight";
+}
+
+// The editor and the sheet follow the same displayed order, including read-only cells.
+function adjacentGridCell(
+  api: GridApi<DemandRow>,
+  rowIndex: number,
+  columnId: string,
+  direction: ArrowKey,
+) {
+  if (direction === "ArrowUp" || direction === "ArrowDown") {
+    const next = rowIndex + (direction === "ArrowUp" ? -1 : 1);
+    return next >= 0 && next < api.getDisplayedRowCount() ? { rowIndex: next, columnId } : null;
+  }
+  const columns = api.getAllDisplayedColumns();
+  const index = columns.findIndex(column => column.getColId() === columnId);
+  const next = columns[index + (direction === "ArrowLeft" ? -1 : 1)];
+  return index >= 0 && next ? { rowIndex, columnId: next.getColId() } : null;
+}
+
 type QtyEditorRegistration = {
   kind: "qty" | "tavg" | "note";
   open: (replacementValue?: string) => void;
@@ -849,6 +872,7 @@ function ClipboardContextMenu({
  *  by sorting and filtering actions. */
 function GridColumnMenu({
   x, y, label, sortDir, onSortAsc, onSortDesc, activeColorSort, onSortByColor,
+  pinned, onTogglePin,
   activeSalesGroupSort, onSortBySalesGroup,
   canHide, onHide, committed, getValues, getFillColors, getTextColors, onOpenColumnData, onApplyFilter, onClose,
   size, onSizeChange,
@@ -857,6 +881,8 @@ function GridColumnMenu({
   y: number;
   label: string;
   sortDir: "asc" | "desc" | null;
+  pinned: boolean;
+  onTogglePin?: () => void;
   onSortAsc: () => void;
   onSortDesc: () => void;
   activeColorSort: { type: "fill" | "text"; color: string } | null;
@@ -1007,6 +1033,11 @@ function GridColumnMenu({
           {label}
         </div>
         <div style={{ boxSizing: "border-box", display: "flex", flexDirection: "column", flex: 1, minHeight: 0, overflow: "visible", padding: 6, width: "100%" }}>
+            {onTogglePin && (
+              <MenuItem onClick={() => { onTogglePin(); onClose(); }} trailing={pinned ? <PinOff size={14} /> : <Pin size={14} />}>
+                {pinned ? pick("참조 열 고정 해제", "Unpin reference column") : pick("참조 열로 고정", "Pin as reference column")}
+              </MenuItem>
+            )}
             <MenuItem disabled={!canHide} onClick={() => { onHide(); onClose(); }}>
               {pick("열 숨기기", "Hide column")}
             </MenuItem>
@@ -1322,6 +1353,15 @@ function containerColumnWidth(column: { id: string; w: number }) {
   if (column.id === "inb_qty") return 42;
   if (column.id === "remaining") return 42;
   return column.w;
+}
+
+// Pins affect display only. Saving the displayed order after dragging another
+// column would move the pinned container to the front of the plan on unpin.
+function unpinnedColumnOrder(api: GridApi<DemandRow>) {
+  if (!api.getDisplayedLeftColumns().some(column => column.getColId().includes("::"))) {
+    return api.getAllDisplayedColumns().map(column => column.getColId());
+  }
+  return api.getAllGridColumns().filter(column => column.isVisible()).map(column => column.getColId());
 }
 
 function baseColumnWidth(column: { id: string; w: number }) {
@@ -2149,6 +2189,7 @@ function QtyCellRenderer({
     const beginEditing = (replacementValue?: string) => {
       if (activeQtyEditorKey !== key) qtyEditorRegistry.get(activeQtyEditorKey ?? "")?.close();
       activeQtyEditorKey = key;
+      skipNextBlurCommitRef.current = false;
       node.setSelected(true, true);
       // The input has to be on screen and focused before the next key arrives.
       // Opened by a typed digit, this runs in a window key listener, where a
@@ -2162,7 +2203,7 @@ function QtyCellRenderer({
       });
       const input = inputRef.current;
       if (input && document.activeElement !== input) {
-        input.focus();
+        input.focus({ preventScroll: true });
         input.setSelectionRange(input.value.length, input.value.length);
       }
     };
@@ -2182,69 +2223,41 @@ function QtyCellRenderer({
     if (!editing) return;
     const input = inputRef.current;
     if (!input) return;
-    input.focus();
+    input.focus({ preventScroll: true });
     const end = input.value.length;
     input.setSelectionRange(end, end);
   }, [editing]);
 
-  async function commit(): Promise<boolean> {
-    if (savingRef.current) return false;
+  function commit(direction?: ArrowKey) {
+    if (savingRef.current) return;
+    qtyEditorRegistry.get(qtyEditorKey(rowId, columnId))?.close();
     const nextQty = inputValue.trim() === "" ? 0 : Number.parseInt(inputValue, 10);
     if (!Number.isFinite(nextQty) || nextQty < 0) {
       setInputValue(displayValue);
-      if (activeQtyEditorKey === qtyEditorKey(rowId, columnId)) activeQtyEditorKey = null;
-      setEditing(false);
-      return false;
+      return;
     }
+    const next = direction && node.rowIndex !== null
+      ? adjacentGridCell(api, node.rowIndex, columnId, direction)
+      : null;
     // An emptied cell and a typed 0 are different entries: the 0 stays on show.
     const typedZero = nextQty === 0 && inputValue.trim() !== "";
     const nextText = nextQty === 0 && !typedZero ? "" : String(nextQty);
-    if (nextText === displayValue) {
-      if (activeQtyEditorKey === qtyEditorKey(rowId, columnId)) activeQtyEditorKey = null;
-      setEditing(false);
-      return true;
-    }
+    // Queue against the current tab before moving, without waiting for the request.
+    if (nextText !== displayValue) void save(nextQty, typedZero);
+    if (next) onSelectCell(next.rowIndex, next.columnId);
+  }
 
+  async function save(nextQty: number, typedZero: boolean) {
     savingRef.current = true;
     setSaving(true);
-    let saved = false;
     try {
-      saved = await onSave(nextQty, typedZero);
-      if (!saved) setInputValue(displayValue);
+      if (!(await onSave(nextQty, typedZero))) setInputValue(displayValue);
     } catch {
       setInputValue(displayValue);
     } finally {
       savingRef.current = false;
       setSaving(false);
-      if (activeQtyEditorKey === qtyEditorKey(rowId, columnId)) activeQtyEditorKey = null;
-      setEditing(false);
     }
-    return saved;
-  }
-
-  function moveToNextQtyCell(key: QtyNavigationKey) {
-    if (!column || node.rowIndex === null) return;
-    const editableQtyColumns = api.getAllDisplayedColumns().filter(
-      (displayedColumn) => displayedColumn.getColDef().cellRenderer === QtyCellRenderer,
-    );
-    const currentColumnIndex = editableQtyColumns.indexOf(column);
-    if (currentColumnIndex < 0) return;
-
-    let nextRowIndex = node.rowIndex;
-    let nextColumnIndex = currentColumnIndex;
-    if (key === "ArrowUp") nextRowIndex -= 1;
-    if (key === "ArrowDown" || key === "Enter") nextRowIndex += 1;
-    if (key === "ArrowLeft") nextColumnIndex -= 1;
-    if (key === "ArrowRight") nextColumnIndex += 1;
-    if (nextRowIndex < 0 || nextRowIndex >= api.getDisplayedRowCount()) return;
-    if (nextColumnIndex < 0 || nextColumnIndex >= editableQtyColumns.length) return;
-
-    const nextNode = api.getDisplayedRowAtIndex(nextRowIndex);
-    const nextColumn = editableQtyColumns[nextColumnIndex];
-    const nextRowId = nextNode?.data?.sku;
-    if (!nextNode || !nextRowId) return;
-
-    onSelectCell(nextRowIndex, nextColumn.getColId());
   }
 
   if (editing) {
@@ -2252,7 +2265,6 @@ function QtyCellRenderer({
       <div className="h-full w-full overflow-hidden">
         <input
           ref={inputRef}
-          autoFocus
           type="text"
           inputMode="numeric"
           pattern="[0-9]*"
@@ -2261,29 +2273,21 @@ function QtyCellRenderer({
           onClick={(event) => event.stopPropagation()}
           onChange={(event) => setInputValue(event.target.value)}
           onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) return;
             if (event.key === "Escape") {
               event.preventDefault();
               event.stopPropagation();
+              skipNextBlurCommitRef.current = true;
               setInputValue(displayValue);
-              if (activeQtyEditorKey === qtyEditorKey(rowId, columnId)) activeQtyEditorKey = null;
-              setEditing(false);
+              qtyEditorRegistry.get(qtyEditorKey(rowId, columnId))?.close();
               return;
             }
-            if (event.key === "Enter") {
+            const modified = event.altKey || event.ctrlKey || event.metaKey || event.shiftKey;
+            if (event.key === "Enter" || (isArrowKey(event.key) && !modified)) {
               event.preventDefault();
               event.stopPropagation();
-              const parsedQty = inputValue.trim() === "" ? 0 : Number.parseInt(inputValue, 10);
-              if (!Number.isFinite(parsedQty) || parsedQty < 0) {
-                void commit();
-                return;
-              }
-              // Start persistence first, then move focus immediately instead
-              // of making keyboard navigation wait for React/grid rendering.
               skipNextBlurCommitRef.current = true;
-              if (activeQtyEditorKey === qtyEditorKey(rowId, columnId)) activeQtyEditorKey = null;
-              setEditing(false);
-              moveToNextQtyCell("Enter");
-              window.setTimeout(() => void commit(), 0);
+              commit(event.key === "Enter" ? "ArrowDown" : event.key);
             }
           }}
           onBlur={() => {
@@ -2291,7 +2295,7 @@ function QtyCellRenderer({
               skipNextBlurCommitRef.current = false;
               return;
             }
-            void commit();
+            commit();
           }}
           className="planning-inline-cell-editor h-full w-full rounded-none border-0 bg-white px-1 text-center font-mono text-[11px] font-bold text-[#1A4FC0] outline-none"
         />
@@ -4024,6 +4028,8 @@ function EtaDatePickerPortal({
 
 function ContainerGroupHeader(
   props: IHeaderGroupParams & {
+    palette: ReturnType<typeof defaultContainerHeaderPalette>;
+    onUnpin: () => void;
     eta: string;
     baseline: boolean;
     editable: boolean;
@@ -4054,6 +4060,7 @@ function ContainerGroupHeader(
   },
 ) {
   const [targetDays, setTargetDays] = useState(90);
+  const { pick } = useI18n();
   const [nameEditorAnchor, setNameEditorAnchor] = useState<HeaderEditorAnchor | null>(null);
   const [liveColumnWidths, setLiveColumnWidths] = useState<Record<string, number>>({});
   const [liveColumnOrder, setLiveColumnOrder] = useState<string[]>(() => props.totalColumns.map((column) => column.columnId));
@@ -4089,7 +4096,7 @@ function ContainerGroupHeader(
       // Keep controls on the widest fragment and totals local to each fragment.
       const fragments = new Map<object, number>();
       for (const column of props.api.getAllDisplayedColumns()) {
-        if (!columnIds.has(column.getColId())) continue;
+        if (column.isPinnedLeft() || !columnIds.has(column.getColId())) continue;
         const group = column.getParent();
         if (group) fragments.set(group, (fragments.get(group) ?? 0) + column.getActualWidth());
       }
@@ -4126,23 +4133,36 @@ function ContainerGroupHeader(
       .map((columnId) => byId.get(columnId))
       .filter((column): column is ContainerTotalColumn => Boolean(column));
   }, [liveColumnOrder, props.totalColumns]);
-  const statusBg =
-    props.status === "shipped"
-      ? "border-t-[3px] border-blue-400 bg-blue-500/20"
-      : props.status === "packing_received"
-        ? "border-t-[3px] border-amber-400 bg-amber-500/20"
-        : props.status === "draft"
-          ? "border-t-[3px] border-red-400 bg-red-500/20"
-          : "";
+  const { fill, statusColor, totalColor } = props.palette;
+  const light = readableTextColor(fill) !== "#fff";
   const statusLabel =
     workbenchStatusWord(props.workbenchStatus) ??
     (props.status === "shipped"          ? "Shipped" :
      props.status === "packing_received" ? "Final" :
      props.status === "draft"            ? "Draft" : null);
-  const statusColor =
-    props.status === "shipped"          ? "text-blue-300" :
-    props.status === "packing_received" ? "text-amber-300" :
-    props.status === "draft"            ? "text-red-300" : "";
+
+  // AG splits the header at the pin boundary. Keep ETA and quantity actions
+  // on the scrolling fragment and identify the source above the pinned cells.
+  if (props.columnGroup.getPinned() === "left") {
+    const unpin = pick(`${props.displayName} 참조 열 고정 해제`, `Unpin references for ${props.displayName}`);
+    return (
+      <button
+        type="button"
+        aria-label={unpin}
+        title={`${unpin} · ETA ${props.eta}`}
+        onMouseDown={event => event.stopPropagation()}
+        onClick={event => { event.stopPropagation(); props.onUnpin(); }}
+        className="group flex h-full w-full flex-col items-center justify-center gap-0.5 overflow-hidden pt-[20px] text-[11px] font-semibold hover:bg-white/10"
+      >
+        <span className="flex w-full items-center justify-center gap-1">
+          <Pin size={11} className="shrink-0 group-hover:hidden" style={{ color: statusColor }} />
+          <PinOff size={11} className="hidden shrink-0 group-hover:block" />
+          <span className="truncate">{props.displayName}</span>
+        </span>
+        <span className="text-[10px] font-medium">{props.eta}</span>
+      </button>
+    );
+  }
 
   if (nameEditorAnchor) {
     return (
@@ -4160,7 +4180,7 @@ function ContainerGroupHeader(
 
   return (
     <div
-      className={`flex w-full flex-col overflow-hidden whitespace-nowrap text-[11px] ${statusBg}`}
+      className="flex w-full flex-col overflow-hidden whitespace-nowrap text-[11px]"
       style={{
         boxShadow: selected ? "inset 0 0 0 1px #60A5FA" : undefined,
         boxSizing: "border-box",
@@ -4232,13 +4252,13 @@ function ContainerGroupHeader(
               event.stopPropagation();
               props.onOpenInContainerPlanning?.();
             }}
-            className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded border-0 bg-white/10 p-0 text-white/75 hover:bg-white/20 hover:text-white"
+            className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded border-0 p-0 ${light ? "bg-black/10 hover:bg-black/20" : "bg-white/10 hover:bg-white/20"}`}
           >
             <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
           </button>
         )}
         {statusLabel && (
-          <span className={`shrink-0 rounded px-1 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${statusColor}`}>
+          <span className="shrink-0 rounded px-1 py-0.5 text-[10px] font-bold uppercase tracking-wide" style={{ color: statusColor }}>
             {statusLabel}
           </span>
         )}
@@ -4268,8 +4288,8 @@ function ContainerGroupHeader(
                   props.onEtaEditRequest({ left: rect.left, top: rect.top, width: rect.width, height: rect.height });
                 }}
                 onKeyUp={(event) => event.stopPropagation()}
-                style={{ colorScheme: "dark" }}
-                className="h-[24px] w-[108px] rounded border border-white/30 bg-transparent px-2 text-[11px] font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                style={{ colorScheme: light ? "light" : "dark" }}
+                className={`h-[24px] w-[108px] rounded border px-2 text-[11px] font-semibold disabled:cursor-not-allowed ${light ? "border-stone-700/40 bg-white/60 text-stone-900" : "border-white/40 bg-transparent text-white"}`}
               />
             </label>
             <DraftNumberInput
@@ -4278,8 +4298,8 @@ function ContainerGroupHeader(
               disabled={!props.qtyEditable}
               onCommit={setTargetDays}
               title="목표 INV Life (일)"
-              style={{ colorScheme: "dark" }}
-              className="w-[52px] rounded border border-blue-400/50 bg-blue-900/30 px-1.5 py-1 text-[11px] font-bold text-white text-center"
+              style={{ colorScheme: light ? "light" : "dark" }}
+              className={`w-[52px] rounded border px-1.5 py-1 text-center text-[11px] font-bold ${light ? "border-stone-700/40 bg-white/60 text-stone-900" : "border-blue-400/50 bg-blue-900/30 text-white"}`}
               onClick={(e) => e.stopPropagation()}
               onMouseDown={(e) => e.stopPropagation()}
               onKeyDown={(e) => e.stopPropagation()}
@@ -4338,7 +4358,7 @@ function ContainerGroupHeader(
         )}
       </div>
       {props.baseline ? null : (
-        <div className="flex w-full text-[12px] leading-tight font-extrabold text-[#8FE6A6]">
+        <div className="flex w-full text-[12px] leading-tight font-extrabold" style={{ color: totalColor }}>
           {orderedTotalColumns.map((column) => {
             const totalLabel = column.total === undefined
               ? ""
@@ -4371,6 +4391,8 @@ function ContainerGroupHeader(
 export const AgDemandPlanningGrid = memo(AgDemandPlanningGridImpl);
 
 function AgDemandPlanningGridImpl({
+  pinnedContainerColumns,
+  onPinnedContainerColumnsChange,
   formulaToolbarTarget,
   formulaConfig: storedFormulaConfig,
   onFormulaConfigChange,
@@ -4451,6 +4473,8 @@ function AgDemandPlanningGridImpl({
   scenario = null,
   scenarioOverlay = null,
 }: DemandPlanningGridProps & {
+  pinnedContainerColumns?: string[];
+  onPinnedContainerColumnsChange?: (pins: string[]) => void;
   formulaToolbarTarget?: HTMLElement | null;
   formulaConfig: FormulaConfig;
   onFormulaConfigChange: (config: FormulaConfig) => void;
@@ -5224,6 +5248,33 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
     [categoryFilter],
   );
 
+  // Persist the container ID so a rename keeps the pin, and reusing a name
+  // for a later shipment never silently transfers it to the new container.
+  const referenceColumns = useMemo(() => {
+    const widths = new Map<string, number>();
+    const pins = new Set(pinnedContainerColumns);
+    if (groupVis.con && pins.size) {
+      for (const container of containers) {
+        if (!container.container_id || container.status === "baseline") continue;
+        for (const column of conCandidates) {
+          if (!pins.has(`${container.container_id}::${column.id}`)) continue;
+          const id = `${container.name}::${column.id}`;
+          if (hiddenContainerColumns.has(id) || columnVis[`con:${column.id}`] === false) continue;
+          widths.set(id, Math.max(104, columnWidths[id] ?? containerColumnWidth(column)));
+        }
+      }
+    }
+    return widths;
+  }, [columnVis, columnWidths, conCandidates, containers, groupVis.con, hiddenContainerColumns, pinnedContainerColumns]);
+
+  const menuColumn = columnMenu && parseColumnMenuKey(columnMenu.key);
+  const menuContainer = menuColumn?.kind === "con"
+    ? containers.find(c => c.status !== "baseline" && c.name === menuColumn.container)
+    : null;
+  const menuPin = menuContainer?.container_id && menuColumn?.kind === "con"
+    ? `${menuContainer.container_id}::${menuColumn.sub}`
+    : null;
+
   // Sub-column visibility (`con:<id>`) has no per-container override, so this
   // is computed once and reused identically inside every container's own
   // column group below.
@@ -5786,7 +5837,7 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
     activeSelectedCellRef.current = { rowId, columnId };
     cellSelectionAnchorRef.current = { rowIndex, columnId };
     refreshChangedCells(previous, next);
-    api.ensureIndexVisible(rowIndex, "middle");
+    api.ensureIndexVisible(rowIndex);
     api.ensureColumnVisible(column);
     api.setFocusedCell(rowIndex, column);
     rowNode.setSelected(true, true);
@@ -5809,7 +5860,7 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
   ), []);
 
   const extendSheetCellSelection = useCallback((
-    direction: "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight",
+    direction: ArrowKey,
     toDataBoundary = false,
   ) => {
     const api = gridRef.current?.api;
@@ -5852,7 +5903,7 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
     activeSelectedCellRef.current = { rowId: nextRow.sku, columnId: nextColumnId };
     cellSelectionAnchorRef.current = anchor;
     refreshChangedCells(previous, next);
-    api.ensureIndexVisible(nextRowIndex, "middle");
+    api.ensureIndexVisible(nextRowIndex);
     api.ensureColumnVisible(nextColumnId);
     api.setFocusedCell(nextRowIndex, nextColumnId);
     startTransition(() => {
@@ -5862,27 +5913,15 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
     return true;
   }, [onAgCellSelected, onCellSelectionChange, refreshChangedCells]);
 
-  const navigateActiveGridCell = useCallback((direction: "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight") => {
+  const navigateActiveGridCell = useCallback((direction: ArrowKey) => {
     const api = gridRef.current?.api;
     const active = activeSelectedCellRef.current;
     if (!api || !active) return false;
     const currentRowIndex = api.getRowNode(active.rowId)?.rowIndex;
     if (currentRowIndex === null || currentRowIndex === undefined) return false;
-    const displayedColumns = api.getAllDisplayedColumns();
-    const currentColumnIndex = displayedColumns.findIndex((column) => column.getColId() === active.columnId);
-    if (currentColumnIndex < 0) return false;
-
-    const nextRowIndex = currentRowIndex
-      + (direction === "ArrowUp" ? -1 : direction === "ArrowDown" ? 1 : 0);
-    const nextColumnIndex = currentColumnIndex
-      + (direction === "ArrowLeft" ? -1 : direction === "ArrowRight" ? 1 : 0);
-    const nextColumn = displayedColumns[nextColumnIndex];
-    if (
-      nextRowIndex < 0
-      || nextRowIndex >= api.getDisplayedRowCount()
-      || !nextColumn
-    ) return false;
-    selectSingleGridCell(nextRowIndex, nextColumn.getColId());
+    const next = adjacentGridCell(api, currentRowIndex, active.columnId, direction);
+    if (!next) return false;
+    selectSingleGridCell(next.rowIndex, next.columnId);
     return true;
   }, [selectSingleGridCell]);
 
@@ -5904,45 +5943,11 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
     setQtyCtxMenu({ x, y });
   }, [selectSingleGridCell, shouldPreserveContextSelection]);
 
-  const navigateActiveQtyCell = useCallback((navigationKey: QtyNavigationKey) => {
-    const api = gridRef.current?.api;
-    const active = activeSelectedCellRef.current;
-    if (!api || !active || !active.columnId.endsWith("::inb_qty")) return false;
-    const rowIndex = api.getRowNode(active.rowId)?.rowIndex;
-    if (rowIndex === null || rowIndex === undefined) return false;
-    const qtyColumns = api.getAllDisplayedColumns().filter(
-      (column) => column.getColDef().cellRenderer === QtyCellRenderer,
-    );
-    const columnIndex = qtyColumns.findIndex((column) => column.getColId() === active.columnId);
-    if (columnIndex < 0) return false;
-
-    let nextRowIndex = rowIndex;
-    let nextColumnIndex = columnIndex;
-    if (navigationKey === "ArrowUp") nextRowIndex -= 1;
-    if (navigationKey === "ArrowDown" || navigationKey === "Enter") nextRowIndex += 1;
-    if (navigationKey === "ArrowLeft") nextColumnIndex -= 1;
-    if (navigationKey === "ArrowRight") nextColumnIndex += 1;
-    if (nextRowIndex < 0 || nextRowIndex >= api.getDisplayedRowCount()) return false;
-    if (nextColumnIndex < 0 || nextColumnIndex >= qtyColumns.length) return false;
-    selectSingleGridCell(nextRowIndex, qtyColumns[nextColumnIndex].getColId());
-    return true;
-  }, [selectSingleGridCell]);
-
   const getActiveCellEditor = useCallback(() => {
     const active = activeSelectedCellRef.current;
     if (!active) return null;
     return qtyEditorRegistry.get(qtyEditorKey(active.rowId, active.columnId)) ?? null;
   }, []);
-
-  const navigateActiveBaseEditorCell = useCallback(() => {
-    const api = gridRef.current?.api;
-    const active = activeSelectedCellRef.current;
-    if (!api || !active) return false;
-    const rowIndex = api.getRowNode(active.rowId)?.rowIndex;
-    if (rowIndex === null || rowIndex === undefined || rowIndex + 1 >= api.getDisplayedRowCount()) return false;
-    selectSingleGridCell(rowIndex + 1, active.columnId);
-    return true;
-  }, [selectSingleGridCell]);
 
   const scheduleDragSelectionNotification = useCallback((cells: SelectedAgCell[]) => {
     pendingDragSelectionRef.current = cells;
@@ -6373,7 +6378,13 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
       computeContainerChain(row, containers, nextOverrides, seasonalFactors),
     );
     chainMapRef.current = optimisticChainMap;
+    // Read the current pins from the grid even during a run of rapid edits.
+    // Their getters use the chain just calculated above, ahead of the bulk refresh.
     const immediateColumns = [`${container.name}::inb_qty`, `${container.name}::remaining`];
+    for (const column of gridRef.current?.api.getDisplayedLeftColumns() ?? []) {
+      const id = column.getColId();
+      if (id.includes("::") && !immediateColumns.includes(id)) immediateColumns.push(id);
+    }
     gridRef.current?.api.refreshCells({
       rowNodes: [gridRef.current.api.getRowNode(row.sku)].filter((node) => node !== undefined),
       columns: immediateColumns,
@@ -6862,18 +6873,10 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
       if (focusEl?.closest("input, textarea, select, [contenteditable='true']")) return;
       if (event.ctrlKey || event.metaKey) return;
 
-      if (event.shiftKey && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) {
-        // Range selection must not depend on the current cell renderer still
-        // being mounted. A forced refresh after the first Shift+Arrow can
-        // briefly recreate Note renderers, which previously made rapid range
-        // extension stop after one row.
-        if (!extendSheetCellSelection(event.key as "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight")) return;
-        event.preventDefault();
-        event.stopPropagation();
-        return;
-      }
-      if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) {
-        if (!navigateActiveGridCell(event.key as "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight")) return;
+      if (isArrowKey(event.key)) {
+        // Range selection must also work while renderers are being recreated.
+        const moved = event.shiftKey ? extendSheetCellSelection(event.key) : navigateActiveGridCell(event.key);
+        if (!moved) return;
         event.preventDefault();
         event.stopPropagation();
         return;
@@ -6888,14 +6891,7 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
         return;
       }
       if (event.key === "Enter") {
-        const moved = editor.kind === "qty" ? navigateActiveQtyCell("Enter") : navigateActiveBaseEditorCell();
-        if (!moved) return;
-        event.preventDefault();
-        event.stopPropagation();
-        return;
-      }
-      if (editor.kind === "qty" && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) {
-        if (!navigateActiveQtyCell(event.key as QtyNavigationKey)) return;
+        if (!navigateActiveGridCell("ArrowDown")) return;
         event.preventDefault();
         event.stopPropagation();
         return;
@@ -6913,7 +6909,7 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
 
     window.addEventListener("keydown", handleSheetSelectionKeyboard, true);
     return () => window.removeEventListener("keydown", handleSheetSelectionKeyboard, true);
-  }, [canEditPlanning, extendSheetCellSelection, getActiveCellEditor, navigateActiveBaseEditorCell, navigateActiveGridCell, navigateActiveQtyCell]);
+  }, [canEditPlanning, extendSheetCellSelection, getActiveCellEditor, navigateActiveGridCell]);
 
   // F2 and a typed character start editing the selected formula cell. The grid
   // does not keep a focused cell after a click, so ag-grid's own key handling
@@ -8126,7 +8122,7 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
 
   const gridMinWidth = Math.max(
     gridWidth,
-    pinnedBaseColumnLayout.width + MIN_SCROLLABLE_CENTER_WIDTH,
+    pinnedBaseColumnLayout.width + [...referenceColumns.values()].reduce((sum, w) => sum + w, 0) + MIN_SCROLLABLE_CENTER_WIDTH,
   );
   const columnDefs = useMemo<Array<AgColDef<DemandRow> | ColGroupDef<DemandRow>>>(() => {
     const pinnedBaseColumnIdSet = new Set(pinnedBaseColumnLayout.ids);
@@ -8489,6 +8485,9 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
             columnTextFormatsRef.current[physicalColumnId]?.header ?? columnTextFormatsRef.current[sharedColumnId]?.header,
           ),
           colId: physicalColumnId,
+          pinned: referenceColumns.has(physicalColumnId) ? "left" : null,
+          lockPinned: true,
+          suppressMovable: referenceColumns.has(physicalColumnId),
           headerName: columnHeaderNames[`con:${column.id}`] ?? (column.id === "oo"
             ? "Open Ord"
             : column.id === "remaining"
@@ -8519,7 +8518,7 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
             restoreMarkerRight: containerRestoreMarkers.right.get(column.id) ?? conRestoreMarkers.right.get(column.id),
           },
           sortable: false,
-          width: columnWidths[`${container.name}::${column.id}`] ?? containerColumnWidth(column),
+          width: referenceColumns.get(physicalColumnId) ?? columnWidths[physicalColumnId] ?? containerColumnWidth(column),
           valueGetter: (params) => {
             if (!params.data) return "";
             const value = dataForContainer(params.data, container);
@@ -8673,6 +8672,10 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
           };
         });
 
+        const customFill = columnColors[`container:${container.name}`]?.header;
+        const palette = customFill
+          ? { fill: customFill, statusColor: "inherit", totalColor: "inherit" }
+          : defaultContainerHeaderPalette(container);
         groups.push({
           groupId: `container-${container.name}`,
           // Native columns are kept in their container by the move handler.
@@ -8680,10 +8683,14 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
           // any position inside the container.
           marryChildren: false,
           headerName: columnHeaderNames[`container:${container.name}`] ?? container.name,
-          headerStyle: () => headerStyleForColor(columnColors[`container:${container.name}`]?.header, columnTextFormatsRef.current[`container:${container.name}`]?.header),
+          headerStyle: () => headerStyleForColor(palette.fill, columnTextFormatsRef.current[`container:${container.name}`]?.header),
           headerClass: () => columnTextFormatsRef.current[`container:${container.name}`]?.header?.color ? "planning-user-header-text-color" : "",
           headerGroupComponent: ContainerGroupHeader,
           headerGroupComponentParams: {
+            palette,
+            onUnpin: () => onPinnedContainerColumnsChange?.(
+              (pinnedContainerColumns ?? []).filter(id => !id.startsWith(`${container.container_id}::`)),
+            ),
             selectionId: `container:${container.name}`,
             isSelected: () => selectedColumnIdsRef.current.has(`container:${container.name}`),
             subscribeSelection,
@@ -8752,7 +8759,7 @@ autoFilling3: autoFillingContainers3.has(container.name),
       }
     }
     return groups;
-  }, [data.containers, formulaPanelOpen, formulaConfig, formulaEditingEnabled, formulaEvaluator, displayAddresses, onFormulaConfigChange, pushViewHistory, baseCandidates, baseRestoreMarkers, buildContainerSaveSummary, canCreatePlanning, canEditPlanning, canEditSkuNotes, cellColors, chainMap, columnColors, columnFilters, columnHeaderNames, columnVis, columnWidths, conCandidates, conRestoreMarkers, containerColumnTotals, containers, groupVis, handleColumnHeaderSelectFast, handleFullColumnSelectFast, handleQtyEditRequest, hiddenBases, hiddenContainerColumns, inventoryColumnTotals, onColumnHeaderRename, onHideColumn, onSkuCellNoteChange, onToggleContainerColumns, performCopy, pick, pinnedBaseColumnLayout, qtyOverrides, salesWindowWeights, saveMemo, saveQty, saveTotalAvgCurrent, saveWorkNote, selectSingleGridCell, selectedRowResizeTargets, shouldPreserveContextSelection, skuCellNotes, subscribeSelection, updateEta]);
+  }, [data.containers, formulaPanelOpen, formulaConfig, formulaEditingEnabled, formulaEvaluator, displayAddresses, onFormulaConfigChange, pushViewHistory, baseCandidates, baseRestoreMarkers, buildContainerSaveSummary, canCreatePlanning, canEditPlanning, canEditSkuNotes, cellColors, chainMap, columnColors, columnFilters, columnHeaderNames, columnVis, columnWidths, conCandidates, conRestoreMarkers, containerColumnTotals, containers, groupVis, handleColumnHeaderSelectFast, handleFullColumnSelectFast, handleQtyEditRequest, hiddenBases, hiddenContainerColumns, inventoryColumnTotals, onColumnHeaderRename, onHideColumn, onSkuCellNoteChange, onToggleContainerColumns, performCopy, pick, pinnedBaseColumnLayout, referenceColumns, pinnedContainerColumns, onPinnedContainerColumnsChange, qtyOverrides, salesWindowWeights, saveMemo, saveQty, saveTotalAvgCurrent, saveWorkNote, selectSingleGridCell, selectedRowResizeTargets, shouldPreserveContextSelection, skuCellNotes, subscribeSelection, updateEta]);
 
   useEffect(() => {
     conditionalFormatRulesRef.current = conditionalFormatRules;
@@ -8781,7 +8788,7 @@ autoFilling3: autoFillingContainers3.has(container.name),
       appliedColumnStructureRef.current = columnStructure;
     }
 
-    const pinnedSet = new Set(pinnedBaseColumnLayout.ids);
+    const pinnedSet = new Set([...pinnedBaseColumnLayout.ids, ...referenceColumns.keys()]);
     const defaultOrder: string[] = [];
     const widthState: { colId: string; width: number }[] = [];
     const collectColumnIds = (definitions: Array<AgColDef<DemandRow> | ColGroupDef<DemandRow>>) => {
@@ -8819,7 +8826,7 @@ autoFilling3: autoFillingContainers3.has(container.name),
       })),
       applyOrder: true,
     });
-  }, [columnDefs, columnOrder, pinnedBaseColumnLayout]);
+  }, [columnDefs, columnOrder, pinnedBaseColumnLayout, referenceColumns]);
 
   // AG also receives definitions through React, independently of the effect
   // above. Keep that prop stable during a drag so a data/editor rerender cannot
@@ -9360,7 +9367,7 @@ autoFilling3: autoFillingContainers3.has(container.name),
               // order for grouped headers, leaving Column Visibility stale.
               if (wasColumnDrag) {
                 onColumnOrderChange?.(
-                  event.api.getAllDisplayedColumns().map((column) => column.getColId()),
+                  unpinnedColumnOrder(event.api),
                   movedContainers ? { containerOrderCustomized: true } : undefined,
                 );
                 publishColumnDisplayOrder(event.api);
@@ -9415,7 +9422,7 @@ autoFilling3: autoFillingContainers3.has(container.name),
               // can otherwise reapply the pre-drag column order.
               if (columnDragRef.current.active) return;
               onColumnOrderChange?.(
-                event.api.getAllDisplayedColumns().map((column) => column.getColId()),
+                unpinnedColumnOrder(event.api),
                 movedContainerColumns ? { containerOrderCustomized: true } : undefined,
               );
             }}
@@ -9446,6 +9453,13 @@ autoFilling3: autoFillingContainers3.has(container.name),
           x={columnMenu.x}
           y={columnMenu.y}
           label={columnMenu.label}
+          pinned={referenceColumns.has(columnMenu.key)}
+          onTogglePin={menuPin && onPinnedContainerColumnsChange ? () => {
+            const pins = new Set(pinnedContainerColumns);
+            if (pins.has(menuPin)) pins.delete(menuPin);
+            else pins.add(menuPin);
+            onPinnedContainerColumnsChange([...pins]);
+          } : undefined}
           size={columnFilterMenuSize}
           onSizeChange={onColumnFilterMenuSizeChange}
           sortDir={sort?.key === columnMenu.key && sort.kind === "value" ? sort.dir : null}

@@ -45,6 +45,7 @@ import {
   GROUP_BTN_LABELS,
   GROUP_LABELS,
   DEFAULT_FREEZE,
+  defaultContainerHeaderPalette,
   COLUMN_WIDTHS_STORAGE_KEY,
   TINT_COLORS,
   getPlanningAnchor,
@@ -228,6 +229,7 @@ const COLUMN_SETTINGS_STORAGE_KEY = "planning-dashboard-column-settings";
  *  — but it still has to be undoable like the other two toolbar filters. */
 const CATEGORY_FILTER_HISTORY_KEY = "planning-dashboard-category-filter";
 const CONTAINER_VISIBILITY_STORAGE_KEY = "planning-dashboard-container-visibility";
+const PINNED_CONTAINER_COLUMNS_KEY = "planning-dashboard-pinned-container-columns";
 const CONTAINER_ORDER_CUSTOMIZED_STORAGE_KEY = "planning-dashboard-container-order-customized";
 const COLUMN_HEADER_NAMES_STORAGE_KEY = "planning-dashboard-column-header-names";
 const SETTINGS_SECTION_TITLE_STYLE = {
@@ -1148,6 +1150,7 @@ export function DemandPlanningDashboard({ gridMode = "native" }: { gridMode?: "n
   const [hiddenContainers, setHiddenContainers] = useState<Set<string>>(new Set());
   const [hiddenBases, setHiddenBases] = useState<Set<string>>(new Set());
   const [hiddenContainerColumns, setHiddenContainerColumns] = useState<Set<string>>(new Set());
+  const [pinnedContainerColumns, setPinnedContainerColumns] = useState<string[]>([]);
   const [containerNameSearch, setContainerNameSearch] = useState("");
   const [openContainerStatusGroups, setOpenContainerStatusGroups] = useState<Record<string, boolean>>({
     packing_received: true,
@@ -1686,6 +1689,10 @@ export function DemandPlanningDashboard({ gridMode = "native" }: { gridMode?: "n
     }
 
     // Container visibility
+    if (!patchOnly || PINNED_CONTAINER_COLUMNS_KEY in d) {
+      const pins = d[PINNED_CONTAINER_COLUMNS_KEY];
+      setPinnedContainerColumns(Array.isArray(pins) ? pins.filter((id): id is string => typeof id === "string") : []);
+    }
     const containerVisibility = d[CONTAINER_VISIBILITY_STORAGE_KEY];
     if (containerVisibility && typeof containerVisibility === "object" && !Array.isArray(containerVisibility)) {
       const saved = containerVisibility as Record<string, unknown>;
@@ -1864,6 +1871,7 @@ export function DemandPlanningDashboard({ gridMode = "native" }: { gridMode?: "n
         columnFilters, salesStatusFilter, floorMatTypeFilter, urgencyFilter, skuPartFilters, sort: gridSort,
       }),
       [COLUMN_ORDER_STORAGE_KEY]: columnOrder,
+      [PINNED_CONTAINER_COLUMNS_KEY]: pinnedContainerColumns,
       [CONTAINER_ORDER_CUSTOMIZED_STORAGE_KEY]: containerOrderCustomized,
       [COLUMN_COLORS_STORAGE_KEY]: columnColors,
       [COLUMN_HEADER_NAMES_STORAGE_KEY]: columnHeaderNames,
@@ -1882,7 +1890,7 @@ export function DemandPlanningDashboard({ gridMode = "native" }: { gridMode?: "n
       [GRADIENT_STORAGE_KEY]: gradient,
       [GRADIENT_SC_STORAGE_KEY]: gradientSC,
     };
-  }, [formulaConfig, groupVis, columnVis, compactMode, showMistake, showZeroSales, freezeUntil, columnWidths, columnFilterMenuSize, rowHeight, rowHeights, headerHeight, columnFilters, salesStatusFilter, floorMatTypeFilter, urgencyFilter, skuPartFilters, gridSort, columnOrder, containerOrderCustomized, columnColors, columnHeaderNames, cellColors, columnTextFormats, cellTextFormats, conditionalFormatRules, hiddenContainers, hiddenBases, hiddenContainerColumns, seasonalFactors, salesWindowWeights, oosLostDemandWeights, gradient, gradientSC]);
+  }, [formulaConfig, groupVis, columnVis, compactMode, showMistake, showZeroSales, freezeUntil, columnWidths, columnFilterMenuSize, rowHeight, rowHeights, headerHeight, columnFilters, salesStatusFilter, floorMatTypeFilter, urgencyFilter, skuPartFilters, gridSort, columnOrder, containerOrderCustomized, columnColors, columnHeaderNames, cellColors, columnTextFormats, cellTextFormats, conditionalFormatRules, hiddenContainers, hiddenBases, hiddenContainerColumns, pinnedContainerColumns, seasonalFactors, salesWindowWeights, oosLostDemandWeights, gradient, gradientSC]);
 
   // Kept on refs so commitView can read the current view without being rebuilt
   // — and therefore re-registered — every time any of it changes.
@@ -2735,13 +2743,14 @@ export function DemandPlanningDashboard({ gridMode = "native" }: { gridMode?: "n
     if (!selectedColorColumns.length) return { color: "#FFFFFF", mixed: false };
     const colors = selectedColorColumns.map((id) => {
       const sharedColumnId = sharedContainerColumnId(id);
+      const container = id.startsWith("container:") ? data.containers.find(c => `container:${c.name}` === id) : undefined;
       return columnColors[id]?.header
         ?? (sharedColumnId ? columnColors[sharedColumnId]?.header : undefined)
-        ?? "#2A2825";
+        ?? (container ? defaultContainerHeaderPalette(container).fill : "#2A2825");
     });
     const uniqueColors = Array.from(new Set(colors.map((color) => color.toUpperCase())));
     return { color: uniqueColors[0] ?? "#2A2825", mixed: uniqueColors.length > 1 };
-  }, [columnColors, selectedColorColumns]);
+  }, [columnColors, data.containers, selectedColorColumns]);
 
   const selectedFullColumnColorInfo = useMemo(() => {
     if (!selectedFullColumnIds.length) return { color: "#FFFFFF", mixed: false };
@@ -3029,6 +3038,10 @@ export function DemandPlanningDashboard({ gridMode = "native" }: { gridMode?: "n
       },
     });
   }, [commitView, hiddenBases, hiddenContainerColumns, hiddenContainers]);
+
+  const handlePinnedContainerColumnsChange = useCallback((pins: string[]) => {
+    commitView({ [PINNED_CONTAINER_COLUMNS_KEY]: pins });
+  }, [commitView]);
 
   const handleToggleContainerColumns = useCallback((columnIds: string[]) => {
     setHiddenContainerColumns((current) => {
@@ -4925,6 +4938,8 @@ export function DemandPlanningDashboard({ gridMode = "native" }: { gridMode?: "n
           columnOrder={effectiveColumnOrder}
           onColumnOrderChange={handleColumnOrderChange}
           onColumnDisplayOrderChange={handleColumnDisplayOrderChange}
+          pinnedContainerColumns={pinnedContainerColumns}
+          onPinnedContainerColumnsChange={handlePinnedContainerColumnsChange}
           onContainerEtaChange={handleContainerEtaChange}
           seasonalFactors={seasonalFactors}
           gradient={gradient}

@@ -43,6 +43,60 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+test("Shipped, Purchase Order Sent and Draft headers allow custom fills and reset", async ({ page, dashboardUrl }) => {
+  await page.setViewportSize({ width: 1960, height: 720 });
+  const containers = [
+    { name: "SEAT-SWC-EXTRA", status: "shipped", workbench_status: "IN_TRANSIT" },
+    { name: "2026-SEAT-EXTRA-37", status: "packing_received", workbench_status: "PURCHASE_ORDER_SENT" },
+    { name: "260-CA-SEAT", status: "draft", workbench_status: "DRAFT" },
+  ].map((c, i) => ({ ...c, col: i + 1, container_id: i + 1, eta: ["2027-01-18", "2027-02-10", "2027-04-14"][i], cbm_cap: 60, categories: ["SC"] }));
+  const sku = "CA-SC-TEST";
+  const row = { sku, category_code: "SC", sales_status: "Original", total_30d: 30, total_avg_curr: 1, cbm_per_unit: 0.05 };
+  const items = Object.fromEntries(containers.map((c, i) => [c.name, { inbound_qty: [491, 1415, 1340][i], cbm_unit: 0.05 }]));
+  await page.route("**/api/**", route => {
+    const path = new URL(route.request().url()).pathname;
+    const ok = (data: unknown) => route.fulfill({ json: { success: true, data } });
+    if (path.endsWith("/user/preferences")) return ok({
+      "app.locale": "en",
+      "planning-dashboard-column-settings": {
+        columnVis: Object.fromEntries(ALL_COLS.map(c => [c.id, c.id === "sku"])), freezeUntil: "sku", showZeroSales: true,
+      },
+    });
+    if (path.endsWith("/planning/dashboard")) return ok({ containers, rows: [{ ...row, containers: {} }] });
+    if (path.endsWith("/dashboard/container-details")) return ok({ containers, rows: [{ sku, containers: items }] });
+    return route.fallback();
+  });
+  await page.goto(`${dashboardUrl}?product=sc`);
+  const group = (name: string) => page.locator(".ag-header-group-cell").filter({ hasText: name });
+  const [shipped, sent, draft] = containers.map(c => group(c.name));
+  await expect(sent).toContainText("Purchase Order Sent", { timeout: 30000 });
+  await expect(draft).toContainText("Draft");
+  await expect(shipped).toHaveCSS("background-color", "rgb(43, 57, 81)");
+  await expect(sent).toHaveCSS("background-color", "rgb(255, 237, 189)");
+  await expect(draft).toHaveCSS("background-color", "rgb(159, 197, 232)");
+  const sentName = sent.getByRole("button", { name: containers[1].name, exact: true });
+  await expect(sentName).toHaveCSS("color", "rgb(26, 25, 23)");
+  await expect(draft.getByRole("button", { name: containers[2].name, exact: true })).toHaveCSS("color", "rgb(26, 25, 23)");
+  await expect(sent.getByText("Purchase Order Sent", { exact: true })).toHaveCSS("color", "rgb(130, 53, 0)");
+  await expect(draft.getByText("Draft", { exact: true })).toHaveCSS("color", "rgb(26, 25, 23)");
+  await expect(sent.locator('[data-summary-column-id$="::inb_qty"]')).toHaveCSS("color", "rgb(0, 79, 61)");
+  await expect(draft.locator('[data-summary-column-id$="::inb_qty"]')).toHaveCSS("color", "rgb(26, 25, 23)");
+  await sentName.click();
+  const fill = page.getByRole("button", { name: "Fill color", exact: true });
+  await fill.click();
+  await page.getByRole("button", { name: "Set fill color #000000-0" }).click();
+  await expect(sent).toHaveCSS("background-color", "rgb(0, 0, 0)");
+  await expect(sent.locator('[data-summary-column-id$="::inb_qty"]')).toHaveCSS("color", "rgb(255, 255, 255)");
+  await fill.click();
+  page.once("dialog", dialog => dialog.accept());
+  await page.getByRole("button", { name: "Reset", exact: true }).click();
+  await expect(sent).toHaveCSS("background-color", "rgb(255, 237, 189)");
+  await page.locator(`.ag-header-cell[col-id="${containers[2].name}::life"]`).click({ button: "right" });
+  await page.getByRole("button", { name: "Pin as reference column" }).click();
+  const pinnedDraft = page.locator(".ag-pinned-left-header .ag-header-group-cell").filter({ hasText: containers[2].name });
+  await expect(pinnedDraft).toHaveCSS("background-color", "rgb(159, 197, 232)");
+});
+
 test("SWC containers stay in the grid and Container Visibility when Car Cover is also selected", async ({ page, dashboardUrl }) => {
   for (const product of ["swc", "cc,swc"]) {
     const dashboardRead = page.waitForResponse(response => {
