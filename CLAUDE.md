@@ -640,6 +640,30 @@ cell, leaves it blank as before.
   code can be live before the migration. Saving a 0 then fails with a toast and the
   quantity is still removed.
 
+### Selecting a cell must not re-render the grid
+
+Fast Con. Qty entry on Demand Planning stalled and dropped digits (planning team,
+2026-12-29). It was not the load: Seat Cover's 4,164 rows answer in half a second. Each
+cell selected blocked the page for over a second in a dev build, and one value entered for
+about six.
+
+- **`AgDemandPlanningGrid` is memoized**, and every prop the dashboard hands it keeps its
+  identity across a selection (`handleAgCellSelected`, `handleCellSelectionChange`,
+  `gridScenario`). They used to be inline closures and a fresh object, so each selection
+  rebuilt the grid's column definitions. A new prop has to be stable too: an inline
+  function or object literal on that element brings the stall back.
+- **A cell editor opens synchronously** (`flushSync` in the `open` of the Con. Qty, T. Avg
+  and note renderers). Opened by a typed character it runs in a window key listener; the
+  input used to appear a render later, and the keys in between went nowhere.
+- **A T. Avg editor opened by typing keeps the typed character** (`openedByTypingRef`): the
+  caret goes to the end. It used to select it, so the next key replaced it and "12" was
+  entered as 2. F2 and a double-click still select the current value.
+- **The full recompute waits for a pause in typing** (`scheduleQtyRenderSync`): 0.9 seconds
+  after the last edit and not while a Con. Qty editor is open. The row figures a finished
+  save changes (Inbound Qty, Containers List, Remaining) go through the same render
+  (`pendingRowOverrideUpdatesRef`) and no longer rebuild the rows once per save. Until
+  then they, the header totals and the sort are up to a pause behind the cells.
+
 ### Inventory Management page (`/planning/inventory-management`)
 
 Every SKU in SKU Master, active and inactive, with stock by warehouse

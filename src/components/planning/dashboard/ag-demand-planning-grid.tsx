@@ -2,8 +2,8 @@
 
 import { workbenchStatusWord } from "@/lib/planning/workbench-container-status";
 import { isCarCoverSku, isSteeringWheelSku } from "@/lib/planning/sku-format";
-import { startTransition, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createPortal, flushSync } from "react-dom";
 import { toast } from "sonner";
 import { warnIfNotInWorkbench } from "@/features/planning/workbench-container-note";
 import { AgGridProvider, AgGridReact, type CustomCellEditorProps } from "ag-grid-react";
@@ -2150,8 +2150,21 @@ function QtyCellRenderer({
       if (activeQtyEditorKey !== key) qtyEditorRegistry.get(activeQtyEditorKey ?? "")?.close();
       activeQtyEditorKey = key;
       node.setSelected(true, true);
-      setInputValue(replacementValue ?? displayValue);
-      setEditing(true);
+      // The input has to be on screen and focused before the next key arrives.
+      // Opened by a typed digit, this runs in a window key listener, where a
+      // state update waits for a later render: with the page busy, the second
+      // digit and the Enter came before the input existed and went nowhere
+      // (the listener stands back while an editor is open), so "25" was saved
+      // as 2 or not at all (planning team, 2026-12-29).
+      flushSync(() => {
+        setInputValue(replacementValue ?? displayValue);
+        setEditing(true);
+      });
+      const input = inputRef.current;
+      if (input && document.activeElement !== input) {
+        input.focus();
+        input.setSelectionRange(input.value.length, input.value.length);
+      }
     };
     const closeEditing = () => {
       if (activeQtyEditorKey === key) activeQtyEditorKey = null;
@@ -2353,6 +2366,7 @@ function TotalAvgCurrentCellRenderer({
   const override = data?.[`${field}_override`] ?? null;
   const autoValue = data?.[`${field}_auto`] ?? data?.[field] ?? 0;
   const editValue = override === null ? displayValue : String(override);
+  const openedByTypingRef = useRef(false);
   const [editing, setEditing] = useState(false);
   const [inputValue, setInputValue] = useState(editValue);
   const [saving, setSaving] = useState(false);
@@ -2372,8 +2386,12 @@ function TotalAvgCurrentCellRenderer({
     const open = (replacementValue?: string) => {
       if (activeQtyEditorKey !== key) qtyEditorRegistry.get(activeQtyEditorKey ?? "")?.close();
       activeQtyEditorKey = key;
-      setInputValue(replacementValue ?? editValue);
-      setEditing(true);
+      openedByTypingRef.current = replacementValue !== undefined;
+      // On screen and focused before the next key arrives: see QtyCellRenderer.
+      flushSync(() => {
+        setInputValue(replacementValue ?? editValue);
+        setEditing(true);
+      });
     };
     const close = () => {
       if (activeQtyEditorKey === key) activeQtyEditorKey = null;
@@ -2390,7 +2408,15 @@ function TotalAvgCurrentCellRenderer({
   useEffect(() => {
     if (!editing || !inputRef.current) return;
     inputRef.current.focus();
-    inputRef.current.select();
+    // Opened by a typed character, that character is the start of the entry:
+    // selected, the next key replaced it, so "12" was entered as 2. F2 and a
+    // double-click open on the current value, selected to be typed over.
+    if (openedByTypingRef.current) {
+      const end = inputRef.current.value.length;
+      inputRef.current.setSelectionRange(end, end);
+    } else {
+      inputRef.current.select();
+    }
   }, [editing]);
 
   async function commit() {
@@ -2525,8 +2551,11 @@ function WorkNoteCellRenderer({
     const open = (replacementValue?: string) => {
       if (activeQtyEditorKey !== key) qtyEditorRegistry.get(activeQtyEditorKey ?? "")?.close();
       activeQtyEditorKey = key;
-      setInputValue(replacementValue ?? displayValue);
-      setEditing(true);
+      // On screen and focused before the next key arrives: see QtyCellRenderer.
+      flushSync(() => {
+        setInputValue(replacementValue ?? displayValue);
+        setEditing(true);
+      });
     };
     const close = () => {
       if (activeQtyEditorKey === key) activeQtyEditorKey = null;
@@ -4336,7 +4365,12 @@ function ContainerGroupHeader(
   );
 }
 
-export function AgDemandPlanningGrid({
+// Memoized: the dashboard above re-renders on every cell selection (toolbar
+// colour and format state), and none of that is the grid's business. Every
+// prop it is handed has to keep its identity across such a render.
+export const AgDemandPlanningGrid = memo(AgDemandPlanningGridImpl);
+
+function AgDemandPlanningGridImpl({
   formulaToolbarTarget,
   formulaConfig: storedFormulaConfig,
   onFormulaConfigChange,
@@ -4638,17 +4672,33 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
     return () => onFormatHistoryRecorderReady(null);
   }, [onFormatHistoryRecorderReady, pushFormatHistory]);
 
+  // Row-level figures a finished save changes (Inbound Qty, Containers List,
+  // Remaining). They wait for the same render as the quantities below: set as
+  // each save answered, every one of them rebuilt all the rows while the next
+  // cells were being typed.
+  const pendingRowOverrideUpdatesRef = useRef<Array<(current: Map<string, Partial<DemandRow>>) => Map<string, Partial<DemandRow>>>>([]);
   const scheduleQtyRenderSync = useCallback(() => {
     if (qtyRenderSyncTimerRef.current !== null) window.clearTimeout(qtyRenderSyncTimerRef.current);
-    qtyRenderSyncTimerRef.current = window.setTimeout(() => {
+    const run = () => {
+      // Not while a quantity is being typed: this render recomputes totals,
+      // sort and column definitions over every row. The edited cells are
+      // already right (refreshCells); the rest catches up at the next pause.
+      if (activeQtyEditorKey !== null) {
+        qtyRenderSyncTimerRef.current = window.setTimeout(run, 900);
+        return;
+      }
       qtyRenderSyncTimerRef.current = null;
       const overrides = qtyOverridesRef.current;
       const chains = chainMapRef.current;
+      const rowUpdates = pendingRowOverrideUpdatesRef.current;
+      pendingRowOverrideUpdatesRef.current = [];
       startTransition(() => {
         setQtyOverrides(overrides);
         setChainMap(chains);
+        if (rowUpdates.length) setRowOverrides((current) => rowUpdates.reduce((next, update) => update(next), current));
       });
-    }, 900);
+    };
+    qtyRenderSyncTimerRef.current = window.setTimeout(run, 900);
   }, []);
 
   useEffect(() => () => {
@@ -6074,6 +6124,9 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
       qtyRenderSyncTimerRef.current = null;
       setQtyOverrides(qtyOverridesRef.current);
       setChainMap(chainMapRef.current);
+      const rowUpdates = pendingRowOverrideUpdatesRef.current;
+      pendingRowOverrideUpdatesRef.current = [];
+      if (rowUpdates.length) setRowOverrides((current) => rowUpdates.reduce((next, update) => update(next), current));
     }
     setFilterApplyCount((count) => count + 1);
     const previousFilter = columnFilters.get(key) ?? null;
@@ -6493,14 +6546,18 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
         }
 
         if (container.status === "shipped" || container.status === "packing_received") {
-          setRowOverrides((current) => {
+          pendingRowOverrideUpdatesRef.current.push((current) => {
             const next = new Map(current);
             const currentRow = current.get(row.sku) ?? {};
             const currentTotal = currentRow.total_inbound_qty ?? row.total_inbound_qty ?? 0;
             const currentList = currentRow.containers_list ?? row.containers_list ?? "";
             const entries = currentList.split(", ").filter(Boolean).filter((entry) => !entry.startsWith(`${container.name} (`));
             if (nextQty > 0) entries.push(`${container.name} (${nextQty})`);
+            // On top of what the row already carries: set alone, this took a
+            // manual T. Avg and the Remaining figure off the screen until the
+            // page was reloaded.
             next.set(row.sku, {
+              ...currentRow,
               total_inbound_qty: Math.max(0, currentTotal - oldQty + nextQty),
               containers_list: entries.join(", ") || null,
             });
@@ -6508,7 +6565,7 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
           });
         }
         if (nextAllocatedQty !== oldAllocatedQty) {
-          setRowOverrides((current) => {
+          pendingRowOverrideUpdatesRef.current.push((current) => {
             const next = new Map(current);
             const currentRow = current.get(row.sku) ?? {};
             const currentRemaining = currentRow.remaining ?? row.remaining ?? 0;
@@ -6519,6 +6576,9 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
             return next;
           });
         }
+        // The timer set when the cell was edited may have run before this
+        // save answered.
+        if (pendingRowOverrideUpdatesRef.current.length) scheduleQtyRenderSync();
       } catch (error) {
         // The cell goes back to what it was, which on its own looks like the
         // edit was never made. A save Workbench refuses carries the reason.

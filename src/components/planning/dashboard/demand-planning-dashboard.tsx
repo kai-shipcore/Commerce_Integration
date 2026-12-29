@@ -1242,6 +1242,14 @@ export function DemandPlanningDashboard({ gridMode = "native" }: { gridMode?: "n
     () => scenarios.find((scenario) => scenario.id === activeScenarioId) ?? null,
     [scenarios, activeScenarioId],
   );
+  // The same object until the tab or its lock changes, so the grid is not
+  // handed a new prop on every render of this page.
+  const gridScenarioId = activeScenario?.id ?? null;
+  const gridScenarioCanEdit = activeScenario?.can_edit ?? false;
+  const gridScenario = useMemo(
+    () => (gridScenarioId === null ? null : { id: gridScenarioId, canEdit: gridScenarioCanEdit }),
+    [gridScenarioId, gridScenarioCanEdit],
+  );
   /** A locked tab is read-only for everyone but its holder. Nothing on it can
    *  be edited, SKU master fields included: "this tab is locked" is a rule
    *  people can act on, where "some of these cells are shared across tabs and
@@ -2390,6 +2398,29 @@ export function DemandPlanningDashboard({ gridMode = "native" }: { gridMode?: "n
       if (current.includes(columnId)) return current.filter((id) => id !== columnId);
       return additive ? [...current, columnId] : [columnId];
     });
+  }, []);
+
+  // Selecting a cell must not re-render the grid: these two are called on
+  // every click, arrow key and Enter. They used to be inline closures that set
+  // fresh empty arrays, so each selection handed the grid new props and it
+  // rebuilt its column definitions (a second and more per cell on Seat Cover,
+  // which is what made fast Con. Qty entry stall; planning team, 2026-12-29).
+  const handleAgCellSelected = useCallback((selection: { rowId: string; columnId: string; label: string }) => {
+    setActiveColorTarget("cells");
+    setSelectedColorColumns((current) => (current.length === 0 ? current : []));
+    setSelectedFullColumnIds((current) => (current.length === 0 ? current : []));
+    setSelectedAgCell({ rowId: selection.rowId, columnId: selection.columnId, label: selection.label });
+  }, []);
+
+  const handleCellSelectionChange = useCallback((keys: string[]) => {
+    setActiveColorTarget("cells");
+    const cells = keys.map((key) => {
+      const sep = key.indexOf("::");
+      const rowId = key.substring(0, sep);
+      const columnId = key.substring(sep + 2);
+      return { rowId, columnId, label: `${rowId} / ${columnId}` };
+    });
+    setSelectedAgCells(cells);
   }, []);
 
   const handleGridColumnRename = useCallback((columnId: string, name: string) => {
@@ -4916,31 +4947,16 @@ export function DemandPlanningDashboard({ gridMode = "native" }: { gridMode?: "n
           canEditSkuNotes={canEditActiveTabSkuNotes}
           canEditPlanning={canEditActiveTab}
           canCreatePlanning={canCreateDemandPlanning && canEditActiveTab}
-          scenario={activeScenario ? { id: activeScenario.id, canEdit: activeScenario.can_edit } : null}
+          scenario={gridScenario}
           scenarioOverlay={scenarioOverlay}
-          selectedCellKeys={selectedCellKeys}
           selectedColumnIds={selectedColorColumns}
           onColumnHeaderSelect={handleGridColumnSelect}
           selectedFullColumnIds={selectedFullColumnIds}
           onFullColumnSelect={handleFullColumnSelect}
           columnHeaderNames={columnHeaderNames}
           onColumnHeaderRename={handleGridColumnRename}
-          onAgCellSelected={(selection) => {
-            setActiveColorTarget("cells");
-            setSelectedColorColumns([]);
-            setSelectedFullColumnIds([]);
-            setSelectedAgCell({ rowId: selection.rowId, columnId: selection.columnId, label: selection.label });
-          }}
-          onCellSelectionChange={(keys) => {
-            setActiveColorTarget("cells");
-            const cells = keys.map((key) => {
-              const sep = key.indexOf("::");
-              const rowId = key.substring(0, sep);
-              const columnId = key.substring(sep + 2);
-              return { rowId, columnId, label: `${rowId} / ${columnId}` };
-            });
-            setSelectedAgCells(cells);
-          }}
+          onAgCellSelected={handleAgCellSelected}
+          onCellSelectionChange={handleCellSelectionChange}
           onExportReady={handleAgGridExportReady}
           onEditActionsReady={handleAgGridEditActionsReady}
           hiddenContainers={hiddenContainers}
