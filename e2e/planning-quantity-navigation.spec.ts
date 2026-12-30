@@ -99,6 +99,92 @@ test("rapid Con. Qty edits stay on the clicked SKU and roll back to the last con
   }
 });
 
+test("editing 259 keeps the SKU order until the planner reapplies the 260 Inv. Life sort", async ({ page }) => {
+  test.slow();
+  await page.setViewportSize({ width: 1400, height: 1250 });
+  const server = await startPlanningDashboardFixture();
+  try {
+    const containers = ["Base", "259-CA-SEAT", "260-CA-SEAT"].map((name, i) => ({
+      col: i, container_id: i, name, eta: "2027-04-14", status: i ? "draft" : "baseline", categories: ["SC"], cbm_cap: 60,
+    }));
+    // Two of the fourteen SKUs still owe stock after a delivery of seven.
+    const back = [0, 0, 0, 0, 0, -6, 0, 0, 0, 0, -4, -8, -29, -1];
+    const rows = quantityFixture().rows.slice(0, 28).map((row, i) => ({
+      ...row, total_stock: 0, total_avg_curr: 0.05, back: back[i] ?? 0,
+    }));
+    const qty = "259-CA-SEAT::inb_qty";
+    const life = "260-CA-SEAT::life";
+    const columnVis = Object.fromEntries([
+      ...ALL_COLS.map(c => [c.id, c.id === "sku"]),
+      ...CON_SUBCOLS.map(c => ["con:" + c.id, ["inb_qty", "life"].includes(c.id)]),
+    ]);
+    const prefs = {
+      "app.locale": "en", "planning-dashboard-column-settings": { columnVis, showZeroSales: true },
+      "planning-dashboard-filters": { sort: { key: life, kind: "value", dir: "asc" } },
+    };
+    const scenario = { id: "1", name: "Trial", is_owner: true, can_edit: true, visibility: "private", view_state: prefs };
+    const writes: Array<{ master_sku: string; qty: number; container_id: number }> = [];
+    await page.route("**/api/**", async route => {
+      const req = route.request();
+      const path = new URL(req.url()).pathname;
+      const ok = (data: unknown) => route.fulfill({ json: { success: true, data } });
+      if (path.endsWith("/scenarios/1/items")) {
+        if (req.method() === "PUT") writes.push(...req.postDataJSON().items);
+        return ok({ items: writes.map(item => ({ ...item, container_id: String(item.container_id) })), containers: [] });
+      }
+      if (path.endsWith("/scenarios/1")) return ok(scenario);
+      if (path.endsWith("/planning/scenarios")) return ok([scenario]);
+      if (path.endsWith("/user/preferences")) return ok(prefs);
+      if (path.endsWith("/planning/dashboard")) return ok({ containers, rows });
+      if (path.endsWith("/dashboard/container-details")) return ok({ containers, rows: [] });
+      return ok({});
+    });
+    await page.goto(new URL("dashboard-fixture?product=sc", server.resolvedUrls!.local[0]).href);
+    const cell = (i: number, col = qty) => page.locator(`.ag-row[row-id="${rows[i].sku}"] [col-id="${col}"]`);
+    const rowAt = (i: number) => page.locator(`.ag-center-cols-container .ag-row[row-index="${i}"]`);
+    await expect(cell(0)).toBeVisible({ timeout: 30000 });
+    await page.getByRole("button", { name: scenario.name, exact: true }).click();
+    await expect(cell(0, life)).toHaveText("0");
+    await cell(0).click();
+    for (let i = 0; i < 14; i++) {
+      await page.keyboard.press("7");
+      await page.keyboard.press("ArrowDown");
+    }
+    await expect.poll(() => writes.length).toBe(14);
+    expect(writes.map(w => w.master_sku).sort()).toEqual(rows.slice(0, 14).map(row => row.sku));
+    expect(writes.every(w => w.qty === 7 && w.container_id === 1)).toBe(true);
+    // Wait for the deferred chain calculation itself, not a fixed timeout.
+    await expect(cell(0, life)).toHaveText(/^[1-9]/);
+    await expect(cell(11, life)).toHaveText("0");
+    await expect(cell(14)).toHaveCSS("background-color", "rgb(219, 234, 254)");
+    for (let i = 0; i < 14; i++) {
+      await expect(rowAt(i)).toHaveAttribute("row-id", rows[i].sku);
+      await expect(cell(i)).toHaveText("7");
+    }
+    // Reapplying the same sort must now use the new values.
+    await page.locator(`.ag-header-cell[col-id="${life}"]`).click({ button: "right" });
+    await page.getByText("✓ Sort A → Z", { exact: true }).click();
+    await expect(rowAt(0)).toHaveAttribute("row-id", rows[11].sku);
+    await expect(rowAt(1)).toHaveAttribute("row-id", rows[12].sku);
+    await expect(rowAt(2)).toHaveAttribute("row-id", rows[14].sku);
+
+    // The snapshot belongs to this view only. Reloading the saved tab sorts
+    // the persisted quantities, including an edit made after the last sort.
+    await cell(14).click();
+    await page.keyboard.press("7");
+    await page.keyboard.press("Enter");
+    await expect.poll(() => writes.length).toBe(15);
+    await expect(cell(14, life)).toHaveText(/^[1-9]/);
+    await expect(rowAt(2)).toHaveAttribute("row-id", rows[14].sku);
+    await page.reload();
+    await page.getByRole("button", { name: scenario.name, exact: true }).click();
+    await expect(cell(14)).toHaveText("7");
+    await expect(rowAt(2)).toHaveAttribute("row-id", rows[15].sku);
+  } finally {
+    await server.close();
+  }
+});
+
 test("Con. Qty commits on Enter and arrows without centering visible rows", async ({ page }) => {
   test.slow();
   const server = await startPlanningDashboardFixture();

@@ -4809,7 +4809,7 @@ function AgDemandPlanningGridImpl({
     onColumnFiltersChange?.(updater(storedColumnFilters));
   }, [onColumnFiltersChange, storedColumnFilters]);
 
-  const setSort = useCallback((next: GridSort | null) => onSortChange?.(next), [onSortChange]);
+  const [sortApplyCount, setSortApplyCount] = useState(0);
   const [columnMenu, setColumnMenu] = useState<{ x: number; y: number; key: string; label: string } | null>(null);
   const [groupMenu, setGroupMenu] = useState<{ x: number; y: number; label: string; columnIds: string[] } | null>(null);
   const [containerMenu, setContainerMenu] = useState<{ x: number; y: number; label: string; containerName: string; baseline: boolean } | null>(null);
@@ -4911,31 +4911,42 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
   // each save answered, every one of them rebuilt all the rows while the next
   // cells were being typed.
   const pendingRowOverrideUpdatesRef = useRef<Array<(current: Map<string, Partial<DemandRow>>) => Map<string, Partial<DemandRow>>>>([]);
+  const flushQtyRenderSync = useCallback(() => {
+    if (qtyRenderSyncTimerRef.current !== null) window.clearTimeout(qtyRenderSyncTimerRef.current);
+    qtyRenderSyncTimerRef.current = null;
+    const overrides = qtyOverridesRef.current;
+    const chains = chainMapRef.current;
+    const rowUpdates = pendingRowOverrideUpdatesRef.current;
+    pendingRowOverrideUpdatesRef.current = [];
+    qtyOverridesFromRef.current.add(overrides);
+    chainMapFromRef.current.add(chains);
+    setQtyOverrides(overrides);
+    setChainMap(chains);
+    if (rowUpdates.length) setRowOverrides((current) => rowUpdates.reduce((next, update) => update(next), current));
+  }, []);
+
+  const setSort = useCallback((next: GridSort) => {
+    // Sort on the latest edits even if the 900 ms timer has already fired
+    // and its transition has not committed yet.
+    flushQtyRenderSync();
+    setSortApplyCount((count) => count + 1);
+    onSortChange?.(next);
+  }, [flushQtyRenderSync, onSortChange]);
+
   const scheduleQtyRenderSync = useCallback(() => {
     if (qtyRenderSyncTimerRef.current !== null) window.clearTimeout(qtyRenderSyncTimerRef.current);
     const run = () => {
-      // Not while a quantity is being typed: this render recomputes totals,
-      // sort and column definitions over every row. The edited cells are
+      // Not while a quantity is being typed: this render recomputes totals
+      // and column definitions over every row. The edited cells are
       // already right (refreshCells); the rest catches up at the next pause.
       if (activeQtyEditorKey !== null) {
         qtyRenderSyncTimerRef.current = window.setTimeout(run, 900);
         return;
       }
-      qtyRenderSyncTimerRef.current = null;
-      const overrides = qtyOverridesRef.current;
-      const chains = chainMapRef.current;
-      const rowUpdates = pendingRowOverrideUpdatesRef.current;
-      pendingRowOverrideUpdatesRef.current = [];
-      qtyOverridesFromRef.current.add(overrides);
-      chainMapFromRef.current.add(chains);
-      startTransition(() => {
-        setQtyOverrides(overrides);
-        setChainMap(chains);
-        if (rowUpdates.length) setRowOverrides((current) => rowUpdates.reduce((next, update) => update(next), current));
-      });
+      startTransition(flushQtyRenderSync);
     };
     qtyRenderSyncTimerRef.current = window.setTimeout(run, 900);
-  }, []);
+  }, [flushQtyRenderSync]);
 
   useEffect(() => () => {
     if (qtyRenderSyncTimerRef.current !== null) window.clearTimeout(qtyRenderSyncTimerRef.current);
@@ -5324,9 +5335,23 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
     );
   }, [filterOpenKey, bespokeFilteredRows, columnFilters, columnMenuAccessors, columnMenuFillColorAccessors, columnMenuTextColor, columnMenuTextColorAccessors]);
 
-  // Sorted, for display only — order-fill and chain calculations read
-  // `visibleRows` directly, since which rows are in scope should not depend
-  // on how they're currently displayed.
+  // Snapshot only the values used to order SKUs. Editing an earlier
+  // container changes later Inv. Life figures without moving the rows.
+  // Include filtered-out SKUs so clearing a search restores the same order.
+  // The sort object is also reconstructed when unrelated filters change.
+  const sortRule = JSON.stringify(sort);
+  const liveSortValue = useCallback((row: DemandRow) => sort && columnMenuValue(sort.key, row), [sort, columnMenuValue]);
+  const sortValue = useMemo(() => {
+    if (!sort || sort.kind === "color" || !chainSettled) return null;
+    const { key } = sort;
+    if (!key.includes("::") && !isFormulaId(key) && key !== "inb_qty" && key !== "inb_lst") return null;
+    const values = new Map<string, unknown>();
+    for (const row of formulaRows.values()) values.set(row.sku, columnMenuValue(key, row));
+    return (row: DemandRow) => values.get(row.sku);
+    // Re-sample on sort, tab switch and data load, never on an edited value.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sortRule, sortApplyCount, scenarioId, scenarioOverlay, data.rows, chainSettled]) ?? liveSortValue;
+
   const sortedRows = useMemo(() => {
     if (!sort) return visibleRows;
     if (sort.kind === "color") {
@@ -5339,16 +5364,15 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
         return aMatch ? -1 : 1;
       });
     }
-    const accessor = (row: DemandRow) => columnMenuValue(sort.key, row);
     if (sort.kind === "sales-group") {
       return [...visibleRows].sort(createSalesGroupComparator<DemandRow>({
         getStatus: (row) => row.sales_status,
-        getValue: accessor,
+        getValue: sortValue,
         order: sort.order,
       }));
     }
-    return [...visibleRows].sort((a, b) => compareSortValues(accessor(a), accessor(b), sort.dir));
-  }, [visibleRows, sort, columnMenuFillColor, columnMenuTextColor, columnMenuValue]);
+    return [...visibleRows].sort((a, b) => compareSortValues(sortValue(a), sortValue(b), sort.dir));
+  }, [visibleRows, sort, columnMenuFillColor, columnMenuTextColor, sortValue]);
 
   useEffect(() => {
     onFilteredRowsChange(visibleRows);
@@ -6342,15 +6366,7 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
     // Apply always judges the rows again, on the values as they are now. A
     // quantity typed in the last second is still only in the refs (see
     // scheduleQtyRenderSync), so it is brought into state with the Apply.
-    if (qtyRenderSyncTimerRef.current !== null) {
-      window.clearTimeout(qtyRenderSyncTimerRef.current);
-      qtyRenderSyncTimerRef.current = null;
-      setQtyOverrides(qtyOverridesRef.current);
-      setChainMap(chainMapRef.current);
-      const rowUpdates = pendingRowOverrideUpdatesRef.current;
-      pendingRowOverrideUpdatesRef.current = [];
-      if (rowUpdates.length) setRowOverrides((current) => rowUpdates.reduce((next, update) => update(next), current));
-    }
+    if (qtyRenderSyncTimerRef.current !== null) flushQtyRenderSync();
     setFilterApplyCount((count) => count + 1);
     const previousFilter = columnFilters.get(key) ?? null;
     if (columnFilterEquals(previousFilter, nextFilter)) return;
@@ -6366,7 +6382,7 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
       else next.set(key, nextFilter);
       return next;
     });
-  }, [columnFilters, pushViewHistory, setColumnFilters]);
+  }, [columnFilters, flushQtyRenderSync, pushViewHistory, setColumnFilters]);
 
   // One entry for the lot, so Ctrl+Z puts every filter back in a single step.
   const clearColumnFilters = useCallback(() => {
