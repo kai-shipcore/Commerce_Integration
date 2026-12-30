@@ -57,6 +57,7 @@ import {
   type SkuPartFiltersByCategory,
   loadSavedColumnColors,
   loadSavedColumnOrder,
+  completeBaseColumnOrder,
   ensureAdditionalNotesInColumnOrder,
   freezeColumnAfterHiding,
   loadSavedCellColors,
@@ -1303,11 +1304,13 @@ export function DemandPlanningDashboard({ gridMode = "native" }: { gridMode?: "n
         : container
     ));
   }, [activeScenarioId, containerEtaOverrides, data.containers, scenarioEtaEdits, scenarioOverlay]);
+  // Resolve missing positions for display and freezing without rewriting the saved layout.
+  const layoutOrder = useMemo(() => completeBaseColumnOrder(columnOrder), [columnOrder]);
   const effectiveColumnOrder = useMemo(() => (
-    containerOrderCustomized || columnOrder.length === 0
-      ? columnOrder
-      : resetContainerGroupsToEtaOrder(columnOrder, containersWithEtaOverrides)
-  ), [columnOrder, containerOrderCustomized, containersWithEtaOverrides]);
+    containerOrderCustomized || layoutOrder.length === 0
+      ? layoutOrder
+      : resetContainerGroupsToEtaOrder(layoutOrder, containersWithEtaOverrides)
+  ), [layoutOrder, containerOrderCustomized, containersWithEtaOverrides]);
   const categoryChangeTimerRef = useRef<number | null>(null);
   const agGridExportRef = useRef<(() => Promise<void>) | null>(null);
   const agGridEditActionsRef = useRef<EditMenuActions | null>(null);
@@ -3000,12 +3003,12 @@ export function DemandPlanningDashboard({ gridMode = "native" }: { gridMode?: "n
         const next = { ...current, [columnId]: current[columnId] === false };
         setGroupVis(getGroupVisibilityFromColumns(next));
 
-        const nextFreeze = freezeColumnAfterHiding(freezeUntil, columnOrder, (id) => next[id] !== false);
+        const nextFreeze = freezeColumnAfterHiding(freezeUntil, layoutOrder, (id) => next[id] !== false);
         if (nextFreeze !== freezeUntil) setFreezeUntil(nextFreeze);
         return next;
       });
     },
-    [columnOrder, freezeUntil],
+    [layoutOrder, freezeUntil],
   );
 
   const handleHideColumns = useCallback((columnIds: string[]) => {
@@ -3017,7 +3020,7 @@ export function DemandPlanningDashboard({ gridMode = "native" }: { gridMode?: "n
       for (const columnId of ids) next[columnId] = false;
       setGroupVis(getGroupVisibilityFromColumns(next));
 
-      const nextFreeze = freezeColumnAfterHiding(freezeUntil, columnOrder, (id) => next[id] !== false);
+      const nextFreeze = freezeColumnAfterHiding(freezeUntil, layoutOrder, (id) => next[id] !== false);
       if (nextFreeze !== freezeUntil) setFreezeUntil(nextFreeze);
       return next;
     });
@@ -3025,7 +3028,7 @@ export function DemandPlanningDashboard({ gridMode = "native" }: { gridMode?: "n
     setSelectedFullColumnIds([]);
     setSelectedAgCell(null);
     setSelectedAgCells([]);
-  }, [columnOrder, freezeUntil]);
+  }, [layoutOrder, freezeUntil]);
 
   const handleHideContainer = useCallback((containerName: string, baseline: boolean) => {
     const nextBases = new Set(hiddenBases);
@@ -3174,10 +3177,10 @@ export function DemandPlanningDashboard({ gridMode = "native" }: { gridMode?: "n
         ...current,
         columnVis: nextColumnVis,
         compactMode: preset === "compact",
-        freezeUntil: preset === "compact" ? "sod" : freezeColumnForVisibility(nextColumnVis, current.freezeUntil, columnOrder),
+        freezeUntil: preset === "compact" ? "sod" : freezeColumnForVisibility(nextColumnVis, current.freezeUntil, layoutOrder),
       };
     });
-  }, [columnOrder, columnVisibilityItems]);
+  }, [layoutOrder, columnVisibilityItems]);
 
   const handleDraftToggleContainerColumns = useCallback(() => {
     setColumnSettingsDraft((current) => {
@@ -3200,10 +3203,10 @@ export function DemandPlanningDashboard({ gridMode = "native" }: { gridMode?: "n
         ...current,
         columnVis: nextColumnVis,
         compactMode: false,
-        freezeUntil: freezeColumnForVisibility(nextColumnVis, current.freezeUntil, columnOrder),
+        freezeUntil: freezeColumnForVisibility(nextColumnVis, current.freezeUntil, layoutOrder),
       };
     });
-  }, [columnOrder]);
+  }, [layoutOrder]);
 
   const handleDraftToggleColumn = useCallback((columnId: string) => {
     setColumnSettingsDraft((current) => {
@@ -3213,10 +3216,10 @@ export function DemandPlanningDashboard({ gridMode = "native" }: { gridMode?: "n
         ...current,
         columnVis: nextColumnVis,
         compactMode: false,
-        freezeUntil: freezeColumnForVisibility(nextColumnVis, current.freezeUntil, columnOrder),
+        freezeUntil: freezeColumnForVisibility(nextColumnVis, current.freezeUntil, layoutOrder),
       };
     });
-  }, [columnOrder]);
+  }, [layoutOrder]);
 
   const handleDraftSkuPartFilterToggle = useCallback((
     category: BaseCategoryFilter,

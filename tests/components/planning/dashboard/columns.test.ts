@@ -21,6 +21,7 @@ import {
   FLOOR_MAT_COLUMN_IDS,
   conSubColumnAppliesToCategories,
   columnAppliesToCategories,
+  completeBaseColumnOrder,
   cellColorOverridesForColumns,
   clearCellColorOverridesForColumns,
   ensureAdditionalNotesInColumnOrder,
@@ -684,6 +685,34 @@ describe("matchesCategorySelection", () => {
     const swcRow = row({ category_code: "SC", sales_status: "SWC" });
     expect(matchesCategorySelection(swcRow, ["swc"])).toBe(true);
     expect(matchesCategorySelection(row({ category_code: "SC" }), ["swc"])).toBe(false);
+  });
+});
+
+describe("completeBaseColumnOrder", () => {
+  it("restores unplaced Basic Info columns before the next group and freeze boundary", () => {
+    const saved = ["back", "status", "sku", "sod", "B::avail", "A::avail"];
+    const visible = new Set([...saved, "row_num", "cbm"]);
+    const layout = completeBaseColumnOrder(saved);
+    expect(layout.filter(id => visible.has(id))).toEqual([
+      "back", "status", "sku", "row_num", "cbm", "sod", "B::avail", "A::avail",
+    ]);
+    expect(freezeColumnAfterHiding("sod", layout, id => visible.has(id) && id !== "sod")).toBe("cbm");
+    expect(saved).not.toContain("row_num");
+  });
+
+  it("keeps explicit positions, including moved fields and a formula between containers", () => {
+    const saved = ["cbm", "sku", "total", "row_num", "A::avail", "formula_1", "B::avail"];
+    const layout = completeBaseColumnOrder(saved);
+    expect(layout.filter(id => saved.includes(id))).toEqual(saved);
+    expect(new Set(layout).size).toBe(layout.length);
+    expect(completeBaseColumnOrder(layout)).toEqual(layout);
+  });
+
+  it("restores a completely missing group and leaves the default layout alone", () => {
+    expect(completeBaseColumnOrder([])).toEqual([]);
+    const layout = completeBaseColumnOrder(["total", "sod", "Base::avail"]);
+    expect(layout.filter(id => ["row_num", "sku", "total", "w30", "sod", "Base::avail"].includes(id)))
+      .toEqual(["row_num", "sku", "total", "w30", "sod", "Base::avail"]);
   });
 });
 

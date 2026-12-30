@@ -43,6 +43,43 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+test("showing # and CBM restores them to Basic Info in a partial saved layout", async ({ page, dashboardUrl }) => {
+  const preferences: Record<string, unknown> = {
+    "app.locale": "en",
+    "planning-dashboard-column-settings": {
+      columnVis: { ...columnVis, back: true, status: true, sod: true },
+      freezeUntil: "sod", showZeroSales: true,
+    },
+    "planning-dashboard-column-order": ["back", "status", "sku", "sod", ...names.map(name => name + "::inb_qty")],
+    "planning-dashboard-container-order-customized": true,
+  };
+  await page.route("**/user/preferences*", route => {
+    if (route.request().method() === "PUT") Object.assign(preferences, route.request().postDataJSON().preferences);
+    return route.fulfill({ json: { success: true, data: preferences } });
+  });
+  await page.goto(`${dashboardUrl}?product=swc`);
+  const pinned = page.locator(".ag-pinned-left-header .ag-header-cell[col-id]");
+  const order = () => pinned.evaluateAll(headers =>
+    headers.sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left)
+      .map(header => header.getAttribute("col-id")));
+  await expect.poll(order, { timeout: 30000 }).toEqual(["back", "status", "sku", "sod"]);
+  await page.getByRole("button", { name: /⊞ Columns/ }).click();
+  for (const name of ["#", "CBM"]) await page.getByRole("checkbox", { name, exact: true }).first().check();
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  const restored = ["back", "status", "sku", "row_num", "cbm", "sod"];
+  await expect.poll(order).toEqual(restored);
+  await expect(page.locator('.ag-row[row-id="CA-SWC-TEST"] [col-id="row_num"]')).toHaveText("1");
+  await expect.poll(() => preferences["planning-dashboard-column-settings"]).toMatchObject({
+    columnVis: { row_num: true, cbm: true },
+  });
+  await page.reload();
+  await expect.poll(order, { timeout: 30000 }).toEqual(restored);
+  await page.getByRole("button", { name: /⊞ Columns/ }).click();
+  for (const name of ["#", "CBM"]) {
+    await expect(page.getByRole("checkbox", { name, exact: true }).first()).toBeChecked();
+  }
+});
+
 test("Reset Order restores Base first, then sorts shipments by ETA and name", async ({ page, dashboardUrl }) => {
   const containers = [
     { name: "Base", status: "baseline", eta: "2026-12-30" },

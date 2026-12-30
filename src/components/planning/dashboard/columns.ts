@@ -664,12 +664,28 @@ export function matchesUrgencySelection(row: DemandRow, selected: UrgencyFilter[
   ));
 }
 
-/**
- * The column order after a drag. AG Grid reports the columns it displayed, so
- * anything currently hidden is absent from that list and has to be carried
- * over rather than dropped — hiding a column and moving another must not
- * forget where the hidden one sat.
- */
+const baseColumnGroups = ["fix", ...ALL_GROUP_KEYS].map(group =>
+  new Set(ALL_COLS.filter(column => column.grp === group).map(column => column.id)),
+);
+
+/** A layout first saved while columns were hidden has no slots for them.
+ * Keep every saved position relative to its neighbours. Add missing columns
+ * at the end of their group, or after the preceding group if none were saved. */
+export function completeBaseColumnOrder(order: ColumnOrder): ColumnOrder {
+  if (!order.length) return order; // An empty layout uses the grid's default order.
+  const saved = new Set(order);
+  const result = [...order];
+  let insertAt = 0;
+  for (const group of baseColumnGroups) {
+    const last = result.findLastIndex(id => group.has(id));
+    if (last >= 0) insertAt = last + 1;
+    const missing = [...group].filter(id => !saved.has(id));
+    result.splice(insertAt, 0, ...missing);
+    insertAt += missing.length;
+  }
+  return result;
+}
+
 /**
  * The saved order after a drag. AG Grid reports displayed columns only, so
  * the ones it left out (hidden, or not applicable to the category on screen,
