@@ -24,6 +24,8 @@ export interface ToolbarMultiSelectOption<T extends string> {
   /** Applied to the button when this is the only thing picked, so a single
    *  choice still reads at a glance the way the old select did. */
   tone?: { border: string; background: string; color: string };
+  /** Marks an exclusion: this option takes out the rows the named one picks. */
+  excludes?: T;
 }
 
 export interface ToolbarMultiSelectPreset<T extends string> {
@@ -41,6 +43,24 @@ export function summarizeSelection(labels: string[], allLabel: string): string {
   if (labels.length === 0) return allLabel;
   if (labels.length <= 2) return labels.join(", ");
   return `${labels.slice(0, 2).join(", ")} +${labels.length - 2}`;
+}
+
+/** An option and the one it `excludes` contradict each other, so ticking
+ *  either unticks the other. */
+export function toggleSelection<T extends string>(options: ToolbarMultiSelectOption<T>[], current: T[], toggled: T): T[] {
+  if (current.includes(toggled)) return current.filter((entry) => entry !== toggled);
+  const opposites = new Set(options.flatMap((option) => (
+    option.excludes === undefined ? []
+      : option.value === toggled ? [option.excludes]
+        : option.excludes === toggled ? [option.value]
+          : []
+  )));
+  return [...current.filter((entry) => !opposites.has(entry)), toggled];
+}
+
+/** Everything that adds rows: an exclusion is not part of "all". */
+export function selectAllValues<T extends string>(options: ToolbarMultiSelectOption<T>[]): T[] {
+  return options.filter((option) => option.excludes === undefined).map((option) => option.value);
 }
 
 export function ToolbarMultiSelect<T extends string>({
@@ -116,7 +136,7 @@ export function ToolbarMultiSelect<T extends string>({
   }
 
   function toggle(option: T) {
-    setSelection(selected.has(option) ? staged.filter((entry) => entry !== option) : [...staged, option]);
+    setSelection(toggleSelection(options, staged, option));
   }
 
   return (
@@ -238,7 +258,7 @@ export function ToolbarMultiSelect<T extends string>({
           <div style={{ display: "flex", justifyContent: "space-between", gap: 6, paddingTop: 6, marginTop: 4, borderTop: "1px solid #F1F5F9", fontSize: 11 }}>
             <button
               type="button"
-              onClick={() => setSelection(options.map((option) => option.value))}
+              onClick={() => setSelection(selectAllValues(options))}
               style={{ background: "none", border: "none", padding: 0, color: "#64748B", cursor: "pointer" }}
             >
               {pick("모두 선택", "Select all")}

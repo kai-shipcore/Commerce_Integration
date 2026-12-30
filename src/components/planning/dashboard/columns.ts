@@ -651,10 +651,19 @@ export function matchesFloorMatTypeSelection(row: DemandRow, selected: FloorMatT
   return row.floor_mat_type != null && selected.includes(row.floor_mat_type);
 }
 
+/** The choices that pick rows. "no_rs" only takes rows out, so on its own it
+ *  is not a selection: the zero-sales rule still applies under it. */
+export function urgencyBands(selected: UrgencyFilter[]): UrgencyFilter[] {
+  return selected.filter((choice) => choice !== "no_rs");
+}
+
 export function matchesUrgencySelection(row: DemandRow, selected: UrgencyFilter[]): boolean {
-  if (selected.length === 0) return true;
+  // An exclusion, so it narrows whatever else is ticked instead of adding to it.
+  if (selected.includes("no_rs") && row.replacing_soon_days != null) return false;
+  const bands = urgencyBands(selected);
+  if (bands.length === 0) return true;
   const urgency = urgStatus(row);
-  return selected.some((choice) => (
+  return bands.some((choice) => (
     // "bo" and "rs" are not urgency bands but facts about the row, which is
     // why they read the row directly instead of going through urgStatus.
     // "rs" is a Replacing Soon registration: the `Nd` mark next to the SKU.
@@ -754,7 +763,7 @@ export interface DashboardFiltersState {
   sort: GridSort | null;
 }
 
-const URGENCY_FILTER_VALUES = new Set<UrgencyFilter>(["crit", "warn", "bo", "over", "rs"]);
+const URGENCY_FILTER_VALUES = new Set<UrgencyFilter>(["crit", "warn", "bo", "over", "rs", "no_rs"]);
 const SALES_STATUS_SET = new Set<string>(SALES_STATUS_VALUES);
 const FLOOR_MAT_TYPE_SET = new Set<string>(FLOOR_MAT_TYPES);
 

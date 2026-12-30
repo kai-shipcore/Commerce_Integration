@@ -40,12 +40,18 @@ import {
   matchesSalesStatusSelection,
   matchesFloorMatTypeSelection,
   matchesUrgencySelection,
+  urgencyBands,
   parseUrgencyParam,
   normalizeHeaderHeight,
   normalizeRowHeight,
   normalizeRowHeights,
 } from "@/components/planning/dashboard/columns";
-import type { DemandRow } from "@/types/demand-planning";
+import {
+  selectAllValues,
+  toggleSelection,
+  type ToolbarMultiSelectOption,
+} from "@/components/planning/dashboard/toolbar-multi-select";
+import type { DemandRow, UrgencyFilter } from "@/types/demand-planning";
 
 describe("FBA sales columns", () => {
   it("places the FBA Sales group directly after East FBM Sales", () => {
@@ -629,6 +635,39 @@ describe("matchesFloorMatTypeSelection", () => {
 
   it("keeps non-Floor Mat rows in mixed-category views", () => {
     expect(matchesFloorMatTypeSelection(row({ category_code: "SC", floor_mat_type: null }), ["1+2 Set"])).toBe(true);
+  });
+});
+
+describe("Exclude Replacing Soon", () => {
+  const registered = { replacing_soon_days: 10 };
+
+  it("drops registered SKUs, 0 days included, and keeps every other row", () => {
+    expect(matchesUrgencySelection(row(registered), ["no_rs"])).toBe(false);
+    expect(matchesUrgencySelection(row({ replacing_soon_days: 0 }), ["no_rs"])).toBe(false);
+    expect(matchesUrgencySelection(row({ replacing_soon_days: null }), ["no_rs"])).toBe(true);
+  });
+
+  it("narrows the other choices instead of adding to them", () => {
+    expect(matchesUrgencySelection(row({ ...registered, back: -3 }), ["bo", "no_rs"])).toBe(false);
+    expect(matchesUrgencySelection(row({ back: -3 }), ["bo", "no_rs"])).toBe(true);
+    expect(matchesUrgencySelection(row({ back: 0 }), ["bo", "no_rs"])).toBe(false);
+  });
+
+  it("is not a selection of its own, so the zero-sales rule still applies", () => {
+    expect(urgencyBands(["no_rs"])).toEqual([]);
+    expect(urgencyBands(["bo", "no_rs"])).toEqual(["bo"]);
+  });
+
+  it("ticking one of the pair unticks the other; Select all excludes nothing", () => {
+    const options: ToolbarMultiSelectOption<UrgencyFilter>[] = [
+      { value: "bo", label: "BackOrder" },
+      { value: "rs", label: "Replacing Soon" },
+      { value: "no_rs", label: "Exclude Replacing Soon", excludes: "rs" },
+    ];
+    expect(toggleSelection(options, ["bo", "rs"], "no_rs")).toEqual(["bo", "no_rs"]);
+    expect(toggleSelection(options, ["no_rs"], "rs")).toEqual(["rs"]);
+    expect(toggleSelection(options, ["bo", "no_rs"], "no_rs")).toEqual(["bo"]);
+    expect(selectAllValues(options)).toEqual(["bo", "rs"]);
   });
 });
 

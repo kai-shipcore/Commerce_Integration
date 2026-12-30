@@ -222,6 +222,8 @@ const URGENCY_FILTER_OPTIONS: ToolbarMultiSelectOption<UrgencyFilter>[] = [
   { value: "over", label: "Overstock", tone: { border: "#a0b4f0", background: "#EEF3FF", color: "#1940B0" } },
   // Same colours as the `Nd` mark next to the Master SKU (.replacing-soon-mark).
   { value: "rs", label: "Replacing Soon", tone: { border: "#f5c97a", background: "#FFF7E6", color: "#B45309" } },
+  // Takes those SKUs off the grid, and so out of the automatic orders too.
+  { value: "no_rs", label: "Exclude Replacing Soon", excludes: "rs" },
 ];
 
 const COLUMN_SETTINGS_STORAGE_KEY = "planning-dashboard-column-settings";
