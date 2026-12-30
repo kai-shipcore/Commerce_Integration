@@ -4841,11 +4841,21 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
   } = useAutoOrderTargets();
   const [backfill3CapacityMode, setBackfill3CapacityMode] = useState<CapacityMode>("fit");
 
+  // Maps that scheduleQtyRenderSync handed to state from the ref. Such a map
+  // commits a render later, and a quantity typed in between is only in the
+  // ref: taking the committed map back would drop it. The cell showed the
+  // value, then lost it at the next render, and the next edit of that cell
+  // read it as empty (planning team, 2026-12-29).
+  const qtyOverridesFromRef = useRef(new WeakSet<Map<string, QtyOverride>>());
   useEffect(() => {
+    if (qtyOverridesFromRef.current.has(qtyOverrides)) return;
     qtyOverridesRef.current = qtyOverrides;
   }, [qtyOverrides]);
 
+  // The chains go to state with the quantities, and are kept the same way.
+  const chainMapFromRef = useRef(new WeakSet<object>());
   useEffect(() => {
+    if (chainMapFromRef.current.has(chainMap)) return;
     chainMapRef.current = chainMap;
   }, [chainMap]);
 
@@ -4911,6 +4921,8 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
       const chains = chainMapRef.current;
       const rowUpdates = pendingRowOverrideUpdatesRef.current;
       pendingRowOverrideUpdatesRef.current = [];
+      qtyOverridesFromRef.current.add(overrides);
+      chainMapFromRef.current.add(chains);
       startTransition(() => {
         setQtyOverrides(overrides);
         setChainMap(chains);
@@ -5767,6 +5779,10 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
     const previous = lastChainedQtyOverridesRef.current;
     const previousView = lastChainedFloorMatViewRef.current;
     if (previous === qtyOverrides && previousView === floorMatView) return;
+    // A quantity typed while this render was on its way: the refs already
+    // hold it and its chain, and the render that brings it is scheduled.
+    // Comparing against this older map would compute that SKU without it.
+    if (qtyOverridesFromRef.current.has(qtyOverrides) && qtyOverridesRef.current !== qtyOverrides) return;
 
     const changedSkus = new Set<string>();
     if (previous !== qtyOverrides) {

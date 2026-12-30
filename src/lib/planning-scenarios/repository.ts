@@ -8,6 +8,7 @@
 
 import type { PoolClient } from "pg";
 import { getPrimaryPool } from "@/lib/db/primary-db";
+import { readStoredSkuSpellings } from "@/lib/planning/stored-sku";
 
 export type ScenarioVisibility = "private" | "shared";
 
@@ -185,6 +186,11 @@ export const PlanningScenarioRepository = {
   },
 
   // ─── Overlay: quantities ─────────────────────────────────────────────
+
+  /** SKU Master's spelling of these SKUs, keyed by the SKU in upper case. */
+  async readStoredSkus(skus: string[]): Promise<Map<string, string>> {
+    return readStoredSkuSpellings(skus, getPrimaryPool());
+  },
 
   async getItems(scenarioId: number, client?: Queryable): Promise<ScenarioItemRow[]> {
     const result = await db(client).query<ScenarioItemRow>(

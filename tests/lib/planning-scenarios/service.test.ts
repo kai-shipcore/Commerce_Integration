@@ -12,6 +12,7 @@ const repositoryMock = {
   getItems: vi.fn(),
   upsertItems: vi.fn(),
   deleteItems: vi.fn(),
+  readStoredSkus: vi.fn(),
   getContainerOverrides: vi.fn(),
   upsertContainerOverride: vi.fn(),
   copyOverlay: vi.fn(),
@@ -66,6 +67,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   repositoryMock.upsertItems.mockResolvedValue(undefined);
   repositoryMock.deleteItems.mockResolvedValue(undefined);
+  repositoryMock.readStoredSkus.mockResolvedValue(new Map());
 });
 
 describe("visibility", () => {
@@ -136,6 +138,23 @@ describe("saveItems", () => {
     ]);
     expect(repositoryMock.deleteItems).toHaveBeenCalledWith(5, [
       { container_id: 2, master_sku: "DROP" },
+    ]);
+  });
+
+  it("stores a SKU in SKU Master's spelling and drops the row left under the upper-case code", async () => {
+    repositoryMock.getById.mockResolvedValue(scenario());
+    repositoryMock.readStoredSkus.mockResolvedValue(new Map([["CA-SC-55BUC-DG", "CA-SC-55Buc-DG"]]));
+    await PlanningScenarioService.saveItems("5", OWNER, [
+      { container_id: 1, master_sku: "CA-SC-55Buc-DG", qty: 7 },
+      { container_id: 2, master_sku: "CA-SC-55Buc-DG", qty: null },
+    ]);
+    expect(repositoryMock.upsertItems).toHaveBeenCalledWith(5, [
+      { container_id: 1, master_sku: "CA-SC-55Buc-DG", qty: 7 },
+    ]);
+    expect(repositoryMock.deleteItems).toHaveBeenCalledWith(5, [
+      { container_id: 1, master_sku: "CA-SC-55BUC-DG" },
+      { container_id: 2, master_sku: "CA-SC-55BUC-DG" },
+      { container_id: 2, master_sku: "CA-SC-55Buc-DG" },
     ]);
   });
 

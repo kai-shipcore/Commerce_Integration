@@ -11,6 +11,7 @@
 import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { ContainerPlanningService } from "@/lib/container-planning/service";
 import { ContainerZeroMarkService } from "@/lib/container-zero-marks/service";
+import { spellAsStored } from "@/lib/planning/stored-sku";
 import {
   PlanningScenarioRepository,
   type ScenarioItemInput,
@@ -325,9 +326,20 @@ export const PlanningScenarioService = {
 
     const upserts: ScenarioItemInput[] = [];
     const deletes: Array<{ container_id: number; master_sku: string }> = [];
+    // In SKU Master's spelling, which is what the grid's rows are keyed by. A
+    // SKU that is not all upper case (`CA-SC-PART-FT-TO-TU-55Buc-17-H-DG`)
+    // used to be stored in upper case: the quantity was saved, matched no row
+    // on the next load, and the cell came back empty (2026-12-29).
+    const spell = spellAsStored(
+      await PlanningScenarioRepository.readStoredSkus(patches.map((patch) => patch.master_sku)),
+    );
     for (const patch of patches) {
-      const master_sku = patch.master_sku.trim().toUpperCase();
-      if (!master_sku) continue;
+      const upper = patch.master_sku.trim().toUpperCase();
+      if (!upper) continue;
+      const master_sku = spell(upper);
+      // The row such a save left behind under the upper-case code goes with
+      // this one: Apply to Live reads every row the tab holds.
+      if (master_sku !== upper) deletes.push({ container_id: patch.container_id, master_sku: upper });
       if (patch.qty === null) deletes.push({ container_id: patch.container_id, master_sku });
       else upserts.push({ container_id: patch.container_id, master_sku, qty: patch.qty, ...(patch.zero_mark === true ? { zero_mark: true } : {}) });
     }
