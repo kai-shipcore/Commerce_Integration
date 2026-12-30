@@ -4732,6 +4732,9 @@ function AgDemandPlanningGridImpl({
   const selectedCellsRef = useRef<Set<string>>(new Set());
   const formulaDependencyRefs = useRef<Map<string, number>>(new Map());
   const activeSelectedCellRef = useRef<{ rowId: string; columnId: string } | null>(null);
+  // AG Grid delivers mouse events asynchronously. Once a quantity click has
+  // selected its cell, a delayed callback must not undo a subsequent Enter.
+  const handledQtyClickTimeRef = useRef(-1);
   const cellSelectionAnchorRef = useRef<DragCellAnchor | null>(null);
   const lastHeaderSelectionRef = useRef<string | null>(null);
   const lastFullColumnSelectionRef = useRef<string | null>(null);
@@ -4777,7 +4780,9 @@ function AgDemandPlanningGridImpl({
   const sheetUndoStackRef = useRef<SheetHistoryEntry[]>([]);
   const sheetRedoStackRef = useRef<SheetHistoryEntry[]>([]);
   const sheetHistoryBusyRef = useRef(false);
-  const qtyPersistenceQueueRef = useRef<Map<string, Promise<void>>>(new Map());
+  // Each per-tab, per-cell queue passes the last confirmed value to the next
+  // save. The previous value on screen may itself still be waiting to save.
+  const qtyPersistenceQueueRef = useRef<Map<string, Promise<QtyOverride | undefined>>>(new Map());
   const qtyServerItemIdsRef = useRef<Map<string, number>>(new Map());
   const [chainMap, setChainMap] = useState<Map<string, Map<string, ChainDerived>>>(new Map());
   const chainMapRef = useRef(chainMap);
@@ -6034,7 +6039,7 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
     }
   }, []);
 
-  const selectSingleGridCell = useCallback((rowIndex: number, columnId: string) => {
+  const selectSingleGridCell = useCallback((rowIndex: number, columnId: string, fromClick = false) => {
     const api = gridRef.current?.api;
     const rowNode = api?.getDisplayedRowAtIndex(rowIndex);
     const column = api?.getColumn(columnId);
@@ -6048,9 +6053,11 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
     activeSelectedCellRef.current = { rowId, columnId };
     cellSelectionAnchorRef.current = { rowIndex, columnId };
     refreshChangedCells(previous, next);
-    api.ensureIndexVisible(rowIndex);
-    api.ensureColumnVisible(column);
-    api.setFocusedCell(rowIndex, column);
+    if (!fromClick) {
+      api.ensureIndexVisible(rowIndex);
+      api.ensureColumnVisible(column);
+      api.setFocusedCell(rowIndex, column);
+    }
     rowNode.setSelected(true, true);
 
     const selection: SelectedAgCell = {
@@ -6613,9 +6620,11 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
     // record its id against the tab the edit was made on.
     const serverItemIds = qtyServerItemIdsRef.current;
     const persistenceKey = `${targetScenario?.id ?? "live"}::${key}`;
-    const previousPersistence = qtyPersistenceQueueRef.current.get(persistenceKey) ?? Promise.resolve();
-    const persistence = previousPersistence.catch(() => {}).then(async () => {
+    const previousPersistence = qtyPersistenceQueueRef.current.get(persistenceKey) ?? Promise.resolve(previous);
+    const persistence = previousPersistence.then(async (lastConfirmed) => {
       try {
+        const savedMark = lastConfirmed?.zero_mark ?? raw.zero_mark ?? false;
+        const savedQty = lastConfirmed === undefined ? raw.inbound_qty ?? 0 : lastConfirmed.inbound_qty ?? 0;
         type SavedItem = { success: boolean; error?: string; qty?: number; total_cbm?: number; item_id?: number; allocated_qty?: number };
         let json: SavedItem;
         // Creates the item, or replaces its quantity if the container already
@@ -6656,7 +6665,7 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
             total_cbm: optimisticOverride.cbm ?? undefined,
             allocated_qty: oldAllocatedQty,
           };
-        } else if (!qtyChanged) {
+        } else if (!qtyChanged && nextQty === savedQty) {
           // Only the typed 0 changed: the container's items are as they were.
           json = {
             success: true,
@@ -6696,7 +6705,7 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
         // The typed 0 is stored apart from the items (a tab stores it with its
         // own quantity, above). The quantity is saved by now, so a failure
         // here takes back the 0 alone and leaves the cell as saved.
-        if (!targetScenario && markChanged) {
+        if (!targetScenario && wantMark !== savedMark) {
           const marked = await fetch(apiPath("/api/planning/containers/zero-marks"), {
             method: "PUT",
             headers: { "Content-Type": "application/json", ...DEMAND_PLANNING_MUTATION_HEADER },
@@ -6707,8 +6716,8 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
           }).then((response) => response.json() as Promise<{ success?: boolean }>).catch(() => null);
           if (!marked?.success) {
             toast.error(pick("입력한 0을 저장하지 못했습니다.", "The 0 was not saved."), { id: "con-qty-zero-mark-failed" });
+            optimisticOverride.zero_mark = savedMark;
             if (qtyOverridesRef.current.get(key) === optimisticOverride) {
-              optimisticOverride.zero_mark = wasMarked;
               gridRef.current?.api.refreshCells({
                 rowNodes: [gridRef.current.api.getRowNode(row.sku)].filter((node) => node !== undefined),
                 columns: immediateColumns,
@@ -6719,8 +6728,6 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
         }
         if (nextQty === 0) serverItemIds.delete(key);
         else if (json.item_id ?? serverItemId) serverItemIds.set(key, (json.item_id ?? serverItemId)!);
-        if (qtyOverridesRef.current.get(key) !== optimisticOverride) return;
-
         const nextAllocatedQty = nextQty === 0 ? 0 : (json.allocated_qty ?? oldAllocatedQty);
         const confirmedOverride: QtyOverride = {
           ...optimisticOverride,
@@ -6730,6 +6737,8 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
           item_id: nextQty === 0 ? undefined : (json.item_id ?? serverItemId),
           allocated_remaining_qty: nextAllocatedQty,
         };
+        // Keep the response for rollback even when a newer edit owns the cell.
+        if (qtyOverridesRef.current.get(key) !== optimisticOverride) return confirmedOverride;
         // A successful delete is already fully represented by the optimistic
         // value, so avoid a second expensive grid render for every deleted cell.
         if (nextQty !== 0) {
@@ -6801,6 +6810,7 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
         // The timer set when the cell was edited may have run before this
         // save answered.
         if (pendingRowOverrideUpdatesRef.current.length) scheduleQtyRenderSync();
+        return confirmedOverride;
       } catch (error) {
         // The cell goes back to what it was, which on its own looks like the
         // edit was never made. A save Workbench refuses carries the reason.
@@ -6813,13 +6823,13 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
         // out of what Live will show on return.
         const parked = targetScenario ? undefined : liveSessionRef.current?.qty;
         if (parked?.get(key) === optimisticOverride) {
-          if (previous === undefined) parked.delete(key);
-          else parked.set(key, previous);
+          if (lastConfirmed === undefined) parked.delete(key);
+          else parked.set(key, lastConfirmed);
         }
-        if (qtyOverridesRef.current.get(key) !== optimisticOverride) return;
+        if (qtyOverridesRef.current.get(key) !== optimisticOverride) return lastConfirmed;
         const rolledBack = new Map(qtyOverridesRef.current);
-        if (previous === undefined) rolledBack.delete(key);
-        else rolledBack.set(key, previous);
+        if (lastConfirmed === undefined) rolledBack.delete(key);
+        else rolledBack.set(key, lastConfirmed);
         qtyOverridesRef.current = rolledBack;
         lastChainedQtyOverridesRef.current = rolledBack;
         const rolledBackChainMap = new Map(chainMapRef.current).set(
@@ -6833,6 +6843,7 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
           force: true,
         });
         scheduleQtyRenderSync();
+        return lastConfirmed;
       }
     });
     qtyPersistenceQueueRef.current.set(persistenceKey, persistence);
@@ -9263,6 +9274,14 @@ autoFilling3: autoFillingContainers3.has(container.name),
         if (formulaReferenceClickRef.current) {
           event.preventDefault();
           event.stopPropagation();
+        } else if (field.endsWith("::inb_qty")) {
+          // Select by SKU in the click itself, before a digit can open the
+          // previous row's editor. Leave focus to the mouse / double-click.
+          const rowIndex = gridRef.current?.api.getRowNode(sku)?.rowIndex;
+          if (rowIndex == null) return;
+          handledQtyClickTimeRef.current = event.nativeEvent.timeStamp;
+          showFormulaDependencies(sku, field);
+          selectSingleGridCell(rowIndex, field, true);
         } else if (isFormulaId(field)) {
           // AG dispatches its selection callbacks asynchronously. A typed "="
           // immediately after this click must already target the clicked cell.
@@ -9473,6 +9492,7 @@ autoFilling3: autoFillingContainers3.has(container.name),
             onCellMouseDown={(event) => {
               if (!event.data || event.rowIndex === null || event.node.rowPinned) return;
               const nativeEvt = event.event as MouseEvent | undefined;
+              if (nativeEvt && nativeEvt.timeStamp <= handledQtyClickTimeRef.current) return;
               if (nativeEvt && nativeEvt.button !== 0) return;
               const target = nativeEvt?.target as HTMLElement | null;
               if (target?.closest("input, textarea, select, [contenteditable='true']")) return;
@@ -9507,6 +9527,7 @@ autoFilling3: autoFillingContainers3.has(container.name),
             }}
             onCellClicked={(event) => {
               if (formulaReferenceClickRef.current) { formulaReferenceClickRef.current = false; return; }
+              if (event.event && event.event.timeStamp <= handledQtyClickTimeRef.current) return;
               event.node.setSelected(true, true);
               if (!event.data) return;
               if (dragMovedRef.current) {
