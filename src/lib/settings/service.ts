@@ -15,6 +15,7 @@ import {
 import { getEffectivePermissions } from "@/lib/permissions";
 import { ConflictError, ForbiddenError, ValidationError } from "@/lib/errors";
 import { SettingsRepository } from "@/lib/settings/repository";
+import { getAppVersion } from "@/lib/settings/app-version";
 
 export class IncorrectPasswordError extends Error {}
 
@@ -65,7 +66,7 @@ export const SettingsService = {
   async getProfile(userId: string) {
     const user = await SettingsRepository.findProfile(userId);
     if (!user) return null;
-    return { ...user, hasPassword: !!user.passwordHash, passwordHash: undefined };
+    return { ...user, hasPassword: !!user.passwordHash, passwordHash: undefined, appVersion: await getAppVersion() };
   },
 
   async updateProfile(userId: string, data: { name: string; email: string }) {

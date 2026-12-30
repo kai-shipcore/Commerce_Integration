@@ -9,9 +9,10 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Loader2, Moon, Sun, Eye, EyeOff } from "lucide-react";
+import { GitCommitHorizontal, Loader2, Moon, Sun, Eye, EyeOff } from "lucide-react";
 import { apiPath } from "@/lib/api-path";
 import { useI18n } from "@/lib/i18n/i18n-provider";
+import type { AppVersion } from "@/lib/settings/app-version";
 
 export default function SettingsPage() {
   const { locale, pick } = useI18n();
@@ -27,6 +28,7 @@ export default function SettingsPage() {
     role: "",
     createdAt: "",
     hasPassword: false,
+    appVersion: null as AppVersion | null,
   });
 
   const [passwords, setPasswords] = useState({ current: "", next: "", confirm: "" });
@@ -61,6 +63,7 @@ export default function SettingsPage() {
           role: profileResult.data?.role || "user",
           createdAt: profileResult.data?.createdAt || "",
           hasPassword: !!profileResult.data?.hasPassword,
+          appVersion: profileResult.data?.appVersion ?? null,
         });
         setError(null);
       } catch (fetchError: unknown) {
@@ -229,6 +232,7 @@ export default function SettingsPage() {
                     {formatJoinedDate(profile.createdAt)}
                   </span>
                 </div>
+                {profile.appVersion && <AppVersionRow version={profile.appVersion} />}
                 <div className="flex justify-end">
                   <Button type="button" onClick={() => void saveProfile()} disabled={savingProfile}>
                     {savingProfile ? pick("저장 중...", "Saving...") : pick("프로필 저장", "Save Profile")}
@@ -372,6 +376,34 @@ export default function SettingsPage() {
         )}
       </div>
     </AppLayout>
+  );
+}
+
+function AppVersionRow({ version }: { version: AppVersion }) {
+  const { pick } = useI18n();
+  const dev = version.environment === "development";
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4">
+      <div>
+        <p className="text-sm font-medium">{pick("앱 버전", "App version")}</p>
+        <p className="text-sm text-muted-foreground">Demand Pilot</p>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+        <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+          <span aria-hidden className={`size-2 rounded-full ${dev ? "bg-amber-500" : "bg-emerald-500"}`} />
+          {dev ? pick("개발", "Development") : pick("운영", "Production")}
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <GitCommitHorizontal aria-hidden className="size-4 text-muted-foreground" />
+          {version.commit ? <code className="font-medium">{version.commit}</code> : pick("확인 불가", "Unavailable")}
+        </span>
+        {version.modified && (
+          <span className="text-xs font-medium text-amber-700 dark:text-amber-400">
+            {pick("미커밋 변경 있음", "Uncommitted changes")}
+          </span>
+        )}
+      </div>
+    </div>
   );
 }
 
