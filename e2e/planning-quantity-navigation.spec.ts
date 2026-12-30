@@ -15,6 +15,59 @@ function quantityFixture() {
   return { containers, rows, columnVis };
 }
 
+test("automatic orders keep the edited T.Avg and previewed Inv. Life after Apply", async ({ page }) => {
+  test.slow();
+  const server = await startPlanningDashboardFixture();
+  try {
+    const containers = ["Base", "253-CA-SEAT"].map((name, i) => ({
+      name, col: i, container_id: i, status: i ? "draft" : "baseline", categories: ["SC"],
+      eta: i ? "2027-03-31" : "2027-03-21", cbm_cap: 80,
+    }));
+    const row = {
+      ...quantityFixture().rows[0], total_stock: 41, total_avg_curr: 1.01, total_avg_curr_auto: 1.01,
+      cbm_per_unit: 0.048852, moq: 10, order_multiple: 5,
+    };
+    const columnVis = Object.fromEntries([
+      ...ALL_COLS.map(c => [c.id, ["sku", "tavg_c"].includes(c.id)]),
+      ...CON_SUBCOLS.map(c => ["con:" + c.id, ["inb_qty", "carry", "life"].includes(c.id)]),
+    ]);
+    await page.route("**/api/**", route => {
+      const path = new URL(route.request().url()).pathname;
+      const ok = (data: unknown) => route.fulfill({ json: { success: true, data } });
+      if (path.endsWith("/user/preferences")) return ok({
+        "app.locale": "en", "planning-dashboard-column-settings": { columnVis, showZeroSales: true },
+      });
+      if (path.endsWith("/planning/dashboard")) return ok({ containers, rows: [row] });
+      if (path.endsWith("/dashboard/container-details")) return ok({ containers, rows: [] });
+      if (path.endsWith("/planning/scenarios")) return ok([]);
+      return ok({});
+    });
+    await page.goto(new URL("dashboard-fixture?product=sc", server.resolvedUrls!.local[0]).href);
+    const cell = (id: string) => page.locator(`.ag-row[row-id="${row.sku}"] [col-id="${id}"]`);
+    const avg = cell("tavg_c");
+    await expect(avg).toHaveText("1.01", { timeout: 30000 });
+    await expect(cell("253-CA-SEAT::life")).toHaveText("35");
+    await avg.getByRole("button").dblclick();
+    await avg.locator("input").fill("1");
+    await avg.locator("input").press("Enter");
+    await expect(avg).toHaveText("1.00");
+    await expect(cell("253-CA-SEAT::life")).toHaveText("36");
+    await page.getByRole("button", { name: "Calculate automatic order for a fixed 90-day inventory target" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("combobox").first().selectOption("3");
+    await dialog.getByRole("button", { name: "Show results" }).click();
+    await expect(dialog.locator("tbody tr td")).toHaveText([row.sku, "1.00", "90", "36", "51", "92"]);
+    await dialog.getByRole("button", { name: "Apply", exact: true }).click();
+
+    // March factor 0.9. With the stale rate 1.01 the same 83 units give 91 days.
+    await expect(cell("253-CA-SEAT::inb_qty")).toHaveText("51");
+    await expect(cell("253-CA-SEAT::carry")).toHaveText("83");
+    await expect(cell("253-CA-SEAT::life")).toHaveText("92");
+  } finally {
+    await server.close();
+  }
+});
+
 test("rapid Con. Qty edits stay on the clicked SKU and roll back to the last confirmed quantity", async ({ page }) => {
   test.slow();
   const server = await startPlanningDashboardFixture();

@@ -2,7 +2,7 @@
 
 import { workbenchStatusWord } from "@/lib/planning/workbench-container-status";
 import { isCarCoverSku, isSteeringWheelSku } from "@/lib/planning/sku-format";
-import { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { toast } from "sonner";
 import { warnIfNotInWorkbench } from "@/features/planning/workbench-container-note";
@@ -5078,6 +5078,14 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
     workflow_note_2: skuWorkNotes2[row.sku] ?? row.workflow_note_2,
     workflow_note_3: skuWorkNotes3[row.sku] ?? row.workflow_note_3,
   }])), [cbmOverrides, data.rows, rowOverrides, skuWorkNotes, skuWorkNotes2, skuWorkNotes3]);
+  // The preview reads the edited T.Avg. Rebuilding from data.rows after Apply
+  // used the rate from page load instead. Reuse the merged rows, including
+  // filtered-out SKUs, without rebuilding every chain on a note or qty save.
+  const chainRowsRef = useRef(formulaRows);
+  useLayoutEffect(() => {
+    chainRowsRef.current = formulaRows;
+  }, [formulaRows]);
+
   const formulaFields = useMemo(() => [
     ...ALL_COLS.filter((c) => isFormulaBaseField(c.id)).map((c) => ({ id: c.id, label: c.label.replace(/\n/g, " ") })),
     ...formulaConfig.filter((c) => c.enabled).map((c) => ({ id: c.id, label: c.name })),
@@ -5823,7 +5831,7 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
       if (cancelled) return;
       const currentOverrides = qtyOverridesRef.current;
       const nextChainMap = new Map(
-        data.rows.map((row) => [row.sku, computeContainerChain(row, containers, currentOverrides, seasonalFactors)]),
+        Array.from(chainRowsRef.current, ([sku, row]) => [sku, computeContainerChain(row, containers, currentOverrides, seasonalFactors)] as const),
       );
       lastChainedQtyOverridesRef.current = currentOverrides;
       chainMapRef.current = nextChainMap;
@@ -5872,7 +5880,7 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
     lastChainedFloorMatViewRef.current = floorMatView;
     if (!changedSkus.size) return;
 
-    const rowsBySku = new Map(data.rows.map((row) => [row.sku, row]));
+    const rowsBySku = chainRowsRef.current;
     setChainMap((current) => {
       const next = new Map(current);
       for (const sku of changedSkus) {
@@ -5882,7 +5890,7 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
       chainMapRef.current = next;
       return next;
     });
-  }, [containers, data.rows, floorMatView, qtyOverrides, seasonalFactors]);
+  }, [containers, floorMatView, qtyOverrides, seasonalFactors]);
 
   useEffect(() => {
     const api = gridRef.current?.api;
@@ -6501,9 +6509,12 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
     // so a scenario's ETA never reaches Live's.
     onContainerEtaChange?.({ id: container.container_id, name: container.name, eta, scenarioId: scenario?.id ?? null });
     const nextContainers = containers.map((entry) => entry.container_id === container.container_id ? { ...entry, eta } : entry);
-    setChainMap(new Map(data.rows.map((row) => [row.sku, computeContainerChain(row, nextContainers, qtyOverrides, seasonalFactors)])));
+    const currentOverrides = qtyOverridesRef.current;
+    setChainMap(new Map(Array.from(chainRowsRef.current, ([sku, row]) =>
+      [sku, computeContainerChain(row, nextContainers, currentOverrides, seasonalFactors)] as const,
+    )));
     toast.success(pick("변경되었습니다.", "Updated."));
-  }, [canEditPlanning, containers, data.rows, onContainerEtaChange, pick, qtyOverrides, scenario, seasonalFactors]);
+  }, [canEditPlanning, containers, onContainerEtaChange, pick, scenario, seasonalFactors]);
 
   const saveTotalAvgCurrent = useCallback(async (
     row: DemandRow,
@@ -6545,7 +6556,7 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
       ? { total_avg_curr_min_applied: normalizedOverride === null && floored.applied }
       : {};
     const updatedRow = {
-      ...row,
+      ...(chainRowsRef.current.get(row.sku) ?? row),
       [field]: effectiveValue,
       [overrideField]: normalizedOverride,
       ...minFields,
@@ -6641,7 +6652,7 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
     lastChainedQtyOverridesRef.current = nextOverrides;
     const optimisticChainMap = new Map(chainMapRef.current).set(
       row.sku,
-      computeContainerChain(row, containers, nextOverrides, seasonalFactors),
+      computeContainerChain(chainRowsRef.current.get(row.sku) ?? row, containers, nextOverrides, seasonalFactors),
     );
     chainMapRef.current = optimisticChainMap;
     // Read the current pins from the grid even during a run of rapid edits.
@@ -6813,7 +6824,7 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
           if (chainValueChanged) {
             chainMapRef.current = new Map(chainMapRef.current).set(
               row.sku,
-              computeContainerChain(row, containers, confirmed, seasonalFactors),
+              computeContainerChain(chainRowsRef.current.get(row.sku) ?? row, containers, confirmed, seasonalFactors),
             );
             gridRef.current?.api.refreshCells({
               rowNodes: [gridRef.current.api.getRowNode(row.sku)].filter((node) => node !== undefined),
@@ -6882,7 +6893,7 @@ const [autoFillingContainers3, setAutoFillingContainers3] = useState<Set<string>
         lastChainedQtyOverridesRef.current = rolledBack;
         const rolledBackChainMap = new Map(chainMapRef.current).set(
           row.sku,
-          computeContainerChain(row, containers, rolledBack, seasonalFactors),
+          computeContainerChain(chainRowsRef.current.get(row.sku) ?? row, containers, rolledBack, seasonalFactors),
         );
         chainMapRef.current = rolledBackChainMap;
         gridRef.current?.api.refreshCells({
