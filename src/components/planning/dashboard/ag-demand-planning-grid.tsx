@@ -174,6 +174,37 @@ const planningTheme = themeQuartz.withParams({
 // constant so it is visibly not the same thing as CON_QTY_RAIL below.
 const CONTAINER_BLOCK_RAIL = "2px solid #5A5750";
 
+// AG Grid can ignore a change of scroll source until the current gesture ends.
+// Replay only a missed movement, letting AG update headers and virtual columns
+// itself. Writing to the scrollbar during a drag can interrupt the native thumb.
+function watchHorizontalScroll(host: HTMLElement, api: GridApi<DemandRow>) {
+  const body = host.querySelector<HTMLElement>(".ag-center-cols-viewport");
+  const bar = host.querySelector<HTMLElement>(".ag-body-horizontal-scroll-viewport");
+  const header = host.querySelector<HTMLElement>(".ag-header-viewport");
+  if (!body || !bar || !header) return;
+
+  let retry: number | undefined;
+  const check = (event: Event) => {
+    if (!event.isTrusted) return;
+    window.clearTimeout(retry);
+    if (Math.abs(body.scrollLeft - bar.scrollLeft) < 1) return;
+    // Wait past AG Grid's 150 ms source lock. An ignored scroll does not
+    // itself trigger bodyScrollEnd, so listen to the native viewports.
+    retry = window.setTimeout(() => {
+      if (Math.abs(body.scrollLeft - bar.scrollLeft) < 1) return;
+      const source = body.scrollLeft === header.scrollLeft ? bar : body;
+      source.dispatchEvent(new Event("scroll"));
+    }, 170);
+  };
+  bar.addEventListener("scroll", check);
+  body.addEventListener("scroll", check);
+  api.addEventListener("gridPreDestroyed", () => {
+    window.clearTimeout(retry);
+    bar.removeEventListener("scroll", check);
+    body.removeEventListener("scroll", check);
+  });
+}
+
 // Con. Qty is the one container column a planner types into, and it sits in a
 // block of eleven columns that all share the t-cn tint and the theme's 1px
 // column border — so nothing marked out the cell you are meant to edit. It
@@ -9486,6 +9517,9 @@ autoFilling3: autoFillingContainers3.has(container.name),
         <AgGridProvider modules={modules}>
           <AgGridReact<DemandRow>
             ref={gridRef}
+            onGridReady={({ api }) => {
+              if (gridHostRef.current) watchHorizontalScroll(gridHostRef.current, api);
+            }}
             theme={planningTheme}
             loading={loading}
             rowData={sortedRows}

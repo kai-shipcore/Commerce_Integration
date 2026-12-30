@@ -14,6 +14,10 @@ const test = base.extend<{ dashboardUrl: string }>({
 });
 
 const names = ["122-CA (TEMP)", "SEAT-SWC-EXTRA"];
+const columnVis = Object.fromEntries([
+  ...ALL_COLS.map(column => [column.id, column.id === "sku"]),
+  ...CON_SUBCOLS.map(column => ["con:" + column.id, column.id === "inb_qty"]),
+]);
 
 test.beforeEach(async ({ page }) => {
   test.slow(); // A cold run builds the dashboard before the first navigation.
@@ -22,10 +26,6 @@ test.beforeEach(async ({ page }) => {
     col: index + 1, container_id: index + 1, name, eta: "2026-12-08",
     cbm_cap: 60, status: index === 0 ? "shipped" : "packing_received", categories: ["SWC"],
   }));
-  const columnVis = Object.fromEntries([
-    ...ALL_COLS.map(column => [column.id, column.id === "sku"]),
-    ...CON_SUBCOLS.map(column => ["con:" + column.id, column.id === "inb_qty"]),
-  ]);
   await page.route("**/api/**", async route => {
     const path = new URL(route.request().url()).pathname;
     const ok = (data: unknown) => route.fulfill({ json: { success: true, data } });
@@ -41,6 +41,88 @@ test.beforeEach(async ({ page }) => {
     if (path.endsWith("/planning/scenarios")) return ok([]);
     return ok({});
   });
+});
+
+test("Reset Order restores Base first, then sorts shipments by ETA and name", async ({ page, dashboardUrl }) => {
+  const containers = [
+    { name: "Base", status: "baseline", eta: "2026-12-30" },
+    { name: "260-CA-SEAT", status: "draft", eta: "2027-04-14" },
+    { name: "259-CA-SEAT", status: "draft", eta: "2027-04-14" },
+    { name: "261-CA-SEAT", status: "draft", eta: "2026-12-01" },
+  ].map((c, i) => ({ ...c, col: i, container_id: i, cbm_cap: 60, categories: ["SC"] }));
+  const savedOrder = ["260-CA-SEAT", "259-CA-SEAT", "Base", "261-CA-SEAT"];
+  await page.route("**/api/**", route => {
+    const path = new URL(route.request().url()).pathname;
+    const ok = (data: unknown) => route.fulfill({ json: { success: true, data } });
+    if (route.request().method() !== "GET") return route.fallback();
+    if (path.endsWith("/user/preferences")) return ok({
+      "app.locale": "en",
+      "planning-dashboard-column-settings": { columnVis, freezeUntil: "sku", showZeroSales: true },
+      "planning-dashboard-column-order": ["sku", ...savedOrder.map(name => name + "::inb_qty")],
+      "planning-dashboard-container-order-customized": true,
+    });
+    if (path.endsWith("/planning/dashboard")) return ok({ containers, rows: [{
+      sku: "CA-SC-TEST", category_code: "SC", sales_status: "Original", total_30d: 30,
+      total_avg_curr: 1, containers: {},
+    }] });
+    if (path.endsWith("/dashboard/container-details")) return ok({ containers, rows: [] });
+    return route.fallback();
+  });
+  await page.goto(`${dashboardUrl}?product=sc`);
+  const visibleOrder = () => page.locator('.ag-header-cell[col-id$="::inb_qty"]').evaluateAll(headers =>
+    headers.sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left)
+      .map(header => header.getAttribute("col-id")!.split("::")[0]));
+  await expect.poll(visibleOrder, { timeout: 30000 }).toEqual(savedOrder);
+  await page.getByRole("button", { name: /⊞ Columns/ }).click();
+  await page.getByRole("button", { name: "Reset Order", exact: true }).click();
+  await expect.poll(visibleOrder).toEqual(["Base", "261-CA-SEAT", "259-CA-SEAT", "260-CA-SEAT"]);
+});
+
+test("switching between the grid and scrollbar keeps the first container reachable", async ({ page, dashboardUrl }) => {
+  const containers = Array.from({ length: 60 }, (_, i) => ({
+    col: i, container_id: i, name: i ? `TEST-${i}` : "Base", eta: "2027-04-14",
+    cbm_cap: 60, status: i ? "shipped" : "baseline", categories: ["SWC"],
+  }));
+  await page.route("**/api/**", route => {
+    const path = new URL(route.request().url()).pathname;
+    const ok = (data: unknown) => route.fulfill({ json: { success: true, data } });
+    if (path.endsWith("/planning/dashboard")) return ok({ containers, rows: [{
+      sku: "CA-SWC-TEST", category_code: "SWC", sales_status: "SWC", total_30d: 10,
+      total_avg_curr: 1, containers: {},
+    }] });
+    if (path.endsWith("/dashboard/container-details")) return ok({ containers, rows: [] });
+    return route.fallback();
+  });
+  await page.goto(`${dashboardUrl}?product=swc`);
+  const base = page.locator('.ag-center-cols-container .ag-cell[col-id="Base::inb_qty"]').first();
+  await expect(base).toBeInViewport({ timeout: 30000 });
+  const grid = page.locator(".planning-ag-grid");
+  const positions = () => grid.evaluate(el => [
+    ".ag-center-cols-viewport", ".ag-body-horizontal-scroll-viewport", ".ag-header-viewport",
+  ].map(selector => el.querySelector(selector)!.scrollLeft));
+
+  // Switch input as soon as AG reflects a scroll, before the previous source
+  // is released. Driving the native viewports avoids relying on OS thumb sizes.
+  const switchInput = (startOnBar: boolean, end: number) => grid.evaluate(async (el, { startOnBar, end }) => {
+    const body = el.querySelector(".ag-center-cols-viewport")!;
+    const bar = el.querySelector(".ag-body-horizontal-scroll-viewport")!;
+    const [first, second] = startOnBar ? [bar, body] : [body, bar];
+    const nextScroll = () => new Promise<void>(resolve => second.addEventListener("scroll", () => resolve(), { once: true }));
+    const reflected = nextScroll();
+    first.scrollLeft = 900;
+    await reflected;
+    const left = second.scrollLeft;
+    const moving = nextScroll();
+    second.scrollLeft = 350;
+    await moving;
+    second.scrollLeft = end;
+    return left;
+  }, { startOnBar, end });
+  expect(await switchInput(false, 0)).toBe(900);
+  await expect.poll(positions).toEqual([0, 0, 0]);
+  await expect(base).toBeInViewport();
+  expect(await switchInput(true, 210)).toBe(900);
+  await expect.poll(positions).toEqual([210, 210, 210]);
 });
 
 test("Shipped, Purchase Order Sent and Draft headers allow custom fills and reset", async ({ page, dashboardUrl }) => {

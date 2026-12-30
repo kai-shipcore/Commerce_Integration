@@ -761,6 +761,9 @@ function categoryCodeForRow(row: DemandRow): "SC" | "CC" | "FM" | "AC" | "SWC" {
 }
 
 function compareContainersByEtaAndName(a: ContainerMeta, b: ContainerMeta) {
+  // Starting stock precedes every shipment, including overdue arrivals.
+  if (a.status === "baseline") return b.status === "baseline" ? 0 : -1;
+  if (b.status === "baseline") return 1;
   const aTime = a.eta ? new Date(a.eta).getTime() : Number.POSITIVE_INFINITY;
   const bTime = b.eta ? new Date(b.eta).getTime() : Number.POSITIVE_INFINITY;
   if (aTime !== bTime) return aTime - bTime;
@@ -787,8 +790,7 @@ function resetContainerGroupsToEtaOrder(current: ColumnOrder, containers: Contai
   }
 
   const sortedNames = [...new Set(
-    containers
-      .filter((container) => container.status !== "baseline")
+    [...containers]
       .sort(compareContainersByEtaAndName)
       .map((container) => container.name),
   )];
@@ -4416,7 +4418,7 @@ export function DemandPlanningDashboard({ gridMode = "native" }: { gridMode?: "n
                           <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
                             <button
                               type="button"
-                              title={pick("컨테이너를 ETA 날짜, 이름 순으로 다시 정렬", "Sort containers by ETA, then name")}
+                              title={pick("기준(현재고)을 맨 앞에 두고 나머지 컨테이너를 ETA와 이름순으로 정렬", "Place Base first, then sort containers by ETA and name")}
                               onClick={handleResetContainerOrder}
                               style={{ display: "inline-flex", alignItems: "center", gap: 3, fontSize: 10, fontWeight: 600, padding: "2px 6px", borderRadius: 4, border: "1px solid #CBD5E1", cursor: "pointer", background: "#fff", color: "#475569" }}
                             >
