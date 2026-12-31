@@ -378,7 +378,7 @@ type TargetOrderPreview = {
   /** Share of the target days the Fit result covers (1 = full target). */
   targetScale: number;
   /** Replacing Soon SKUs among the candidates: fixed at their own target days. */
-  replacingSoon: { skuCount: number; orderedSkuCount: number; qty: number; cbm: number };
+  replacingSoon: { skuCount: number; orderedSkuCount: number; qty: number; cbm: number; commonTargetDays: number | null };
   /** SKUs in a genuine-back-orders-only sales range. */
   backordersOnly: { skuCount: number; orderedSkuCount: number; qty: number };
   /** SKUs left below their target, with the reason. */
@@ -389,7 +389,7 @@ function emptyTargetOrderPreview(capacityCbm = 0): TargetOrderPreview {
   return {
     orders: [], results: [], clears: [], replacedSkuCount: 0, skuCount: 0, totalQty: 0, totalCbm: 0, capacityCbm, fixedCbm: 0,
     excessCbm: 0, requiredSkuCount: 0, requiredQty: 0, requiredCbm: 0, targetScale: 1,
-    replacingSoon: { skuCount: 0, orderedSkuCount: 0, qty: 0, cbm: 0 },
+    replacingSoon: { skuCount: 0, orderedSkuCount: 0, qty: 0, cbm: 0, commonTargetDays: null },
     backordersOnly: { skuCount: 0, orderedSkuCount: 0, qty: 0 },
     shortfalls: [],
   };
@@ -3541,14 +3541,23 @@ function CapacityModePanel({
   onChange,
   preview,
   fixedTargetDays,
+  applyMoq = SKU_ORDER_ROUNDING.applyMoq,
 }: {
   mode: CapacityMode;
   onChange: (mode: CapacityMode) => void;
   preview: TargetOrderPreview;
   /** The fixed-target dialog's days, to state the lowered figure in days too. */
   fixedTargetDays?: number;
+  applyMoq?: boolean;
 }) {
   const { pick } = useI18n();
+  const usualTarget = fixedTargetDays == null
+    ? pick("판매량 구간별 목표일수", "the sales range target")
+    : pick(`일반 목표일수(${formatTargetDays(fixedTargetDays)}일)`, `the ${formatTargetDays(fixedTargetDays)}-day target`);
+  const registeredDays = preview.replacingSoon.commonTargetDays;
+  const registeredTarget = registeredDays == null
+    ? pick("SKU별 목표일수", "each SKU’s target")
+    : pick(`SKU별 목표일수(${formatTargetDays(registeredDays)}일)`, `each SKU’s ${formatTargetDays(registeredDays)}-day target`);
   const overCapacity = preview.excessCbm > 0.000001;
   // In Fit mode the totals stop at the container's capacity, so target-day
   // edits often leave them unchanged. Show what the target days actually
@@ -3605,11 +3614,18 @@ function CapacityModePanel({
             `대상 ${preview.replacingSoon.skuCount.toLocaleString()} SKU 중 ${preview.replacingSoon.orderedSkuCount.toLocaleString()} SKU 발주 · 수량 ${preview.replacingSoon.qty.toLocaleString()} · ${preview.replacingSoon.cbm.toFixed(2)} CBM`,
             `${preview.replacingSoon.orderedSkuCount.toLocaleString()} of ${preview.replacingSoon.skuCount.toLocaleString()} SKUs ordered · Qty ${preview.replacingSoon.qty.toLocaleString()} · ${preview.replacingSoon.cbm.toFixed(2)} CBM`,
           )}
-          <div className="mt-0.5 text-[11px] text-[#a16207]">
-            {pick(
-              "Replacing Soon 페이지에 등록된 목표 INV Life(기본 30일)로 고정 계산되며, 아래 판매량 구간에는 포함되지 않습니다.",
-              "Fixed at the inventory life registered on the Replacing Soon page (30 days by default); not counted in the sales ranges.",
-            )}
+          <div className="mt-1 space-y-1 break-keep text-[11px] leading-relaxed text-[#8a4b08]">
+            <p>{pick(
+              `${usualTarget} 대신 Replacing Soon에 등록된 ${registeredTarget}를 기준으로 발주 수량을 계산합니다.`,
+              `Order quantities use ${registeredTarget} in Replacing Soon instead of ${usualTarget}.`,
+            )}</p>
+            <p>{applyMoq ? pick(
+              "최소 주문 수량(MOQ)이나 발주 배수에 맞춰 수량을 늘리면 발주 후 재고일수(Inv. Life)가 목표보다 길어질 수 있습니다.",
+              "Rounding up to meet the minimum order quantity (MOQ) or order multiple can raise Inv. Life above the target.",
+            ) : pick(
+              "발주 배수에 맞춰 수량을 늘리면 발주 후 재고일수(Inv. Life)가 목표보다 길어질 수 있습니다.",
+              "Rounding up to the order multiple can raise Inv. Life above the target.",
+            )}</p>
           </div>
         </div>
       ) : null}
@@ -3785,7 +3801,7 @@ function FixedTargetDialog({
               ) : ""}
             </div>
           </div>
-          <CapacityModePanel mode={capacityMode} onChange={onCapacityModeChange} preview={preview} fixedTargetDays={targetDays} />
+          <CapacityModePanel mode={capacityMode} onChange={onCapacityModeChange} preview={preview} fixedTargetDays={targetDays} applyMoq={rounding.applyMoq} />
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>{pick("취소", "Cancel")}</Button>
@@ -8003,13 +8019,20 @@ const saveMemo = useCallback(async (row: DemandRow, memo: string): Promise<void>
     const clears: DemandRow[] = [];
     const shortfalls: TargetShortfall[] = [];
     let replacedSkuCount = 0;
-    const replacingSoon = { skuCount: 0, orderedSkuCount: 0, qty: 0, cbm: 0 };
+    const replacingSoon: TargetOrderPreview["replacingSoon"] = {
+      skuCount: 0, orderedSkuCount: 0, qty: 0, cbm: 0, commonTargetDays: null,
+    };
     rows.forEach((row, index) => {
       const qty = plan.qtyByKey.get(row.sku) ?? 0;
       const cbmUnit = row.cbm_per_unit ?? 0;
       const hadQty = existingQtyInContainer(row).qty > 0;
       if (hadQty) replacedSkuCount += 1;
-      if (row.replacing_soon_days != null) replacingSoon.skuCount += 1;
+      if (row.replacing_soon_days != null) {
+        // Only quote a day count when it applies to every Replacing Soon SKU.
+        if (replacingSoon.skuCount === 0) replacingSoon.commonTargetDays = row.replacing_soon_days;
+        else if (replacingSoon.commonTargetDays !== row.replacing_soon_days) replacingSoon.commonTargetDays = null;
+        replacingSoon.skuCount += 1;
+      }
       const candidate = candidates[index];
       // The grid's own Inv. Life for this container: Carry over (never below
       // 0) over the seasonal daily rate. Carry over is what was there before
