@@ -1,6 +1,6 @@
 # Planning Dashboard AG Grid 사용자 설명서
 
-> URL: `http://localhost:3000/planning/dashboard-ag-grid`  
+> [운영 수요 계획](https://app.shipcore.com/forecast/planning/dashboard-ag-grid) · [자동 발주 실습과 화면 예시](https://app.shipcore.com/forecast/manual/demand-planning?lang=ko#dp-auto-order-updates)
 > 대상: 재고, 발주, 컨테이너 입고 계획 담당자  
 > 목적: SKU별 재고 상태, 판매 속도, 입고 예정, 품절 예상일을 한 화면에서 확인하고 필요한 값을 빠르게 조정합니다.
 
@@ -56,6 +56,7 @@
 | All Types | 전체 |
 | Original | 정규 SKU |
 | Custom | 커스텀 SKU |
+| Part / SWC / On Hold / Discontinued | 부품, 핸들 커버, 보류, 단종 상품 |
 
 ### 긴급도 필터
 
@@ -67,6 +68,9 @@
 | Critical | SOD가 가까운 긴급 SKU |
 | Warning | 곧 주의가 필요한 SKU |
 | BackOrder | 백오더 상태 SKU |
+| Overstock | 재고일수가 180일을 넘는 SKU |
+| Replacing Soon | 교체 예정으로 등록된 SKU만 표시 |
+| Exclude Replacing Soon | 교체 예정 SKU를 화면과 자동 발주 대상에서 제외. 기존 수량은 유지 |
 
 ### 검색
 
@@ -124,6 +128,11 @@ Columns 창 안의 `SKU Filters`에서 SKU 구성값으로 더 좁게 볼 수 �
 
 예를 들어 Seat Cover에서 특정 좌석이나 색상만 볼 때 유용합니다.
 
+### 행 번호와 컨테이너 순서
+
+- 행 번호는 **컬럼 → 컬럼 표시 → Basic Info → #**을 체크하고 **적용**을 누르면 보입니다.
+- **컨테이너 표시 → 순서 초기화**는 Base를 맨 왼쪽에 두고 나머지를 ETA 순으로 정렬합니다. Base를 숨겼다면 다시 체크하세요. **모두 표시**는 숨긴 컨테이너와 하위 컬럼까지 복원합니다.
+
 ### Freeze Column
 
 가로 스크롤을 해도 왼쪽에 고정할 마지막 컬럼을 선택합니다.  
@@ -151,7 +160,7 @@ Live의 고정 설정은 사용자별로 저장됩니다. 복사본의 고정 �
 | 컬럼 | 의미 |
 |---|---|
 | Container Info | 가장 가까운 입고 컨테이너 정보 |
-| CBM | SKU 박스(케이스) 1개당 부피. 컨테이너 CBM 계산에 사용 |
+| CBM | Workbench에 등록된 상품 한 개의 부피(㎥) |
 | Case Qty | 박스(케이스) 1개에 들어가는 낱개 수량 |
 | Order Multiple | 최소 발주 단위. 발주 수량은 이 값의 배수여야 함 |
 | Back | 백오더 수량 |
@@ -194,22 +203,39 @@ Live의 고정 설정은 사용자별로 저장됩니다. 복사본의 고정 �
 
 `Columns`에서 `Container Columns`를 켜면 컨테이너별 컬럼이 오른쪽에 표시됩니다.
 
-컨테이너 그룹 헤더에는 컨테이너명과 ETA가 표시됩니다.
+컨테이너 그룹 헤더에는 컨테이너명, 상태, ETA, 목표일수와 자동 발주 버튼이 표시됩니다. 이미 선적된 컨테이너의 수량은 잠겨 있습니다.
+
+![목표일수 옆의 파란 달력과 초록 막대그래프](../public/manual/screenshots/dp-container-header.png)
 
 | 컨테이너 하위 컬럼 | 의미 |
 |---|---|
 | ETA | 해당 컨테이너 입고 예정일 |
-| CBM | 해당 SKU의 컨테이너 CBM. `(Con. Qty ÷ Case Qty) × cbm_per_unit` 으로 계산 |
+| CBM | 이 컨테이너에 실을 총수량 × 개당 CBM |
 | Con. Qty | 해당 컨테이너에 실린 SKU 낱개 수량 |
 | Rem. Qty | Remaining stock 배정 수량 |
-| Mistake | Mistake stock 배정 수량 |
 | Open Orders | 입고 전 부족 주문 영향 |
 | Avail Qty | 누적 가용 수량 |
 | Est Sales | ETA 사이 예상 판매량 |
 | Backorder | 예상 부족 수량 |
-| Inv Life | 재고 지속일 |
+| Carry over | 수요를 채우고 다음 단계로 넘기는 재고 |
+| Inv. Life | 입고 후 남을 재고로 판매할 수 있는 예상 일수 |
 | Est SOD | 예상 SOD |
 | Plan SOD | 계획 기준 SOD |
+
+### 자동 발주를 처음 사용할 때
+
+1. **Live 복사**를 누르고 복사본에서 연습합니다. 실제 계획으로 옮길 때만 **Live에 반영**을 사용하세요.
+2. **같은 목표일수**를 쓰려면 편집할 수 있는 컨테이너의 `Con. Qty` 칸을 선택하고 ETA 옆에 일수를 적은 뒤 **달력**을 누릅니다. 한 품목만 계산하려면 **대상 SKU → 선택한 SKU만 (1개)**로 바꾸세요. 기본값은 화면의 모든 SKU입니다.
+3. **판매량에 따라 다른 목표일수**를 쓰려면 **막대그래프**를 누릅니다. 그룹별로 최소 판매량을 큰 값부터 0까지 입력하고 목표일수를 정합니다. 그룹 탭을 바꿔도 다른 그룹이 함께 계산됩니다.
+4. **전체 필요수량 계산**으로 필요한 부피를 확인합니다. 한 컨테이너에 담으려면 **컨테이너 CBM 용량에 맞춤**을 선택하세요. 용량 때문에 목표가 29%로 줄면 90일 × 0.29 ≈ 26일입니다.
+5. **결과 보기**에서 수량과 발주 후 재고일수를 확인합니다. **적용**하면 계산 대상의 기존 수량을 새 값으로 바꾸며 0이 된 수량은 지워질 수 있습니다. 초안을 확인한 뒤 컨테이너별 초록색 저장 버튼을 누릅니다. 빨간 ↺는 해당 컨테이너의 미저장 변경을 되돌립니다.
+
+![목표 30일, 발주 전 19일, 15개 발주 후 34일](../public/manual/screenshots/dp-order-fixed.png)
+
+하루에 한 개씩 팔리고 입고 때 19개가 남으면 30일 목표에 11개가 부족합니다. 5개씩 주문하면 15개를 사야 하므로 발주 후 34일분이 됩니다.
+
+- **교체 예정 SKU**는 일반 목표 대신 등록한 일수를 사용합니다. 최소 주문 수량(MOQ)과 발주 배수 때문에 최종 재고일수가 더 길 수 있습니다. [10일 목표가 111일이 되는 예시](https://app.shipcore.com/forecast/manual/demand-planning?lang=ko#dp-order-replacing)
+- **신규 SKU**는 등록 날짜로 제외하지 않습니다. 판매량과 실제 백오더가 모두 없으면 자동 주문 수량이 나오지 않습니다. 필터, 활성 상태, 판매 유형, 바닥 매트 유형과 개당 CBM도 확인하세요. [계산에서 누락된 SKU 확인 순서](https://app.shipcore.com/forecast/manual/demand-planning?lang=ko#dp-order-missing)
 
 ### 컨테이너 수량 수정
 
@@ -219,6 +245,8 @@ Live의 고정 설정은 사용자별로 저장됩니다. 복사본의 고정 �
 2. 숫자를 입력합니다.
 3. `Enter`를 누르면 저장 후 아래 셀로 이동합니다. 방향키를 누르면 저장 후 해당 방향의 셀로 이동합니다. 입력칸 밖을 클릭해도 저장됩니다.
 4. 저장 후 같은 SKU의 이후 컨테이너 계산값이 다시 계산됩니다.
+
+숫자 0을 입력하면 0으로 표시됩니다. 빈칸으로 되돌리려면 셀을 선택하고 `Delete` 또는 `Backspace`를 누르세요. 값 필터에서도 빈칸과 0을 구분합니다.
 
 ### 컨테이너 ETA 수정
 
@@ -233,20 +261,17 @@ ETA를 바꾸면 해당 컨테이너 이후의 예상 판매, SOD 계산이 다�
 - `Qty > 0만 표시`: 해당 컨테이너에 수량이 있는 SKU만 봅니다.
 - `필터 해제`: 다시 전체를 봅니다.
 
-## 8. 표에서 바로 수정 가능한 값
+## 8. 항목별 수정 위치
 
 | 항목 | 방법 | 저장 위치 |
 |---|---|---|
-| CBM | `CBM` 셀 클릭 후 숫자 입력 | SKU Master (`cbm_per_unit`) |
+| CBM / MOQ / Order Multiple | Workbench에서 수정 후 Sync 결과 확인 | Workbench에서 SKU Master로 반영 |
 | Case Qty | SKU Master 페이지에서 수정 | SKU Master (`case_qty`) |
-| Order Multiple | SKU Master 페이지에서 수정 | SKU Master (`order_multiple`) |
-| Transit | `Transit` 셀 클릭 후 숫자 입력 | Planning stats |
+| Transit | Transit Stock 페이지에서 수정 | 운송 중 재고 내역 |
 | Con. Qty | 컨테이너 `Con. Qty` 셀 클릭 후 숫자 입력 | Container item |
 | ETA | 컨테이너 헤더 날짜 변경 | 화면 계산값 및 ETA override |
 
-> **CBM 계산 방식**: 컨테이너 CBM = `(Con. Qty ÷ Case Qty) × cbm_per_unit`  
-> `cbm_per_unit`은 박스(케이스) 1개의 부피이며, 낱개 단위가 아닙니다.  
-> `Case Qty`와 `cbm_per_unit`은 SKU Master 페이지(`/planning/sku-master`)에서 수정합니다.
+> 개당 0.05 CBM인 상품 15개는 0.75 CBM을 차지합니다. 헤더의 CBM 합계는 필터로 가려진 물량을 포함한 컨테이너 전체 부피입니다.
 
 입력 중 취소하려면 `Esc`를 누릅니다.  
 저장하려면 `Enter`를 누르거나 입력칸 밖을 클릭합니다.
@@ -357,10 +382,7 @@ AG Grid 화면에서는 셀을 선택해 색상을 표시할 수 있습니다.
 
 ### 정렬
 
-컬럼 헤더를 클릭하면 정렬됩니다.
-
-- 한 번 클릭: 오름차순 또는 내림차순
-- 다시 클릭: 반대 방향 정렬
+헤더를 한 번 클릭하면 선택됩니다. 정렬하려면 오른쪽 클릭 후 오름차순 또는 내림차순을 선택하세요. 수량 입력 중에는 행 순서가 유지되므로 새 값 기준으로 보려면 다시 정렬합니다.
 
 ### 컬럼 너비 조정
 
@@ -386,7 +408,7 @@ planning_YYYY-MM-DD.xlsx
 
 ## 13. Sync 사용법
 
-상단의 Sync 버튼은 최신 데이터를 다시 계산하고 불러오는 기능입니다.
+상단의 Sync 버튼을 누르고 확인하면 판매·재고 통계를 다시 계산합니다. Workbench 연동 시 상품 상태와 CBM·MOQ·발주 배수를 가져오고, 통계 계산이 성공하면 활성 SKU의 일평균 판매량을 보냅니다. 자동 발주 초안은 컨테이너에서 따로 저장하세요.
 
 사용하면 좋은 경우:
 
@@ -415,14 +437,14 @@ planning_YYYY-MM-DD.xlsx
 |---|---|---|
 | 판매 전 구간 (90/60/30/15/7일, 평균) | ✅ | 판매 스냅샷에서 재집계 |
 | Total Stock, Back | ✅ | 재고 이력에서 그 날짜 상태로 복원 |
-| Fullerton / Canary / TTM / West / East 재고 | ❌ `—`로 표시 | 재고 이력이 SKU 합계만 기록해 창고별로 나눌 수 없습니다 |
+| 창고별 재고 | 일별 기록이 있는 날 | 2026년 12월 2일부터 Workbench 일별 재고가 있으면 표시합니다. 합계 이력만 있으면 `—`로 표시합니다. |
 | Transit Stock | ❌ 현재값 | 운송 기록에 상태 변경 이력이 없습니다 |
 | Remaining / Mistake | ❌ 현재값 | 이력이 없습니다 |
 | 컨테이너 목록·ETA·수량 | ❌ 현재값 | 컨테이너 수량은 이력이 남지 않습니다 |
 
 즉 과거 날짜는 **"그 날의 판매·재고 × 현재의 운송·컨테이너 계획"** 입니다. 날짜 옆 안내 문구에 무엇이 현재값인지 표시되며, 마우스를 올리면 전체 설명이 나옵니다.
 
-재고 이력에 그 날짜 기록이 없는 SKU는 현재 값을 그대로 씁니다. 이런 행은 창고별 재고가 `—`가 아니라 숫자로 남아 있어 구분됩니다.
+Workbench 일별 재고를 사용하는 날짜에 기록이 없는 SKU는 재고가 0개로 처리됩니다. 이전 재고 변경 이력을 사용하는 날짜에는 해당 일자까지의 마지막 기록을 확인합니다.
 
 ### 선택할 수 있는 날짜 범위
 
@@ -474,9 +496,10 @@ planning_YYYY-MM-DD.xlsx
 |---|---|
 | SOD | Sold Out Date, 예상 품절일 |
 | ETA | Estimated Time of Arrival, 입고 예정일 |
-| CBM | 박스(케이스) 1개의 부피. SKU Master의 `cbm_per_unit` 값. 컨테이너 CBM = `(수량 ÷ Case Qty) × CBM` |
-| Case Qty | 박스(케이스) 1개에 들어가는 낱개 수량. CBM 계산에 사용 |
-| Order Multiple | 최소 발주 배수. 발주 수량은 이 값의 배수여야 함 |
+| CBM | 부피 단위(㎥). 개당 CBM에 적재 수량을 곱해 전체 부피 계산 |
+| Case Qty | 박스(케이스) 1개에 들어가는 낱개 수량 |
+| Order Multiple | 한 번에 주문하는 묶음 단위 |
+| MOQ | 공급처가 정한 최소 주문 수량 |
 | Backorder | 재고보다 주문이 많아 부족한 상태 |
 | Inbound | 앞으로 입고될 예정 수량 |
 | Transit | 운송 중 재고 |

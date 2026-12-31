@@ -244,7 +244,15 @@
     background: var(--brand); color: #fff;
   }
 
+  .dp-guide .screenshot-box a { display: block; cursor: zoom-in; }
+  .dp-guide .screenshot-box img { height: auto; }
+  .dp-guide h4[id] { margin: 24px 0 10px; }
   @media (max-width: 900px) {
+    .dp-guide .feat-table { display: block; overflow-x: auto; }
+    .dp-guide .feat-table .label { white-space: normal; }
+    .dp-guide .feat-table td { min-width: 110px; padding: 9px; }
+    .dp-guide .feat-table td:last-child { min-width: 190px; }
+    .dp-guide .callout { overflow-wrap: anywhere; }
     .sidebar { display: none; }
     .page-section { padding: 32px 20px; }
     .card-grid.col2, .card-grid.col3 { grid-template-columns: 1fr; }

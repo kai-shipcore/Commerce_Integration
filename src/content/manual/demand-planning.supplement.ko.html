@@ -169,11 +169,11 @@
     </tr>
     <tr>
       <td class="label">Total Stock, Back</td>
-      <td>재고 이력에서 그 날짜의 상태로 복원됩니다.</td>
+      <td>해당 날짜의 재고를 표시합니다. Back은 재고 이력에서 가져옵니다.</td>
     </tr>
     <tr>
       <td class="label">창고별 재고 (Fullerton, Canary, TTM, West, East)</td>
-      <td><code>—</code>로 표시됩니다. 재고 이력은 SKU 합계만 남아 있어 창고별로 나눌 수 없습니다.</td>
+      <td>2026년 12월 2일부터 Workbench의 일별 재고가 있는 날은 창고별로 볼 수 있습니다. 합계 이력만 있는 날은 창고별 수량이 —로 표시됩니다.</td>
     </tr>
     <tr>
       <td class="label">Transit, Remaining / Mistake, 컨테이너 목록·ETA·수량</td>
@@ -221,21 +221,88 @@
 
   <div class="callout warn"><span class="callout-icon">⚠️</span><div><b>Floor Mat Back Order 규칙:</b> 1st Row와 2nd Row 부품은 세트 수요와 중복 계산되지 않도록 각 컨테이너 시점의 실제 미충족 Back Order만 보여줍니다. 1+2 Set, 1+2+3 Set, 3rd Row와 다른 상품은 기존처럼 컨테이너 체인을 따라 부족 수요가 누적됩니다.</div></div>
 
-  <h3 id="dp-auto-order-updates">⑯ 자동 발주 — 그룹별 목표일수와 컨테이너 용량 맞추기</h3>
-  <p>고정 목표 📅와 판매량 구간별 목표 📊 모두 기존 Con. Qty를 단순히 더하지 않고, <strong>계산 대상 SKU의 기존 수량을 새 계산값으로 교체</strong>합니다. 계산 대상이 아닌 SKU의 수량은 유지되며 그 CBM을 먼저 뺀 남은 용량에서 계산합니다.</p>
-  <table class="feat-table">
-    <tr><th style="width:210px">항목</th><th>현재 동작</th></tr>
-    <tr><td class="label">목표일수 그룹</td><td>Seat Cover Original/Custom, Car Cover 원단 03/15, Floor Mat 1+2 Set/3rd Row 등 표시되는 그룹을 선택하여 판매량 구간과 목표일수를 따로 설정할 수 있습니다.</td></tr>
-    <tr><td class="label">자동 발주 대상</td><td>기본적으로 활성 Original/Custom SKU를 계산합니다. Floor Mat는 Type이 <strong>1+2 Set</strong> 또는 <strong>3rd Row</strong>인 SKU만 자동 계산합니다. 1+2+3 Set과 1st/2nd Row는 수동입니다.</td></tr>
-    <tr><td class="label">용량 제한 없음</td><td>설정한 목표일수에 필요한 전체 수량과 CBM을 그대로 계산합니다.</td></tr>
-    <tr><td class="label">컨테이너 CBM에 맞춤</td><td>앞에서부터 채우는 대신 모든 대상 SKU의 목표일수를 같은 비율로 낮춰 고르게 분배합니다. 줄인 필요량이 MOQ의 절반 이상이면 MOQ로 발주하고 그보다 작으면 제외하며, 남은 공간은 수요가 큰 SKU부터 배분합니다. 판매량 구간마다 실제 적용된 목표일수가 표시됩니다.</td></tr>
-    <tr><td class="label">목표 0일 / 백오더만 발주</td><td>목표일수를 0으로 둔 구간은 백오더만 발주합니다(예상 판매로 쌓인 백오더 포함). 가장 낮은 구간에서 <strong>실제 백오더만 발주</strong>를 켜면 Back 열의 백오더 중 앞선 컨테이너로 채워지지 않은 수량만 발주합니다.</td></tr>
-    <tr><td class="label">입력값 저장과 플랜</td><td>입력한 구간은 사용자별로 자동 기억됩니다. <strong>현재 값을 플랜으로 저장</strong>으로 이름을 붙여 두면 나중에 다시 불러올 수 있습니다.</td></tr>
-    <tr><td class="label">미리보기</td><td>교체되는 수량, 유지되는 비대상 수량, 목표 CBM, 실제 배정 CBM과 적용 비율을 확인한 뒤 적용합니다. 목표일수에 못 미치는 SKU는 사유와 함께 표시됩니다.</td></tr>
-  </table>
-
-  <h3 class="sub">Replacing Soon 표시</h3>
-  <p>Master SKU 옆의 <strong>30d</strong> 같은 배지는 Replacing Soon 페이지에 등록된 고정 목표 재고일수입니다. 이 SKU는 고정 목표나 판매량 구간 설정 대신 등록된 일수를 사용하며, 자동 발주 미리보기에서 별도 합계로 표시됩니다. 배지에 마우스를 올리면 교체 SKU와 메모를 확인할 수 있습니다.</p>
+  <h3 id="dp-auto-order-updates">⑯ 자동 발주로 Con. Qty 채우기</h3>
+  <p><a href="#dp-order-fixed">한 품목 연습</a> · <a href="#dp-order-save">적용과 저장</a> · <a href="#dp-order-ranges">판매량별 설정</a> · <a href="#dp-order-capacity">90일이 26일인 이유</a> · <a href="#dp-order-replacing">교체 예정 SKU</a> · <a href="#dp-order-missing">누락된 SKU 찾기</a></p>
+  <p>자동 발주는 <strong>이 컨테이너가 도착할 때 얼마나 더 필요한지</strong> 계산해 발주 수량(Con. Qty)을 제안합니다. 하루에 1개씩 팔리는 상품의 목표가 30일이면 입고 후 30개가 필요합니다. 도착할 때 19개가 남는다면 부족한 수량은 11개입니다.</p>
+  <div class="callout tip"><span class="callout-icon">💡</span><div><strong>처음에는 복사본에서 연습하세요.</strong> 화면 아래 <b>Live 복사</b>를 누르고 <b>Live 복사본</b> 탭에 밑줄이 있는지 확인하세요. 복사본에서 저장해도 실제 계획은 그대로입니다. 연습할 때는 <b>Live에 반영</b>을 누르지 마세요. 아래 화면은 연습용 데이터입니다.</div></div>
+  <div class="screenshot-box" style="max-width:300px">
+    <a href="screenshots/dp-order-copy.png" target="_blank" rel="noopener" title="새 탭에서 크게 보기"><img src="screenshots/dp-order-copy.png" alt="Live 복사본 탭이 선택된 화면" width="378" height="53" loading="lazy"></a>
+    <div class="screenshot-caption">▲ 밑줄이 있는 탭이 지금 작업하는 계획입니다.</div>
+  </div>
+  <h4 id="dp-order-fixed">1. 달력 버튼으로 SKU 한 개만 계산해 보기</h4>
+  <ol>
+    <li>원하는 제품군에서 컨테이너 이름과 도착 예정일(ETA)을 확인합니다. 편집 가능한 <b>DRAFT</b> 컨테이너에서 원하는 SKU의 파란 <b>Con. Qty</b> 칸을 클릭합니다. 여러 개라면 드래그합니다.</li>
+    <li>ETA 오른쪽 숫자 칸에 <b>30</b>을 입력하고 파란 <b>달력</b> 버튼을 누릅니다. 여러 상품에 같은 목표일수를 쓸 때도 이 버튼을 사용합니다. 교체 예정 상품에는 별도 목표가 있습니다.</li>
+    <li><b>고정 목표 자동 발주 계산</b> 창에서 <b>대상 SKU → 선택한 SKU만 (1개)</b>로 바꿉니다. 기본값인 <b>화면의 모든 SKU</b>로 두면 필터를 통과한 전체 대상이 계산됩니다. 한 칸을 클릭해도 범위는 자동으로 바뀌지 않습니다. 선택 개수는 계산 가능한 SKU만 셉니다. 옵션이 없거나 개수가 다르면 취소한 뒤 아래의 제외 사유를 확인하세요.</li>
+  </ol>
+  <div class="screenshot-box" style="max-width:900px">
+    <a href="screenshots/dp-order-start.png" target="_blank" rel="noopener" title="새 탭에서 크게 보기"><img src="screenshots/dp-order-start.png" alt="244-CA-SEAT의 첫 번째 Con. Qty 셀과 목표일수 30, 달력 및 막대그래프 버튼" width="1517" height="255" loading="lazy"></a>
+    <div class="screenshot-caption">▲ 첫 행을 보세요. 재고 29개에서 입고 전 예상 판매 10개를 빼면 19개가 남습니다.</div>
+  </div>
+  <p>예시처럼 <b>발주 배수 → 5의 배수</b>를 고르고 <b>MOQ 적용</b>을 끕니다. <b>전체 필요수량 계산</b>을 선택하고 <b>결과 보기</b>를 눌러 발주 전과 후를 비교하세요.</p>
+  <div class="screenshot-box" style="max-width:640px">
+    <a href="screenshots/dp-order-fixed.png" target="_blank" rel="noopener" title="새 탭에서 크게 보기"><img src="screenshots/dp-order-fixed.png" alt="선택한 SKU 한 개의 목표 30일, 발주 전 19일, 수량 15개, 발주 후 34일" width="960" height="891" loading="lazy"></a>
+    <div class="screenshot-caption">▲ 11개가 부족합니다. 5개씩 주문하려면 10개로는 부족하므로 15개를 주문합니다. 19 + 15 = 34개, 하루 1개씩 팔리면 34일분입니다.</div>
+  </div>
+  <p><strong>발주 배수</strong>는 몇 개씩 묶어서 주문하는지 정합니다. 평소에는 <b>SKU별 배수 (SKU Master)</b>로 상품별 설정을 사용합니다. 모두 3개씩 주문하면 3의 배수, 낱개로 계산하려면 1을 선택합니다.</p>
+  <p><strong>MOQ</strong>는 공급처가 한 번에 받는 최소 주문 수량입니다. 예를 들어 3개가 부족하고 배수가 5, MOQ가 10이면 전체 필요수량 계산에서 MOQ를 켰을 때는 10개, 껐을 때는 5개입니다. 실제 발주 전에는 공급처의 조건을 확인하세요.</p>
+  <h4 id="dp-order-save">2. 미리보기에서 확인한 수량을 저장하기</h4>
+  <div class="callout warn"><span class="callout-icon">⚠️</span><div><strong>기존 수량을 먼저 확인하세요.</strong> 적용하면 대상 SKU의 수량을 계산값으로 바꿉니다. 기존 20개에 계산값 15개를 적용하면 15개가 됩니다. 계산 결과가 0이면 기존 수량이 지워질 수 있습니다. 대상 밖의 수량은 유지됩니다.</div></div>
+  <ol>
+    <li><b>결과 보기</b>에서 SKU, 수량과 <b>발주 후 Inv. Life</b>를 확인합니다. 예상 CBM과 초과 CBM도 살펴보세요. <b>취소</b>를 누르면 그리드 수량은 바뀌지 않습니다.</li>
+    <li><b>적용</b>을 누르면 그리드에 초안이 들어갑니다. 같은 컨테이너와 SKU의 <b>Con. Qty 15</b>, <b>Inv. Life 34</b>를 확인합니다. 직접 입력해 둔 T.Avg 현재도 발주 후 일수 계산에 반영됩니다.</li>
+    <li>컨테이너 이름 옆 <b>초록색 저장(💾)</b>을 눌러 변경 내용을 확인하고 저장합니다. 취소하려면 <b>빨간색 ↺</b>를 눌러 해당 컨테이너의 미저장 수량을 마지막 저장값으로 되돌립니다.</li>
+  </ol>
+  <div class="screenshot-box" style="max-width:640px">
+    <a href="screenshots/dp-order-save.png" target="_blank" rel="noopener" title="새 탭에서 크게 보기"><img src="screenshots/dp-order-save.png" alt="적용 후 수량 15와 재고일수 34, 되돌리기 및 저장 버튼" width="879" height="231" loading="lazy"></a>
+    <div class="screenshot-caption">▲ 발주 후 일수는 SKU 행의 Inv. Life에서 확인합니다. ETA 옆 숫자는 달력 계산에 쓰는 목표입니다.</div>
+  </div>
+  <div class="callout tip"><span class="callout-icon">💡</span><div>직접 입력한 수량은 <b>Enter</b>로 확정하면 바로 저장됩니다. 자동 발주로 채운 초안은 컨테이너별로 저장하세요. 복사본을 실제 계획에 반영하는 절차는 <a href="#dp-plan-tabs">⑲ 시나리오 탭</a>을 참고하세요.</div></div>
+  <h4 id="dp-order-ranges">3. 잘 팔리는 상품에 더 긴 목표일수 주기</h4>
+  <p>ETA 오른쪽의 초록색 <b>막대그래프</b>를 누르면 <b>자동 발주 목표일수</b> 창이 열립니다. 먼저 검색과 필터로 계산할 상품을 좁히세요. 이 창의 상품 그룹 탭은 설정할 그룹을 바꿉니다. <b>다른 그룹도 함께 계산</b>되므로 모든 탭과 위쪽 합계를 확인하세요.</p>
+  <div class="screenshot-box" style="max-width:720px">
+    <a href="screenshots/dp-order-ranges.png" target="_blank" rel="noopener" title="새 탭에서 크게 보기"><img src="screenshots/dp-order-ranges.png" alt="시트커버 Original과 Custom 그룹, 최소 판매량과 목표일수 입력란" width="1053" height="710" loading="lazy"></a>
+    <div class="screenshot-caption">▲ 하루 평균 12개면 90일, 6개면 80일, 4개면 70일, 2개면 60일을 적용하는 예입니다.</div>
+  </div>
+  <ol>
+    <li>시트커버는 Original과 Custom, 카커버는 원단 03과 15, 바닥 매트는 1+2 Set과 3rd Row 등 화면에 보이는 그룹별로 설정합니다.</li>
+    <li><b>최소 판매량</b>은 하루 평균 몇 개부터 해당하는지 정합니다. 큰 값부터 쓰고 마지막은 0으로 두면 됩니다. 경계값인 5개는 5 이상 ~ 10 미만에 들어갑니다. 필요하면 <b>구간 추가</b>를 누르세요.</li>
+    <li><b>목표일수</b>에는 원하는 일수를 0~365일로 입력합니다. 최소 판매량이 중복되거나 아래 구간의 목표가 위보다 크면 설정을 수정하세요. <b>적용일수</b>는 용량을 고려해 계산에 사용한 일수입니다. 실제 예상 일수는 결과 표에서 SKU별로 확인합니다.</li>
+    <li>입력값은 자동으로 기억됩니다. <b>현재 값을 플랜으로 저장</b>은 구간 설정에 이름을 붙입니다. 수량을 저장하려면 위의 <a href="#dp-order-save">적용과 저장</a>을 따르세요.</li>
+  </ol>
+  <div class="callout tip"><span class="callout-icon">💡</span><div><strong>판매가 적은 상품은 이미 접수된 주문만 채우고 싶다면</strong> 가장 낮은 구간의 <b>실제 백오더만 발주</b>를 켭니다. Back 열의 미출고 수량 중 앞선 컨테이너로도 못 채우는 부분만 계산합니다. 이 옵션을 끄고 목표를 0일로 두면 입고 전 예상 판매로 생길 부족분도 포함됩니다.</div></div>
+  <h4 id="dp-order-capacity">4. 90일을 입력했는데 왜 26~29일만 나오나요?</h4>
+  <p><strong>전체 필요수량 계산</strong>은 목표일수를 채우려면 총 몇 개가 필요한지 보여 줍니다. <b>초과 CBM</b>이 0보다 크면 한 컨테이너에 모두 실을 수 없습니다. CBM은 화물이 차지하는 부피(㎥)입니다. 개당 0.05 CBM인 SKU를 15개 실으면 0.75 CBM을 씁니다.</p>
+  <p><strong>컨테이너 CBM 용량에 맞춤</strong>은 이미 실어 두고 변경하지 않을 물량의 부피부터 뺍니다. 자리가 모자라면 목표일수를 같은 비율로 줄여 다시 계산합니다. <b>필요</b>는 줄이기 전 수치이고, 굵은 숫자는 이번에 배정한 결과입니다.</p>
+  <div class="screenshot-box" style="max-width:640px">
+    <a href="screenshots/dp-order-capacity.png" target="_blank" rel="noopener" title="새 탭에서 크게 보기"><img src="screenshots/dp-order-capacity.png" alt="90일에 필요한 302.25 CBM을 용량 80 CBM에 맞춘 계산 결과" width="960" height="1320" loading="lazy"></a>
+    <div class="screenshot-caption">▲ 90일분은 9종 6,045개입니다. 80 CBM에 맞추면 5종 1,600개가 들어갑니다. 초과 0은 용량 안에 들어간다는 뜻입니다.</div>
+  </div>
+  <p><strong>약 29%로 낮췄다</strong>는 말은 원래 목표의 29%를 쓴다는 뜻입니다. <b>90일 × 0.29 ≈ 26일</b>입니다. 보유 재고와 발주 단위가 달라 이번에 발주하는 SKU의 예상 재고일수는 26~29일로 나옵니다.</p>
+  <p>용량이 부족하고 MOQ를 적용하면 줄인 필요량이 MOQ의 절반 이상일 때 최소 수량을 채우고, 절반 미만이면 제외할 수 있습니다. 남은 공간은 판매량이 높은 SKU부터 채웁니다.</p>
+  <div class="callout tip"><span class="callout-icon">💡</span><div><b>결과 보기</b>는 발주 수량이 있는 SKU를 보여 줍니다. 아래 <b>목표일수에 못 미치는 SKU → SKU 보기</b>에서는 적게 주문했거나 빠진 이유를 찾으세요. 예시의 10종 중 5종은 줄인 목표로 발주했고 4종은 그만큼 재고가 있으며 1종은 개당 CBM이 없습니다. 각 목록은 최대 500개까지 표시하므로 원하는 SKU가 없으면 검색으로 범위를 좁혀서 다시 계산하세요.</div></div>
+  <h4 id="dp-order-replacing">5. 교체 예정 SKU의 목표가 10일인데 왜 111일인가요?</h4>
+  <p>Master SKU 옆 주황색 <b>10d</b>는 Replacing Soon에 등록된 목표입니다. 등록 시 기본값은 30일입니다. 교체 전 상품의 재고가 너무 많이 남지 않도록 일반 목표 90일이나 판매량 구간 대신 <b>10일</b>로 필요량을 계산합니다. 목표를 넘는 발주도 가능하며, 판매량 구간 집계에서 빠져도 발주 대상에는 포함될 수 있습니다.</p>
+  <div class="screenshot-box" style="max-width:640px">
+    <a href="screenshots/dp-order-replacing.png" target="_blank" rel="noopener" title="새 탭에서 크게 보기"><img src="screenshots/dp-order-replacing.png" alt="CA-SC-10-B-76-BK-1TO의 목표일 10, 수량 10개, 발주 후 111일" width="960" height="1059" loading="lazy"></a>
+    <div class="screenshot-caption">▲ 주황 안내의 ‘대상 1 SKU 중 1 SKU 발주’는 검토한 교체 예정 상품 1종을 주문한다는 뜻입니다. 10개가 차지하는 부피는 0.49 CBM입니다.</div>
+  </div>
+  <p>이 예시에서는 <b>목표일 10</b>과 <b>수량 10</b>이 우연히 같습니다. 판매가 느려도 공급처 최소 주문 수량을 지키면 목표보다 오래 쓸 재고가 남을 수 있습니다.</p>
+  <ol>
+    <li>하루 평균 판매량(T.Avg) 0.09개에 예시의 2월 시즌 지수 0.8을 곱하면 하루 예상 판매량은 0.072개입니다.</li>
+    <li>입고 시점에 2개가 부족하다고 가정합니다. 발주 전 Inv. Life는 0일입니다. 부족분 2개와 10일분 0.72개를 합하면 2.72개가 필요합니다.</li>
+    <li>5개 단위로 올리면 5개이고 MOQ가 10개라서 10개를 주문합니다. 부족분을 채우고 남은 8개를 하루 0.072개로 나누면 <b>약 111일</b>입니다.</li>
+  </ol>
+  <div class="callout tip"><span class="callout-icon">💡</span><div>이 상품을 이번 계산에서 빼려면 창을 닫고 상단 <b>All Status → Exclude Replacing Soon</b>을 선택한 뒤 다시 계산하세요. 이미 입력해 둔 수량은 유지됩니다. 교체 예정 상품만 검토하려면 <b>Replacing Soon</b>을 선택하세요.</div></div>
+  <h4 id="dp-order-missing">6. 신규 SKU가 안 보이거나 수량이 0이면</h4>
+  <ol>
+    <li><b>그리드에 행이 없나요?</b> 제품군을 확인하고 <b>필터 해제</b>를 누릅니다. <b>컬럼 → 옵션 → 판매 0인 SKU 표시</b>를 켜고 SKU Master의 활성 상태를 확인합니다.</li>
+    <li><b>행은 있는데 계산에서 빠지나요?</b> 대상 범위와 Sales Status를 확인합니다. 기본 대상은 활성 Original·Custom입니다. 바닥 매트에 Type이 지정되어 있으면 판매 상태 대신 Type을 봅니다. 1+2 Set과 3rd Row가 대상입니다. 1+2+3 Set, 1st Row, 2nd Row는 개별 자동 발주에서 제외됩니다.</li>
+    <li><b>신규 상품인가요?</b> 등록 시점과 관계없이 <b>T.Avg 현재가 0보다 크거나 Back이 음수</b>여야 계산합니다. 판매량이 0이어도 미출고 주문이 있으면 대상이 될 수 있습니다. 유사 상품의 참조 판매량이나 최소 판매량을 검토하거나, 첫 발주량을 직접 입력하세요.</li>
+    <li><b>개당 CBM이 비어 있거나 0인가요?</b> 두 계산 방식 모두 부피 정보가 필요합니다. Workbench에서 CBM/Unit을 확인하고 최신 값이 반영된 뒤 다시 계산하세요.</li>
+    <li><b>재고가 이미 충분한가요?</b> 앞 컨테이너의 입고분과 이번 입고일에 남는 재고, 줄어든 목표일수, MOQ, 실제 백오더만 발주 설정을 확인합니다.</li>
+  </ol>
+  <p>↑ <a href="#dp-auto-order-updates">자동 발주 사용법</a> · <a href="#dp-containers">컨테이너 버튼 설명</a> · <a href="#dp-plan-tabs">복사본을 Live에 반영하기</a></p>
 
   <h3 id="dp-recent-column-behavior">⑰ 최근 추가된 컬럼과 레이아웃 동작</h3>
   <table class="feat-table">
@@ -258,26 +325,26 @@
   </ol>
 
   <div class="screenshot-box">
-    <img src="screenshots/dp-sync-confirm.png" onerror="this.parentElement.innerHTML='<div class='screenshot-placeholder'><div class='ph-icon'>🔄</div><p>Sync 확인 창</p></div>'" alt="Sync 확인 창" style="max-width:520px">
-    <div class="screenshot-caption">▲ Sync 확인 창 — 실행할 작업 여섯 가지와 시작 전 주의사항. <strong>확인 후 Sync 시작</strong>을 눌러야 실제로 시작됩니다.</div>
+    <a href="screenshots/dp-sync-confirm.png" target="_blank" rel="noopener" title="새 탭에서 크게 보기"><img src="screenshots/dp-sync-confirm.png" alt="Sync 확인 창" width="717" height="893" style="max-width:520px" loading="lazy"></a>
+    <div class="screenshot-caption">▲ 확인 창에서 작업 다섯 가지와 주의사항을 읽고 확인 후 Sync 시작을 누릅니다.</div>
   </div>
   <table class="feat-table">
     <tr><th style="width:200px">Sync가 갱신하는 항목</th><th>쉬운 설명</th></tr>
     <tr><td class="label">판매 스냅샷</td><td>최신 Link·Custom 판매 데이터를 가져와 기간별 판매량과 일평균 판매량을 다시 계산합니다.</td></tr>
     <tr><td class="label">재고와 Transit</td><td>창고별 재고를 갱신하고 Transit 재고를 전체 대조하여 누락되거나 어긋난 값을 보정합니다.</td></tr>
     <tr><td class="label">OOS와 손실 수요</td><td>품절 기간, 최근 90일 품절 일수, 품절로 놓친 예상 수요를 다시 계산합니다.</td></tr>
-    <tr><td class="label">Master SKU</td><td>판매·재고에는 있지만 SKU Master에 없는 SKU만 보완합니다. 이미 있는 SKU의 활성/비활성 설정은 바꾸지 않습니다.</td></tr>
+    <tr><td class="label">Master SKU</td><td>판매·재고에만 있는 SKU를 보완합니다. Workbench 연동 시 상품 상태와 발주 조건도 확인하세요.</td></tr>
     <tr><td class="label">활성 SKU 행</td><td>SKU Master에서 Active인데 아직 재고도 판매도 없는 SKU(예: 첫 컨테이너를 기다리는 신상품)도 0으로 된 행을 만들어 그리드에 보이게 합니다. 그래서 SKU를 Active로 바꾼 뒤에는 <strong>다음 Sync 후</strong> 그리드에 나타납니다.</td></tr>
-    <tr><td class="label">Container → Workbench</td><td>Final·Shipped·Complete 상태의 컨테이너(상태, 도착 창고, ETA, 품목)를 Workbench로 보냅니다. Draft는 보내지 않습니다. 결과 읽는 법은 ㉕를 보세요.</td></tr>
+    <tr><td class="label">Workbench → SKU Master</td><td>연동된 상품의 상태, 개당 CBM, 최소 주문 수량(MOQ), 발주 배수를 Workbench 값으로 갱신합니다.</td></tr>
     <tr><td class="label">판매율 → Workbench</td><td>통계 계산이 성공하면, 활성 SKU마다 이 화면의 <strong>T.Avg 현재</strong>(하루 평균 판매량)를 Workbench로 보냅니다. 선주문 팀이 이 값을 씁니다.</td></tr>
     <tr><td class="label">화면 캐시</td><td>이전 화면 캐시를 비워 새 결과가 보이게 합니다.</td></tr>
   </table>
-  <div class="callout warn"><span class="callout-icon">⚠️</span><div><b>Sync는 다른 시스템에도 영향을 줍니다.</b> Workbench의 컨테이너 정보는 Sync 때마다 이 화면 기준으로 <strong>덮어써집니다</strong>. Workbench에서 직접 고친 상태·ETA·품목은 다음 Sync에서 사라지니, 컨테이너 정보는 이 시스템(컨테이너 계획)에서 고치세요.</div></div>
+  <div class="callout tip"><span class="callout-icon">💡</span><div>자동 발주의 수량이 달라졌다면 동기화 이력에서 <b>CBM·MOQ·주문 배수 변경</b>을 확인하세요. 컨테이너 수량은 해당 컨테이너에서 저장합니다. Sync로 미저장 초안을 저장할 수 없습니다.</div></div>
 
   <h3 class="sub">동기화 이력 읽는 법</h3>
   <div class="screenshot-box">
-    <img src="screenshots/dp-sync-history.png" onerror="this.parentElement.innerHTML='<div class='screenshot-placeholder'><div class='ph-icon'>🕘</div><p>동기화 이력</p></div>'" alt="동기화 이력">
-    <div class="screenshot-caption">▲ 동기화 이력 — 왼쪽 목록에서 실행을 고르면 오른쪽에 처리 건수와 각 숫자의 뜻이 나옵니다. (예시 화면의 요청자 주소는 가렸습니다.)</div>
+    <a href="screenshots/dp-sync-history.png" target="_blank" rel="noopener" title="새 탭에서 크게 보기"><img src="screenshots/dp-sync-history.png" alt="동기화 이력" width="2878" height="1159" loading="lazy"></a>
+    <div class="screenshot-caption">▲ 동기화 이력에서 왼쪽의 실행을 선택하면 오른쪽에 처리 건수와 설명이 나옵니다.</div>
   </div>
   <p><span class="btn-label">동기화 이력</span>에는 최근 작업이 최신순으로 표시됩니다. 상태 필터로 필요한 작업만 볼 수 있고, 행을 선택하면 Job ID, Correlation ID, 시작·완료 시각, 처리 건수와 오류 원문을 자세히 볼 수 있습니다. 시각은 로스앤젤레스 시간 기준입니다.</p>
   <table class="feat-table">
@@ -294,12 +361,12 @@
   <h3 id="dp-plan-tabs">⑲ 계획 탭 — Live와 복사한 탭</h3>
   <p>화면 맨 아래에 탭 줄이 있습니다. 엑셀의 시트 탭과 비슷합니다. 가장 왼쪽의 <strong>Live</strong>는 실제 계획이고, 그 오른쪽 탭들은 Live를 복사해 만든 <strong>연습장</strong>입니다. "이 SKU를 FM05 대신 FM06에 넣으면 어떻게 될까?" 같은 시나리오를 실제 계획을 건드리지 않고 시험할 때 씁니다.</p>
   <div class="screenshot-box">
-    <img src="screenshots/dp-tabs.png" onerror="this.parentElement.innerHTML='<div class=\'screenshot-placeholder\'><div class=\'ph-icon\'>🗂️</div><p>계획 탭</p></div>'" alt="계획 탭">
+    <a href="screenshots/dp-tabs.png" target="_blank" rel="noopener" title="새 탭에서 크게 보기"><img src="screenshots/dp-tabs.png" alt="계획 탭" width="1004" height="35" loading="lazy"></a>
     <div class="screenshot-caption">▲ 계획 탭 줄 — 초록 점이 붙은 Live가 실제 계획입니다. 사람 아이콘은 팀에 공유된 탭, 자물쇠는 수정이 잠긴 탭입니다. 맨 오른쪽 <strong>Live 복사</strong>로 새 탭을 만듭니다.</div>
   </div>
   <table class="feat-table">
     <tr><th style="width:170px">탭</th><th>여기서 고치면</th></tr>
-    <tr><td class="label">Live</td><td>컨테이너 계획에 <strong>바로</strong> 반영됩니다. 다른 사람과 Workbench(다음 Sync 때)가 보는 진짜 수량입니다.</td></tr>
+    <tr><td class="label">Live</td><td>저장하면 다른 사람과 공유하는 실제 컨테이너 계획에 반영됩니다.</td></tr>
     <tr><td class="label">복사한 탭</td><td>그 탭 안에만 저장됩니다. 실제 계획과 Workbench에는 아무 영향이 없습니다. 실제로 쓰려면 <strong>Live에 반영</strong>해야 합니다.</td></tr>
   </table>
 
@@ -321,7 +388,7 @@
     <li><strong>ETA도 반영</strong>은 처음에 꺼져 있습니다. 복사 후 Live에서 날짜를 바꿨다면 그 차이도 여기 나오므로, 무심코 켜면 Live의 새 날짜가 옛 날짜로 돌아갑니다. 정말 바꿀 ETA만 체크하세요.</li>
     <li>하단의 <span class="btn-label">N건 반영</span>을 누르면 체크한 항목만 Live에 저장됩니다. Draft 컨테이너의 수량도 반영되고, 컨테이너 계획의 패킹 리스트에도 들어갑니다.</li>
   </ol>
-  <div class="callout warn"><span class="callout-icon">⚠️</span><div><b>반영 후 Workbench는 다음 Sync 때 바뀝니다.</b> 반영하면 화면은 Live를 다시 읽어 바로 보여 주지만, Sync는 실행하지 않습니다. Workbench에 바로 보내야 한다면 반영 후 Sync를 실행하세요. Live 반영과 T.Avg 수동 입력에는 수요 계획 <strong>생성 권한</strong>이 필요합니다.</div></div>
+  <div class="callout warn"><span class="callout-icon">⚠️</span><div>선택해 반영한 항목은 <strong>Live의 수량이나 ETA</strong>를 바꿉니다. 반영 후 Live 탭에서 해당 컨테이너와 SKU를 확인하세요. 판매·재고 통계를 다시 계산하는 Sync는 별도 작업입니다.</div></div>
 
   <h3 id="dp-container-scope">⑳ 컨테이너가 보이는 제품군과 CBM 합계</h3>
   <p>컨테이너마다 <strong>제품 유형</strong>(CC 카커버, SC 시트커버, SWC 핸들커버, FM 플로어매트, AC 액세서리)이 정해져 있습니다. 컨테이너 열은 지금 보고 있는 제품군에 해당하는 것만 나옵니다. 예를 들어 Seat Cover 화면에서는 SC로 지정한 컨테이너만 보입니다.</p>
@@ -332,7 +399,7 @@
     <tr><td class="label">컨테이너가 너무 많음</td><td>⊞ 컬럼 → 컨테이너 표시에서 이름을 검색해 필요한 것만 체크하세요.</td></tr>
   </table>
   <h4 style="margin-top:18px">CBM 합계는 왜 필터를 걸어도 그대로인가요?</h4>
-  <p>컨테이너 헤더의 초록 합계 줄 중 <strong>CBM 합계</strong>는 "이 컨테이너에 실제로 실린 부피"입니다. 그래서 검색·필터·제품군과 관계없이 항상 <strong>컨테이너 전체</strong>(다른 제품군의 활성 SKU 포함)를 더합니다. SKU 하나만 검색해도 CBM 합계는 바뀌지 않습니다. 반면 Con. Qty, Rem. Qty, Open Ord, Avail, Carry 합계는 <strong>지금 보이는 행만</strong> 더합니다.</p>
+  <p>컨테이너 헤더의 합계 줄 중 <strong>CBM 합계</strong>는 "이 컨테이너에 실제로 실린 부피"입니다. 그래서 검색·필터·제품군과 관계없이 항상 <strong>컨테이너 전체</strong>(다른 제품군의 활성 SKU 포함)를 더합니다. SKU 하나만 검색해도 CBM 합계는 바뀌지 않습니다. 반면 Con. Qty, Rem. Qty, Open Ord, Avail, Carry 합계는 <strong>지금 보이는 행만</strong> 더합니다.</p>
   <div class="callout tip"><span class="callout-icon">💡</span><div><b>예:</b> 컨테이너에 시트커버 60 CBM과 카커버 15 CBM이 실려 있으면, Seat Cover 화면에서도 CBM 합계는 75입니다. 이 컨테이너에 여유가 얼마나 남았는지 판단할 때 그대로 쓰면 됩니다. 단, SKU Master에서 <strong>비활성</strong>인 SKU는 그리드에 없으므로 합계에서도 빠집니다. 컨테이너 계획에서 비활성 SKU를 추가하면 경고가 뜹니다.</div></div>
 
   <h3 id="dp-floor-mat-qty">㉑ 플로어 매트 — 세트 계산과 Con. Qty / Rem. Qty</h3>
@@ -404,7 +471,7 @@
   </ul>
   <h4 style="margin-top:18px">조건부 서식 — 조건에 맞는 칸만 자동으로 색칠</h4>
   <div class="screenshot-box">
-    <img src="screenshots/dp-conditional-formatting.png" onerror="this.parentElement.innerHTML='<div class=\'screenshot-placeholder\'><div class=\'ph-icon\'>🎨</div><p>조건부 서식</p></div>'" alt="조건부 서식" style="max-width:420px">
+    <a href="screenshots/dp-conditional-formatting.png" target="_blank" rel="noopener" title="새 탭에서 크게 보기"><img src="screenshots/dp-conditional-formatting.png" alt="조건부 서식" width="410" height="943" style="max-width:420px" loading="lazy"></a>
     <div class="screenshot-caption">▲ 조건부 서식 패널 — 기본 규칙 "카커버 SKU": Qty/Ctn이 2인 행의 모든 컨테이너 CBM을 연한 빨강으로 표시합니다.</div>
   </div>
   <ol>
@@ -422,14 +489,14 @@
   <h4 style="margin-top:18px">판매 구분별 정렬</h4>
   <p>아무 컬럼 헤더나 오른쪽 클릭해 <strong>판매 구분별 정렬 ▶</strong>을 고르면, Original 행과 Custom 행을 나눈 뒤 각각을 그 컬럼 값으로 정렬합니다. 예를 들어 T.Avg 현재에서 <code>Original ↓ · Custom ↓</code>를 고르면 Original 중 많이 팔리는 순, 그 아래에 Custom 중 많이 팔리는 순으로 놓입니다. 네 가지 조합(어느 쪽을 위로, 두 그룹 모두 오름/내림차순)을 고를 수 있습니다. Excel로 내려받으면 Master SKU에는 화면 표시(<code>30d</code>, <code>30%</code>)가 빠진 순수 SKU만 들어갑니다.</p>
 
-  <h3 id="dp-workbench-result">㉕ Workbench 전송 결과 읽기</h3>
-  <p>Sync는 마지막에 두 가지를 Workbench로 보냅니다. 끝나면 화면에 결과 알림이 뜨고, 나중에는 <span class="btn-label">동기화 이력</span>에서 실행을 골라 오른쪽 상세에서 다시 볼 수 있습니다. Workbench 연동 설정이 없는 환경에서는 전송을 건너뛰고 알림도 뜨지 않습니다.</p>
+  <h3 id="dp-workbench-result">㉕ Workbench와 주고받는 정보 확인하기</h3>
+  <p>동기화 이력에서 실행 내역을 열고 상품 정보와 판매율을 구분해서 보세요. 연동 환경과 실행 결과에 따라 표시 항목이 다를 수 있습니다.</p>
   <table class="feat-table">
-    <tr><th style="width:170px">전송</th><th>보내는 것</th><th>보내지 못했을 때</th></tr>
-    <tr><td class="label">컨테이너</td><td>Final, Shipped, Complete 컨테이너의 상태·도착 창고·ETA·품목. Draft와 삭제한 컨테이너는 보내지 않습니다(삭제한 컨테이너는 Workbench에 그대로 남습니다).</td><td><strong>skipped</strong>: 도착 창고가 비었거나 Workbench에 없는 창고입니다. 컨테이너 계획에서 도착 창고를 고치세요.<br><strong>failed</strong>: 대부분 Workbench에 마스터 상품이 없는 SKU 때문입니다. 상세의 누락 SKU 목록을 Workbench 담당자에게 전달하세요.</td></tr>
-    <tr><td class="label">판매율</td><td>활성 SKU마다 T.Avg 현재(Custom 기준, 수동값·하한·참조·고정 모두 반영). 통계 계산이 실패하면 보내지 않고, Workbench는 마지막 값을 유지합니다.</td><td><strong>unknown</strong>: Workbench에 없는 SKU, <strong>draft</strong>: Workbench에서 아직 Draft인 상품입니다. 나머지 SKU는 정상 전송됩니다. 비활성으로 바꾼 SKU는 Workbench에 마지막 판매율이 남습니다.</td></tr>
+    <tr><th>항목</th><th>갱신 내용</th><th>확인할 곳</th></tr>
+    <tr><td class="label">상품 정보</td><td>Workbench에서 상품 상태와 발주 조건을 가져옵니다.</td><td>목표일수가 같아도 개당 CBM·MOQ·발주 배수가 바뀌면 수량과 적재 부피가 달라집니다. 원본 값은 Workbench에서 확인하세요.</td></tr>
+    <tr><td class="label">판매율</td><td>통계 계산 성공 후 활성 SKU의 T.Avg 현재(Custom 기준)를 Workbench로 보냅니다.</td><td>전송 건수와 그중 변경된 건수를 비교합니다. 전송되지 않은 SKU는 Workbench에 상품이 있는지 확인합니다.</td></tr>
   </table>
-  <div class="callout tip"><span class="callout-icon">💡</span><div><b>예시 읽기:</b> 이력의 Result에 <code>Workbench 140 sent, 14 failed, 25 skipped (20 SKUs missing)</code>가 보이면, 컨테이너 140개는 전송됐고, 14개는 Workbench에 없는 SKU 20개 때문에 실패했으며, 25개는 도착 창고 문제로 건너뛰었다는 뜻입니다. 원인을 고친 뒤 다시 Sync하면 됩니다.</div></div>
+  <div class="callout tip"><span class="callout-icon">💡</span><div><b>컨테이너 변경은 저장 시 처리됩니다.</b> Workbench와 연결되지 않은 Draft는 Demand Pilot에만 저장됩니다. Draft를 벗어나 처음 저장할 때 연동하며, 이미 연결된 컨테이너는 저장 결과에서 전송 관련 안내를 확인합니다.</div></div>
 
   <h3 id="dp-find-rows">㉖ SKU가 안 보일 때 체크리스트와 이전 상품 코드</h3>
   <ol>
@@ -446,6 +513,6 @@
     <li>SKU 형식이 <code>CA-제품-소재-…</code> 통합 형식으로 바뀌는 중이라, 카커버와 핸들커버는 <strong>예전 형식과 새 형식을 모두</strong> 읽습니다. 단종 상품은 예전 코드를 계속 씁니다.</li>
     <li>ShipHero에서 SKU 이름을 바꾸면, 최근 120일 판매는 Sync 때 새 코드로 합쳐집니다.</li>
     <li>카커버 <code>CSP</code>와 <code>CS</code>는 서로 다른 상품입니다. 교체된 핸들커버의 예전 재고를 현행 SKU에 중복으로 더하지 않습니다.</li>
-    <li>ShipHero가 더 이상 갱신하지 않는 재고는 마지막 값이 그대로 남습니다. 재고 숫자가 이상하면 <strong>재고 관리</strong> 페이지의 빨간 표시와 마지막 갱신일을 확인하세요.</li>
+    <li>재고가 예상과 다르면 기준일과 마지막 동기화 시각을 확인하고, 동기화 이력에서 재고 출처와 오류를 확인하세요.</li>
   </ul>
   <div class="callout info"><span class="callout-icon">🧭</span><div><b>값을 바꾸는 곳 정리:</b> SKU별 참조 판매량과 색상 규칙은 <strong>최소 판매량</strong>, 교체 목표일(<code>30d</code>)은 <strong>교체 예정 SKU</strong>, Fixed Size·판매 유형·Active 여부는 <strong>SKU Master</strong>, 컨테이너 제품 유형·도착 창고·품목은 <strong>컨테이너 계획</strong>에서 바꿉니다.</div></div>

@@ -169,11 +169,11 @@
     </tr>
     <tr>
       <td class="label">Total Stock, Back</td>
-      <td>Restored from stock history to that day's state.</td>
+      <td>Shows stock for that day. Back comes from inventory history.</td>
     </tr>
     <tr>
       <td class="label">Warehouse stock (Fullerton, Canary, TTM, West, East)</td>
-      <td>Shown as <code>—</code>. Stock history keeps only SKU totals, so it cannot be split by warehouse.</td>
+      <td>From December 2, 2026, days with a Workbench snapshot include warehouse quantities. Days with only SKU totals show — for individual warehouses.</td>
     </tr>
     <tr>
       <td class="label">Transit, Remaining / Mistake, container list, ETA, and quantities</td>
@@ -219,21 +219,88 @@
   <p><strong>FM02 1st/2nd, FM03 1st/2nd, and Pairs after FM02/FM03</strong> place the two frequently compared containers side by side on the Master row. They match the first incoming container whose name starts with FM02 or FM03 and go blank after that container leaves the incoming list.</p>
   <div class="callout warn"><span class="callout-icon">⚠️</span><div><b>Floor Mat Back Order rule:</b> 1st and 2nd Row components show only the live unfilled Back Order at each container stage, avoiding double counting the finished-set forecast. Finished sets, 3rd Row, and other products continue to accumulate shortages through the chain.</div></div>
 
-  <h3 id="en-dp-auto-order-updates">⑯ Automatic Ordering — Target Groups and Capacity Fitting</h3>
-  <p>Both Fixed Target 📅 and Sales-Tier Target 📊 <strong>replace the existing quantities of candidate SKUs</strong> instead of adding to them. Quantities for non-candidate SKUs remain and consume container capacity first.</p>
-  <table class="feat-table">
-    <tr><th style="width:210px">Item</th><th>Current behavior</th></tr>
-    <tr><td class="label">Target-day groups</td><td>Configure sales tiers separately for groups such as Seat Cover Original/Custom, Car Cover fabric 03/15, and Floor Mat 1+2 Set/3rd Row.</td></tr>
-    <tr><td class="label">Eligible SKUs</td><td>Active Original/Custom SKUs are the normal candidates. For Floor Mat, only Types <strong>1+2 Set</strong> and <strong>3rd Row</strong> are automatic; 1+2+3 Set and 1st/2nd Row remain manual.</td></tr>
-    <tr><td class="label">No capacity limit</td><td>Calculates the full quantity and CBM required by the configured target days.</td></tr>
-    <tr><td class="label">Fit to container CBM</td><td>Lowers every candidate's target days by the same share instead of filling in display order. A reduced need of at least half the MOQ orders the MOQ and less is skipped; remaining space is assigned by demand, highest first. Each sales range shows the target days actually applied.</td></tr>
-    <tr><td class="label">Target of 0 days / back orders only</td><td>A range set to 0 days orders its back orders only, including those built up from estimated sales. Ticking <strong>Genuine back orders only</strong> on the lowest range orders just the Back column's quantity that earlier containers do not cover.</td></tr>
-    <tr><td class="label">Saved values and plans</td><td>The ranges you enter are remembered per user. <strong>Save as plan</strong> keeps the current ranges under a name to load again later.</td></tr>
-    <tr><td class="label">Preview</td><td>Review replaced quantities, retained non-candidate quantities, required CBM, allocated CBM, and the achieved target percentage before applying. SKUs that stay below their target are listed with the reason.</td></tr>
-  </table>
-
-  <h3 class="sub">Replacing Soon badge</h3>
-  <p>A badge such as <strong>30d</strong> beside Master SKU is the fixed inventory-life target registered on the Replacing Soon page. All auto-order actions use that value instead of their normal target setting. Hover over the badge for the replacement SKU and note.</p>
+  <h3 id="en-dp-auto-order-updates">⑯ Fill in Con. Qty with automatic ordering</h3>
+  <p><a href="#en-dp-order-fixed">Try one SKU</a> · <a href="#en-dp-order-save">Apply and save</a> · <a href="#en-dp-order-ranges">Sales ranges</a> · <a href="#en-dp-order-capacity">Why 90 becomes 26</a> · <a href="#en-dp-order-replacing">Replacing Soon</a> · <a href="#en-dp-order-missing">Missing SKUs</a></p>
+  <p>Automatic ordering suggests a <strong>Con. Qty</strong> for each SKU based on what you expect to have left when the container arrives. If you sell one unit a day and want 30 days of stock, you need 30 units on arrival. With 19 left, the gap is 11.</p>
+  <div class="callout tip"><span class="callout-icon">💡</span><div><strong>Practice in a copy.</strong> Click <b>Copy Live</b> below the grid and check that <b>Copy of Live</b> is underlined. Saving there keeps the live plan unchanged. Avoid <b>Apply to Live</b> while practicing. The screenshots use sample data.</div></div>
+  <div class="screenshot-box" style="max-width:300px">
+    <a href="screenshots/dp-order-copy-en.png" target="_blank" rel="noopener" title="View full size in a new tab"><img src="screenshots/dp-order-copy-en.png" alt="Copy of Live selected" width="392" height="53" loading="lazy"></a>
+    <div class="screenshot-caption">▲ The underline marks the plan you are editing.</div>
+  </div>
+  <h4 id="en-dp-order-fixed">1. Try the calendar button on one SKU</h4>
+  <ol>
+    <li>Choose the product category and check the container name and arrival date (ETA). Click the blue <b>Con. Qty</b> cell for one SKU in an editable <b>DRAFT</b> container. Drag to select several.</li>
+    <li>Enter <b>30</b> next to ETA and click the blue <b>calendar</b>. Use this button for a common target across SKUs. Replacing Soon items have their own targets.</li>
+    <li>In the fixed target window, change <b>SKUs</b> from <b>Every SKU on the grid</b> to <b>Selected SKUs only (1)</b>. Clicking a cell alone leaves the default scope in place, including all eligible rows that pass the filters. The count includes only eligible SKUs. If the option is missing or the count looks wrong, cancel and review the eligibility checks below.</li>
+  </ol>
+  <div class="screenshot-box" style="max-width:900px">
+    <a href="screenshots/dp-order-start-en.png" target="_blank" rel="noopener" title="View full size in a new tab"><img src="screenshots/dp-order-start-en.png" alt="First quantity cell selected in 244-CA-SEAT, with 30 beside the calendar and chart buttons" width="1517" height="255" loading="lazy"></a>
+    <div class="screenshot-caption">▲ In the first row, 29 units on hand minus 10 expected sales leaves 19 on arrival.</div>
+  </div>
+  <p>Choose a multiple of <b>5</b>, clear <b>Apply MOQ</b> and choose <b>Calculate full required quantity</b>. Click <b>Show results</b> to compare inventory life before and after the proposed order.</p>
+  <div class="screenshot-box" style="max-width:640px">
+    <a href="screenshots/dp-order-fixed-en.png" target="_blank" rel="noopener" title="View full size in a new tab"><img src="screenshots/dp-order-fixed-en.png" alt="One SKU with a 30-day target, 19 days before ordering and 34 after ordering 15 units" width="960" height="945" loading="lazy"></a>
+    <div class="screenshot-caption">▲ You need 11 units. In packs of five, 10 falls short, so order 15. That leaves 19 + 15 = 34 units, or 34 days at one sale per day.</div>
+  </div>
+  <p>The <strong>order multiple</strong> sets the pack size. Use the SKU Master option for each product’s usual multiple. Choose 3 for packs of three or 1 for individual units.</p>
+  <p><strong>MOQ</strong> is the supplier’s minimum order quantity. If you need 3 units, the multiple is 5 and the minimum is 10, the full calculation gives 10 with MOQ on and 5 with it off. Check supplier terms before placing an order.</p>
+  <h4 id="en-dp-order-save">2. Check the preview and save the quantities</h4>
+  <div class="callout warn"><span class="callout-icon">⚠️</span><div><strong>Check existing quantities first.</strong> Applying a calculated 15 replaces an existing 20 with 15. A zero result may clear an existing quantity. Quantities outside the calculation stay in place.</div></div>
+  <ol>
+    <li>Open <b>Show results</b> and check each SKU, quantity and projected Inv. Life. Check the expected volume and any excess CBM. <b>Cancel</b> leaves the grid unchanged.</li>
+    <li>Click <b>Apply</b> to put a draft in the grid. In the same container and SKU row, look for <b>Con. Qty 15</b> and <b>Inv. Life 34</b>. A manual current T.Avg also carries through to the projected inventory life.</li>
+    <li>Click the <b>green save button (💾)</b> in that container header and confirm the changes. To discard that container’s unsaved quantities, use the <b>red ↺</b> to restore the last saved values.</li>
+  </ol>
+  <div class="screenshot-box" style="max-width:640px">
+    <a href="screenshots/dp-order-save-en.png" target="_blank" rel="noopener" title="View full size in a new tab"><img src="screenshots/dp-order-save-en.png" alt="Draft quantity 15 and 34 days of inventory with reset and save buttons" width="879" height="231" loading="lazy"></a>
+    <div class="screenshot-caption">▲ Read the result in the SKU’s Inv. Life cell. The number beside ETA is the target for the calendar calculation.</div>
+  </div>
+  <div class="callout tip"><span class="callout-icon">💡</span><div>Pressing <b>Enter</b> saves a manually entered quantity directly. Save automatic drafts one container at a time. See <a href="#en-dp-plan-tabs">⑲ Plan tabs</a> to transfer a copy to Live.</div></div>
+  <h4 id="en-dp-order-ranges">3. Give faster sellers more days of stock</h4>
+  <p>Click the green <b>bar chart</b> beside the calendar to open <b>Automatic order target days</b>. Narrow the grid with search and filters first. Switching group tabs changes the settings you are editing. <b>Other groups are also calculated</b>, so review all tabs and the overall totals.</p>
+  <div class="screenshot-box" style="max-width:720px">
+    <a href="screenshots/dp-order-ranges-en.png" target="_blank" rel="noopener" title="View full size in a new tab"><img src="screenshots/dp-order-ranges-en.png" alt="Seat Cover Original and Custom tabs, minimum sales and target days" width="1053" height="737" loading="lazy"></a>
+    <div class="screenshot-caption">▲ Here, daily sales of 12, 6, 4 and 2 units get targets of 90, 80, 70 and 60 days respectively.</div>
+  </div>
+  <ol>
+    <li>Set each group separately. Examples include Original and Custom for seat covers, fabrics 03 and 15 for car covers, and 1+2 Set and 3rd Row for floor mats.</li>
+    <li>Enter <b>Minimum sales</b> from highest to lowest and set the last one to 0. Exactly 5 units a day falls in “5 to under 10.” Use <b>Add range</b> if needed.</li>
+    <li><b>Target days</b> can range from 0 to 365. Keep the sales thresholds unique and give each lower range the same or fewer days than the one above it. <b>Applied days</b> is the target after capacity adjustments. Check the SKU results for the projected days of stock.</li>
+    <li>The system remembers your inputs. <b>Save as plan</b> names a set of ranges for reuse. To save quantities, follow <a href="#en-dp-order-save">Apply and save</a>.</li>
+  </ol>
+  <div class="callout tip"><span class="callout-icon">💡</span><div>For slow sellers, select <b>Genuine back orders only</b> in the lowest range to cover only Back column orders still unfilled after earlier containers. With this option off, a zero-day target also covers shortages from projected sales before arrival.</div></div>
+  <h4 id="en-dp-order-capacity">4. Why does a 90-day target give 26–29 days?</h4>
+  <p><strong>Calculate full required quantity</strong> shows how much you need to reach your targets. If excess CBM is above zero, the order will not fit in one container. CBM measures volume in cubic meters. Loading 15 units at 0.05 CBM each takes 0.75 CBM.</p>
+  <p><strong>Fit to container CBM capacity</strong> reserves space for quantities that will stay unchanged. When space is short, the system scales down target days by a common percentage and recalculates. The smaller figures show the full requirement and the bold figures show the proposed allocation.</p>
+  <div class="screenshot-box" style="max-width:640px">
+    <a href="screenshots/dp-order-capacity-en.png" target="_blank" rel="noopener" title="View full size in a new tab"><img src="screenshots/dp-order-capacity-en.png" alt="The full 90-day requirement of 302.25 CBM fitted into 80 CBM" width="960" height="1347" loading="lazy"></a>
+    <div class="screenshot-caption">▲ The full plan needs 6,045 units across 9 SKUs. Fitting it gives 1,600 units across 5 SKUs. Zero excess means the volume fits.</div>
+  </div>
+  <p><strong>Scaled to 29%</strong> means keeping 29% of the original target. <b>90 days × 0.29 ≈ 26 days</b>. Differences in starting stock and pack sizes leave the ordered SKUs with 26–29 days in this example.</p>
+  <p>When space is short and MOQ applies, a reduced need of at least half the MOQ can qualify for the minimum order. Smaller needs may drop out. Faster sellers get priority for leftover space.</p>
+  <div class="callout tip"><span class="callout-icon">💡</span><div><b>Show results</b> lists SKUs with positive orders. Use <b>Show SKUs</b> under the shortfall summary to investigate smaller or missing orders. Of the 10 here, 5 receive reduced orders, 4 already have enough for the lower target and 1 lacks CBM per unit. Each list shows up to 500 SKUs. Search the grid to narrow the scope and calculate again if needed.</div></div>
+  <h4 id="en-dp-order-replacing">5. Why does a 10-day Replacing Soon target give 111 days?</h4>
+  <p>An orange <b>10d</b> beside Master SKU shows the target set in Replacing Soon. The default when registering a SKU is 30 days. To limit leftover stock before a replacement, the calculation uses <b>10 days</b> in place of the general 90 days or sales range. These SKUs appear separately from the ranges and can still receive orders.</p>
+  <div class="screenshot-box" style="max-width:640px">
+    <a href="screenshots/dp-order-replacing-en.png" target="_blank" rel="noopener" title="View full size in a new tab"><img src="screenshots/dp-order-replacing-en.png" alt="CA-SC-10-B-76-BK-1TO with a 10-day target and 111 days after ordering 10 units" width="960" height="1005" loading="lazy"></a>
+    <div class="screenshot-caption">▲ The orange summary counts one eligible SKU and one ordered SKU. Its 10 units occupy 0.49 CBM.</div>
+  </div>
+  <p>The <b>10 target days</b> and <b>10 units</b> happen to match. A supplier minimum can leave a slow seller with far more stock than the target suggests.</p>
+  <ol>
+    <li>In this example, daily sales (T.Avg) of 0.09 multiplied by the February seasonal factor of 0.8 give 0.072 units per day.</li>
+    <li>Assume a shortage of 2 units on arrival. Inventory life before ordering reads 0 days. Covering those 2 units plus 0.72 units for the next 10 days requires 2.72 units.</li>
+    <li>Rounding up to packs of 5 gives 5 units. The MOQ raises that to 10. After covering the shortage, 8 units remain. Dividing 8 by 0.072 gives <b>about 111 days</b>.</li>
+  </ol>
+  <div class="callout tip"><span class="callout-icon">💡</span><div>To leave these items out, close the preview, select <b>All Status → Exclude Replacing Soon</b> and calculate again. Existing quantities remain in place. To review only these items, choose <b>Replacing Soon</b>.</div></div>
+  <h4 id="en-dp-order-missing">6. A new SKU is missing or has a zero quantity</h4>
+  <ol>
+    <li><b>Missing from the grid?</b> Check the product category, clear filters, enable <b>Columns → Options → Show Zero-Sales SKUs</b> and verify the SKU is active in SKU Master.</li>
+    <li><b>Visible but missing from the order?</b> Check the scope and Sales Status. Active Original and Custom SKUs normally qualify. For floor mats with a Type, eligibility follows that field. Check for 1+2 Set or 3rd Row. The system skips 1+2+3 Set, 1st Row and 2nd Row for individual automatic orders.</li>
+    <li><b>New item?</b> Regardless of age, the SKU needs a positive current T.Avg or a negative Back value. Unfilled orders can qualify a SKU even with zero sales. Review a reference SKU’s sales or a sales floor, or enter the initial quantity manually.</li>
+    <li><b>Missing or zero CBM per unit?</b> Both modes require volume data. Check CBM/Unit in Workbench and recalculate once the updated value appears.</li>
+    <li><b>Enough stock already?</b> Review earlier arrivals, projected stock on arrival, scaled target days, MOQ and the genuine back orders setting.</li>
+  </ol>
+  <p>↑ <a href="#en-dp-auto-order-updates">Automatic ordering guide</a> · <a href="#en-dp-containers">Container controls</a> · <a href="#en-dp-plan-tabs">Apply a copy to Live</a></p>
 
   <h3 id="en-dp-recent-column-behavior">⑰ Recent Columns and Layout Behavior</h3>
   <table class="feat-table">
@@ -256,26 +323,26 @@
   </ol>
 
   <div class="screenshot-box">
-    <img src="screenshots/dp-sync-confirm-en.png" onerror="this.parentElement.innerHTML='<div class=\'screenshot-placeholder\'><div class=\'ph-icon\'>🔄</div><p>Sync confirmation</p></div>'" alt="Sync confirmation" style="max-width:520px">
-    <div class="screenshot-caption">▲ Sync confirmation: the six tasks and the notes before you start. Nothing starts until you click <strong>Confirm and Start Sync</strong>.</div>
+    <a href="screenshots/dp-sync-confirm-en.png" target="_blank" rel="noopener" title="View full size in a new tab"><img src="screenshots/dp-sync-confirm-en.png" alt="Sync confirmation" width="717" height="955" style="max-width:520px" loading="lazy"></a>
+    <div class="screenshot-caption">▲ Review the five tasks and notes before clicking Confirm and Start Sync.</div>
   </div>
   <table class="feat-table">
     <tr><th style="width:200px">What Sync refreshes</th><th>Plain-language explanation</th></tr>
     <tr><td class="label">Sales snapshots</td><td>Pulls current Link and Custom sales, then recalculates sales windows and daily averages.</td></tr>
     <tr><td class="label">Inventory and Transit</td><td>Refreshes warehouse inventory and fully reconciles Transit stock to repair missing or drifted values.</td></tr>
     <tr><td class="label">OOS and lost demand</td><td>Recalculates out-of-stock episodes, OOS days in the last 90 days, and estimated demand lost while out of stock.</td></tr>
-    <tr><td class="label">Master SKU</td><td>Adds only SKUs found in sales or inventory that are missing from SKU Master. It does not change an existing SKU's active/inactive setting.</td></tr>
+    <tr><td class="label">Master SKU</td><td>Adds missing SKUs found in sales and inventory. Check product status and ordering settings when Workbench is connected.</td></tr>
     <tr><td class="label">Active SKU rows</td><td>An SKU that is Active on SKU Master but has no stock and no sales yet (a new product waiting for its first container, say) gets a zero row so it is on the grid. An SKU set to Active therefore appears <strong>after the next Sync</strong>.</td></tr>
-    <tr><td class="label">Containers → Workbench</td><td>Sends Final, Shipped and Complete containers (status, destination, ETAs, items) to Workbench. Drafts are not sent. See ㉕ for reading the result.</td></tr>
+    <tr><td class="label">Workbench → SKU Master</td><td>Refreshes product status, CBM per unit, MOQ and order multiples from Workbench for linked products.</td></tr>
     <tr><td class="label">Sales rates → Workbench</td><td>After the stats refresh succeeds, sends each active SKU's <strong>T.Avg current</strong> (daily sales) from this page to Workbench, where the pre-order team uses it.</td></tr>
     <tr><td class="label">Cache</td><td>Clears the old dashboard cache so the new result shows.</td></tr>
   </table>
-  <div class="callout warn"><span class="callout-icon">⚠️</span><div><b>Sync affects other systems too.</b> Workbench's container information is <strong>overwritten</strong> from this system on every Sync. A status, ETA or item edited directly in Workbench is lost at the next Sync, so change container information here (Container Planning).</div></div>
+  <div class="callout tip"><span class="callout-icon">💡</span><div>If order quantities change, look for <b>CBM / MOQ / order multiple changed</b> in Sync History. Save draft quantities in each container. Running Sync does not save pending drafts.</div></div>
 
   <h3 class="sub">How to read Sync History</h3>
   <div class="screenshot-box">
-    <img src="screenshots/dp-sync-history-en.png" onerror="this.parentElement.innerHTML='<div class=\'screenshot-placeholder\'><div class=\'ph-icon\'>🕘</div><p>Sync History</p></div>'" alt="Sync History">
-    <div class="screenshot-caption">▲ Sync History: pick a run on the left to see its counts, and what each number means, on the right. (Requester addresses are masked in this example.)</div>
+    <a href="screenshots/dp-sync-history-en.png" target="_blank" rel="noopener" title="View full size in a new tab"><img src="screenshots/dp-sync-history-en.png" alt="Sync History" width="2878" height="1159" loading="lazy"></a>
+    <div class="screenshot-caption">▲ Select a run on the left of Sync History to see counts and explanations on the right.</div>
   </div>
   <p><span class="btn-label">Sync History</span> lists recent runs newest first. Filter by status, or select a row to see its Job ID, Correlation ID, start and finish times, processed counts, and full error. Times use the Los Angeles time zone.</p>
   <table class="feat-table">
@@ -292,12 +359,12 @@
   <h3 id="en-dp-plan-tabs">⑲ Plan Tabs — Live and Copied Tabs</h3>
   <p>A row of tabs runs along the bottom of the screen, much like sheet tabs in Excel. <strong>Live</strong> on the far left is the real plan; the tabs to its right are <strong>scratch copies</strong> made from Live. Use them to try a scenario such as "what if this SKU goes into FM06 instead of FM05?" without touching the real plan.</p>
   <div class="screenshot-box">
-    <img src="screenshots/dp-tabs-en.png" onerror="this.parentElement.innerHTML='<div class=\'screenshot-placeholder\'><div class=\'ph-icon\'>🗂️</div><p>Plan tabs</p></div>'" alt="Plan tabs">
+    <a href="screenshots/dp-tabs-en.png" target="_blank" rel="noopener" title="View full size in a new tab"><img src="screenshots/dp-tabs-en.png" alt="Plan tabs" width="1004" height="35" loading="lazy"></a>
     <div class="screenshot-caption">▲ Plan tabs: Live, with the green dot, is the real plan. A people icon marks a tab shared with the team, a padlock a tab locked for editing. <strong>Copy Live</strong> on the right makes a new tab.</div>
   </div>
   <table class="feat-table">
     <tr><th style="width:170px">Tab</th><th>An edit here…</th></tr>
-    <tr><td class="label">Live</td><td>goes to Container Planning <strong>straight away</strong>. These are the real quantities colleagues see, and Workbench gets them at the next Sync.</td></tr>
+    <tr><td class="label">Live</td><td>Saving updates the actual container plan shared with others.</td></tr>
     <tr><td class="label">Copied tab</td><td>stays inside that tab. The real plan and Workbench are not affected. To use it for real, <strong>apply it to Live</strong>.</td></tr>
   </table>
 
@@ -319,7 +386,7 @@
     <li><strong>Also apply ETAs</strong> starts off. If Live's dates changed after the copy, those differences are listed too, so ticking them all would set Live's newer dates back to the old ones. Tick only the ETAs you really mean to change.</li>
     <li><span class="btn-label">Apply N changes</span> writes only the ticked items to Live. Draft containers' quantities are written too, and they reach Container Planning's packing list.</li>
   </ol>
-  <div class="callout warn"><span class="callout-icon">⚠️</span><div><b>Workbench changes at the next Sync.</b> After applying, the page re-reads Live and shows it at once, but it does not run a Sync. If Workbench needs the change now, run a Sync afterwards. Applying to Live and typing a manual T.Avg need Demand Planning <strong>create permission</strong>.</div></div>
+  <div class="callout warn"><span class="callout-icon">⚠️</span><div>Applying selected changes updates <strong>quantities or ETAs in Live</strong>. Review the affected container and SKUs in Live. Sync is a separate operation for refreshing sales and inventory statistics.</div></div>
 
   <h3 id="en-dp-container-scope">⑳ Which Categories Show a Container, and the CBM Total</h3>
   <p>Every container has <strong>product types</strong> (CC car cover, SC seat cover, SWC steering wheel cover, FM floor mat, AC accessories). Only the containers for the category on screen appear as columns. On the Seat Cover view, for example, only containers set to SC show.</p>
@@ -330,7 +397,7 @@
     <tr><td class="label">Too many containers</td><td>Use ⊞ Columns → Container Visibility, search by name and tick only the ones you need.</td></tr>
   </table>
   <h4 style="margin-top:18px">Why does the CBM total stay the same when I filter?</h4>
-  <p>In the green totals row on a container header, the <strong>CBM total</strong> is "the volume actually loaded in this container". It therefore always adds the <strong>whole container</strong>, Active SKUs of other categories included, whatever the search, filters or category. Searching for one SKU does not change it. The Con. Qty, Rem. Qty, Open Ord, Avail and Carry totals, on the other hand, add <strong>only the visible rows</strong>.</p>
+  <p>In the totals row on a container header, the <strong>CBM total</strong> is "the volume actually loaded in this container". It therefore always adds the <strong>whole container</strong>, Active SKUs of other categories included, whatever the search, filters or category. Searching for one SKU does not change it. The Con. Qty, Rem. Qty, Open Ord, Avail and Carry totals, on the other hand, add <strong>only the visible rows</strong>.</p>
   <div class="callout tip"><span class="callout-icon">💡</span><div><b>Example:</b> a container with 60 CBM of seat covers and 15 CBM of car covers shows a CBM total of 75 on the Seat Cover view as well. Use it as is to judge how much room is left. SKUs that are <strong>inactive</strong> on SKU Master are not on the grid, so they are not in the total either; Container Planning warns when one is added.</div></div>
 
   <h3 id="en-dp-floor-mat-qty">㉑ Floor Mats — Set Counting and Con. Qty / Rem. Qty</h3>
@@ -402,7 +469,7 @@
   </ul>
   <h4 style="margin-top:18px">Conditional formatting: colour matching cells automatically</h4>
   <div class="screenshot-box">
-    <img src="screenshots/dp-conditional-formatting-en.png" onerror="this.parentElement.innerHTML='<div class=\'screenshot-placeholder\'><div class=\'ph-icon\'>🎨</div><p>Conditional formatting</p></div>'" alt="Conditional formatting" style="max-width:420px">
+    <a href="screenshots/dp-conditional-formatting-en.png" target="_blank" rel="noopener" title="View full size in a new tab"><img src="screenshots/dp-conditional-formatting-en.png" alt="Conditional formatting" width="410" height="943" style="max-width:420px" loading="lazy"></a>
     <div class="screenshot-caption">▲ Conditional formatting panel: the default rule "Car Cover SKUs" colours the CBM of every container light red on rows where Qty/Ctn is 2.</div>
   </div>
   <ol>
@@ -420,14 +487,14 @@
   <h4 style="margin-top:18px">Sort by sales type</h4>
   <p>Right-click any column header and choose <strong>Sort by sales type ▶</strong> to split the rows into Original and Custom and sort each by that column. On T.Avg current, for example, <code>Original ↓ · Custom ↓</code> lists Original from the best seller down, then Custom from the best seller down. Four combinations are offered (which block on top, both ascending or both descending). The Excel export holds the plain Master SKU, without on-screen marks (<code>30d</code>, <code>30%</code>).</p>
 
-  <h3 id="en-dp-workbench-result">㉕ Reading the Workbench Results</h3>
-  <p>At the end, Sync sends two things to Workbench. A notice shows the outcome when it finishes, and later you can pick the run in <span class="btn-label">Sync History</span> and read it in the detail pane on the right. Where the Workbench connection is not configured, both are skipped and no notice appears.</p>
+  <h3 id="en-dp-workbench-result">㉕ Check what moves between Workbench and Demand Pilot</h3>
+  <p>Open a run in Sync History and check product details and sales rates separately. Available details depend on your connection and the run.</p>
   <table class="feat-table">
-    <tr><th style="width:170px">Push</th><th>What it sends</th><th>When something is not sent</th></tr>
-    <tr><td class="label">Containers</td><td>Status, destination warehouse, ETAs and items of Final, Shipped and Complete containers. Drafts and deleted containers are not sent (a deleted container stays in Workbench).</td><td><strong>skipped</strong>: the destination is blank or a warehouse Workbench does not have. Fix the destination in Container Planning.<br><strong>failed</strong>: usually SKUs with no master product in Workbench. Pass the missing-SKU list in the detail pane to the Workbench owner.</td></tr>
-    <tr><td class="label">Sales rates</td><td>T.Avg current for every active SKU (Custom basis, with typed values, floors, references and holds applied). Nothing is sent if the stats refresh failed; Workbench keeps the last values.</td><td><strong>unknown</strong>: an SKU Workbench does not have; <strong>draft</strong>: a product still in draft in Workbench. The other SKUs are sent normally. An SKU made inactive keeps its last rate in Workbench.</td></tr>
+    <tr><th>Item</th><th>What updates</th><th>What to check</th></tr>
+    <tr><td class="label">Products</td><td>Workbench supplies product status and ordering terms.</td><td>CBM, MOQ or pack size changes can alter quantities and volume for the same target. Check the source values in Workbench.</td></tr>
+    <tr><td class="label">Sales rates</td><td>After a successful refresh, active SKUs’ current T.Avg values (Custom) go to Workbench.</td><td>Compare rates sent with rates changed. For an unsent SKU, check the product exists in Workbench.</td></tr>
   </table>
-  <div class="callout tip"><span class="callout-icon">💡</span><div><b>Reading an example:</b> <code>Workbench 140 sent, 14 failed, 25 skipped (20 SKUs missing)</code> in the Result column means 140 containers were sent, 14 failed because of 20 SKUs Workbench does not have, and 25 were skipped over their destination. Fix the cause and Sync again.</div></div>
+  <div class="callout tip"><span class="callout-icon">💡</span><div><b>Container changes are handled on save.</b> An unlinked Draft stays in Demand Pilot until the first save past Draft. For linked containers, check any Workbench messages when saving.</div></div>
 
   <h3 id="en-dp-find-rows">㉖ Checklist When an SKU Is Missing, and Old Product Codes</h3>
   <ol>
@@ -444,6 +511,6 @@
     <li>SKUs are moving to the unified <code>CA-product-material-…</code> format, so car covers and steering wheel covers are read in <strong>both the old and the new format</strong>. Discontinued products keep their old code.</li>
     <li>When an SKU is renamed in ShipHero, the last 120 days of sales are folded onto the new code at Sync.</li>
     <li>Car cover <code>CSP</code> and <code>CS</code> are separate products. A replaced steering wheel cover's old stock is not added to the current SKU twice.</li>
-    <li>Stock ShipHero no longer updates keeps its last value. If a stock figure looks odd, check the red marks and last-update dates on the <strong>Inventory Management</strong> page.</li>
+    <li>If stock looks wrong, check the reference date, last sync time, inventory source and errors in Sync History.</li>
   </ul>
   <div class="callout info"><span class="callout-icon">🧭</span><div><b>Where to change what:</b> per-SKU reference sales and colour rules on <strong>Min Sales</strong>; the replacing target days (<code>30d</code>) on <strong>Replacing Soon</strong>; Fixed Size, sales type and Active on <strong>SKU Master</strong>; a container's product types, destination and items on <strong>Container Planning</strong>.</div></div>
